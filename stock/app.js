@@ -30,6 +30,7 @@ let rawApps = [];
 let rawPackages = [];
 let activeAppFilter = "all";
 let activeStockStatusFilter = "available"; // "available" (เฉพาะจอว่าง) | "broken" (มีปัญหา) | "all" (ทั้งหมด)
+const expandedBrokenCardKeys = new Set(); // Track expanded broken account cards across re-renders
 let searchQuery = "";
 let bindingSearchQuery = "";
 let activeSearchCategory = "all"; // "all" | "id" | "email" | "password" | "pin" | "customer" | "app"
@@ -471,6 +472,31 @@ function initUIEventListeners() {
   const feed = document.getElementById("stock-feed");
   if (feed) {
     feed.addEventListener("click", (e) => {
+      // -1. Toggle Collapsed/Expanded Broken Account Card
+      const brokenSummaryBtn = e.target.closest(".broken-card-summary");
+      if (brokenSummaryBtn && !e.target.closest(".btn-toggle-group-broken, [data-copy-val]")) {
+        e.stopPropagation();
+        const card = brokenSummaryBtn.closest(".account-card.broken-collapsible");
+        if (card) {
+          haptic();
+          const isExpanded = card.classList.toggle("is-expanded");
+          brokenSummaryBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+          const labelEl = brokenSummaryBtn.querySelector(".broken-expand-label");
+          if (labelEl) {
+            labelEl.textContent = isExpanded ? "พับเก็บ" : "ดูรายละเอียด";
+          }
+          const collapseKey = card.dataset.collapseKey;
+          if (collapseKey) {
+            if (isExpanded) {
+              expandedBrokenCardKeys.add(collapseKey);
+            } else {
+              expandedBrokenCardKeys.delete(collapseKey);
+            }
+          }
+        }
+        return;
+      }
+
       // 0. Open Package Picker Modal (Group level or Account level)
       const pkgBtn = e.target.closest(".btn-open-pkg-picker");
       if (pkgBtn) {
@@ -1218,9 +1244,21 @@ async function loadData(force = false) {
     const feed = document.getElementById("stock-feed");
     if (!rawAccounts.length && feed) {
       feed.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">⏳</div>
-          <div class="empty-title">กำลังดึงข้อมูลสต็อก...</div>
+        <div class="empty-state stock-loader-state">
+          <div class="boss-neon-loader" aria-hidden="true">
+            <div class="boss-loader-glow"></div>
+            <div class="boss-loader-ring-outer"></div>
+            <div class="boss-loader-ring-inner"></div>
+            <div class="boss-loader-core">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="currentColor" fill-opacity="0.22"></path>
+                <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="stock-loader-title">กำลังดึงข้อมูลสต็อก...</div>
+          <div class="stock-loader-sub">เชื่อมต่อฐานข้อมูลและอัปเดตสถานะจอแบบเรียลไทม์</div>
+          <div class="stock-loader-track"><div class="stock-loader-beam"></div></div>
         </div>
       `;
     }
@@ -2330,9 +2368,41 @@ function renderStockFeed() {
       });
 
       const isAccountBroken = acc.hasBroken || brokenEmailsSet.has(emailKey.toLowerCase());
+      const collapseKey = `${groupKey}::${emailKey.toLowerCase()}`;
+      const isBrokenExpanded = isAccountBroken && expandedBrokenCardKeys.has(collapseKey);
 
-      html += `
-        <div class="account-card ${isAccountBroken ? 'broken-account' : ''}" data-account-email="${escapeHtml(emailKey.toLowerCase())}">
+      const brokenSummaryHtml = isAccountBroken ? `
+          <div class="broken-card-summary" role="button" tabindex="0" aria-expanded="${isBrokenExpanded ? 'true' : 'false'}" title="แตะเพื่อกาง/พับรายละเอียดบัญชีที่มีปัญหา">
+            <div class="broken-summary-left">
+              <div class="broken-summary-top-row">
+                <span class="broken-summary-badge">
+                  <span class="broken-pulse-dot"></span>
+                  <span>มีปัญหา</span>
+                </span>
+                <span class="broken-summary-screens-pill">${sortedScreens.length} จอ</span>
+                ${expiryDisplay !== "-" ? `
+                  <span class="broken-summary-expiry-pill ${expiryStatusClass}">
+                    <span>${expiryStatusClass === 'healthy' ? '🟢' : expiryStatusClass === 'warning' ? '🟡' : '🔴'}</span>
+                    <span>${diffDays > 0 ? `เหลือ ${Math.max(1, diffDays)} วัน` : escapeHtml(expiryDisplay)}</span>
+                  </span>
+                ` : ''}
+              </div>
+              <div class="broken-summary-email-row">
+                <span class="broken-summary-email">${escapeHtml(acc.email)}</span>
+              </div>
+            </div>
+            <div class="broken-summary-right">
+              <span class="broken-expand-pill">
+                <span class="broken-expand-label">${isBrokenExpanded ? 'พับเก็บ' : 'ดูรายละเอียด'}</span>
+                <svg class="broken-expand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </span>
+            </div>
+          </div>
+      ` : '';
+
+      const cardInnerBodyHtml = `
           <div class="acc-cred-row">
             <!-- Email row with 1-tap copy capsule & Broken Toggle -->
             <div class="cred-item">
@@ -2488,6 +2558,18 @@ function renderStockFeed() {
               <span>ลบบัญชีนี้</span>
             </button>
           </div>
+      `;
+
+      html += `
+        <div class="account-card ${isAccountBroken ? `broken-account broken-collapsible${isBrokenExpanded ? ' is-expanded' : ''}` : ''}" data-account-email="${escapeHtml(emailKey.toLowerCase())}" ${isAccountBroken ? `data-collapse-key="${escapeHtml(collapseKey)}"` : ''}>
+          ${brokenSummaryHtml}
+          ${isAccountBroken ? `
+            <div class="broken-card-body-wrap">
+              <div class="broken-card-body-inner">
+                ${cardInnerBodyHtml}
+              </div>
+            </div>
+          ` : cardInnerBodyHtml}
         </div>
       `;
     });
@@ -2927,7 +3009,11 @@ function showToast(msg) {
   if (!container) return;
   const toast = document.createElement("div");
   toast.className = "toast";
-  toast.innerHTML = `<span>✨</span><span>${escapeHtml(msg)}</span>`;
+  const strMsg = String(msg || "");
+  const hasLeadingIcon = /^[\u2600-\u27BF]|^[\uD83C-\uDBFF][\uDC00-\uDFFF]/.test(strMsg.trim());
+  toast.innerHTML = hasLeadingIcon
+    ? `<span>${escapeHtml(strMsg)}</span>`
+    : `<span>✨</span><span>${escapeHtml(strMsg)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = "0";
@@ -9567,34 +9653,37 @@ function openSendBindModal(screenDataset, btnEl = null) {
 
   const appTheme = getAppTheme(appName);
   const cleanId = (screenId && screenId !== "-" && screenId !== "undefined") ? String(screenId).trim().replace(/^#/, '') : "";
+  const cleanAppName = String(appName || "").replace(/^[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\s]+|[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\s]+$/g, "").trim() || appName;
+  const cleanPinText = String(pinTxt || "ไม่มี PIN").replace(/^[🔒🔓🔢\uFE0F\s]+/, "").trim() || "ไม่มี PIN";
+  const hasActualPin = !/ไม่มี\s*PIN/i.test(cleanPinText);
 
   previewEl.innerHTML = `
     <div class="send-bind-screen-header">
       <span class="send-bind-app-tag" style="color: ${appTheme.color || '#38bdf8'};">
-        <span>${appTheme.icon}</span>
-        <span>${escapeHtml(appName)}</span>
+        <span class="send-bind-app-icon-pill">${appTheme.icon}</span>
+        <span>${escapeHtml(cleanAppName)}</span>
       </span>
       <div class="send-bind-screen-badges">
         <span class="send-bind-badge slot">📺 ${escapeHtml(screenName || 'จอว่าง')}</span>
         ${cleanId ? `<span class="send-bind-badge id">🆔 #${escapeHtml(cleanId)}</span>` : ''}
       </div>
     </div>
-    <div class="send-bind-screen-details">
-      <div class="detail-row">
-        <span>📧 อีเมล:</span>
+    <div class="send-bind-screen-details send-bind-bento-grid">
+      <div class="detail-cell">
+        <span class="detail-label">📧 อีเมล</span>
         <span class="detail-val">${escapeHtml(email)}</span>
       </div>
-      <div class="detail-row">
-        <span>🔑 รหัสผ่าน:</span>
+      <div class="detail-cell">
+        <span class="detail-label">🔑 รหัสผ่าน</span>
         <span class="detail-val">${escapeHtml(password)}</span>
       </div>
-      <div class="detail-row">
-        <span>${pinTxt.includes('PIN') ? '🔒' : '🔓'}</span>
-        <span class="detail-val">${escapeHtml(pinTxt)}</span>
+      <div class="detail-cell">
+        <span class="detail-label">${hasActualPin ? '🔒' : '🔓'} PIN</span>
+        <span class="detail-val ${hasActualPin ? 'has-pin-val' : 'no-pin-val'}">${escapeHtml(cleanPinText.replace(/^PIN:\s*/i, ''))}</span>
       </div>
-      <div class="detail-row">
-        <span>📦 แพ็กเกจ:</span>
-        <span id="send-bind-preview-pkg-name" style="color: #7dd3fc; font-weight: 700;">${escapeHtml(pkgName || 'เลือกแพ็กเกจด้านล่าง')}</span>
+      <div class="detail-cell detail-cell-pkg">
+        <span class="detail-label">📦 แพ็กเกจ</span>
+        <span id="send-bind-preview-pkg-name" class="detail-val detail-pkg-val">${escapeHtml(pkgName || 'เลือกแพ็กเกจด้านล่าง')}</span>
       </div>
     </div>
   `;

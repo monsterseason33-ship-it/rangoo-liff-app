@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.22">
+  <link rel="stylesheet" href="styles.css?v=2.27">
 </head>
 
 <body>
@@ -449,9 +449,21 @@
 
     <!-- Main Feed: Grouped by App & Package -->
     <main class="stock-feed" id="stock-feed">
-      <div class="empty-state">
-        <div class="empty-icon">⏳</div>
-        <div class="empty-title">กำลังดึงข้อมูลสต็อก...</div>
+      <div class="empty-state stock-loader-state">
+        <div class="boss-neon-loader" aria-hidden="true">
+          <div class="boss-loader-glow"></div>
+          <div class="boss-loader-ring-outer"></div>
+          <div class="boss-loader-ring-inner"></div>
+          <div class="boss-loader-core">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" fill="currentColor" fill-opacity="0.22"></path>
+              <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
+            </svg>
+          </div>
+        </div>
+        <div class="stock-loader-title">กำลังดึงข้อมูลสต็อก...</div>
+        <div class="stock-loader-sub">เชื่อมต่อฐานข้อมูลและอัปเดตสถานะจอแบบเรียลไทม์</div>
+        <div class="stock-loader-track"><div class="stock-loader-beam"></div></div>
       </div>
     </main>
 
@@ -822,7 +834,7 @@
         <div class="smart-candidates-header">
           <div class="smart-candidates-title-wrap">
             <span class="smart-pulse-dot"></span>
-            <span class="smart-candidates-title">🎯 สลับจอแนะนำที่ตรงเงื่อนไข</span>
+            <span class="smart-candidates-title">สลับจอแนะนำที่ตรงเงื่อนไข</span>
           </div>
           <span id="send-bind-candidates-count" class="smart-candidates-count-badge">0 จอ</span>
         </div>
@@ -853,12 +865,12 @@
         <datalist id="send-bind-customer-datalist"></datalist>
 
         <!-- Quick actions row for customer name -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;">
-          <button type="button" id="btn-send-bind-random-name" class="prem-btn secondary" style="font-size: 11.5px; padding: 7px 10px; display: flex; align-items: center; justify-content: center; gap: 5px;">
+        <div class="send-bind-name-actions">
+          <button type="button" id="btn-send-bind-random-name" class="prem-btn secondary send-bind-btn-random">
             <span>🎲</span>
             <span>สุ่มชื่อใหม่ (18 หลัก)</span>
           </button>
-          <button type="button" id="btn-send-bind-copy-name" class="prem-btn secondary" style="font-size: 11.5px; padding: 7px 10px; display: flex; align-items: center; justify-content: center; gap: 5px; border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;">
+          <button type="button" id="btn-send-bind-copy-name" class="prem-btn secondary send-bind-btn-copy">
             <span>📋</span>
             <span>คัดลอกชื่อนำไปตั้งใน LINE</span>
           </button>
@@ -1543,7 +1555,8 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.62"></script>
+  <script src="icons.js?v=1.2"></script>
+  <script src="app.js?v=2.66"></script>
 </body>
 
 </html>
