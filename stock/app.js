@@ -6893,7 +6893,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       ${details.otpUrl ? `
         <div class="binding-cred-row" style="margin-top: 2px;">
           <span class="binding-cred-label">🌐 เว็บรับ OTP:</span>
-          <a href="${escapeHtml(details.otpUrl)}" target="_blank" class="binding-mini-btn" style="color: #34d399; border-color: rgba(52, 211, 153, 0.4); text-decoration: none;" title="คลิกเพื่อคัดลอกลิงก์และเปิดเว็บรับ OTP">
+          <a href="${escapeHtml(details.otpUrl)}" target="_blank" rel="noopener noreferrer" class="binding-mini-btn btn-open-otp-copy-email" data-email="${escapeHtml(details.email || '')}" style="color: #34d399; border-color: rgba(52, 211, 153, 0.4); text-decoration: none;" title="คลิกเพื่อคัดลอกอีเมลบัญชีหลักและเปิดเว็บรับ OTP">
             เปิดเว็บ OTP ↗
           </a>
         </div>
@@ -7232,6 +7232,19 @@ function initTroubleshootingModalListeners() {
   const bindingsFeed = document.getElementById("bindings-feed");
   if (bindingsFeed) {
     bindingsFeed.addEventListener("click", (e) => {
+      // 0. Open OTP Web & Auto-copy ONLY master account email (not the URL)
+      const otpOpenBtn = e.target.closest(".btn-open-otp-copy-email");
+      if (otpOpenBtn) {
+        e.stopPropagation();
+        const masterEmail = (otpOpenBtn.dataset.email || "").trim();
+        if (masterEmail && masterEmail !== "-") {
+          haptic();
+          copyToClipboard(masterEmail);
+          showToast(`📋 คัดลอกอีเมล ${masterEmail} แล้ว! กำลังเปิดเว็บรับ OTP...`);
+        }
+        return;
+      }
+
       // 1. Copy Credential mini button or customer name
       const copyBtn = e.target.closest(".btn-copy-cred");
       if (copyBtn) {
