@@ -1465,8 +1465,25 @@ function updateMetrics() {
 }
 
 // ----------------------------------------------------------------------------
-// App Brand Theme & Styling Metadata
+// App Brand Theme & Styling Metadata (with Official App Logos in stock/logos/)
 // ----------------------------------------------------------------------------
+function cleanAppDisplayName(appName = "") {
+  const cleaned = String(appName || "")
+    .replace(/[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned || String(appName || "");
+}
+
+function getAppLogoHtml(appName = "", size = "sm", themeObj = null) {
+  const t = themeObj || getAppTheme(appName);
+  if (t && t.logo) {
+    const cleanAlt = escapeHtml(cleanAppDisplayName(appName || t.tag || "App"));
+    return `<img src="${t.logo}" alt="${cleanAlt}" class="app-brand-logo app-brand-logo-${size}" loading="lazy" decoding="async">`;
+  }
+  return `<span>${t ? t.icon : "🎬"}</span>`;
+}
+
 function getAppTheme(appName = "") {
   const norm = (appName || "").toLowerCase();
   if (norm.includes("netflix")) {
@@ -1475,6 +1492,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(229, 9, 20, 0.22) 0%, rgba(20, 2, 4, 0.6) 100%)",
       border: "rgba(229, 9, 20, 0.38)",
       icon: "🍿",
+      logo: "logos/netflix.jpg",
       tag: "NETFLIX UHD 4K"
     };
   }
@@ -1484,6 +1502,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(0, 168, 225, 0.22) 0%, rgba(2, 20, 35, 0.6) 100%)",
       border: "rgba(0, 168, 225, 0.38)",
       icon: "📦",
+      logo: "logos/prime.jpg",
       tag: "PRIME VIDEO"
     };
   }
@@ -1493,6 +1512,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(0, 99, 229, 0.25) 0%, rgba(0, 210, 255, 0.15) 100%)",
       border: "rgba(0, 210, 255, 0.38)",
       icon: "🏰",
+      logo: "logos/disney.jpg",
       tag: "DISNEY+"
     };
   }
@@ -1502,6 +1522,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(255, 0, 0, 0.22) 0%, rgba(30, 0, 0, 0.6) 100%)",
       border: "rgba(255, 0, 0, 0.38)",
       icon: "▶️",
+      logo: "logos/youtube.jpg",
       tag: "YOUTUBE"
     };
   }
@@ -1511,6 +1532,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(255, 188, 0, 0.22) 0%, rgba(35, 25, 2, 0.6) 100%)",
       border: "rgba(255, 188, 0, 0.38)",
       icon: "💛",
+      logo: "logos/viu.jpg",
       tag: "VIU"
     };
   }
@@ -1520,6 +1542,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(255, 130, 0, 0.22) 0%, rgba(0, 180, 100, 0.15) 100%)",
       border: "rgba(255, 130, 0, 0.38)",
       icon: "🧡",
+      logo: "logos/wetv.jpg",
       tag: "WETV VIP"
     };
   }
@@ -1529,6 +1552,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(0, 161, 214, 0.22) 0%, rgba(251, 114, 153, 0.15) 100%)",
       border: "rgba(0, 161, 214, 0.38)",
       icon: "📺",
+      logo: "logos/bilibili.jpg",
       tag: "BILIBILI"
     };
   }
@@ -1538,15 +1562,17 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(0, 194, 52, 0.2) 0%, rgba(2, 30, 10, 0.6) 100%)",
       border: "rgba(0, 194, 52, 0.38)",
       icon: "🥝",
+      logo: "logos/iqiyi.jpg",
       tag: "IQIYI"
     };
   }
-  if (norm.includes("hbo") || norm.includes("max")) {
+  if (norm.includes("hbo") || norm.includes("max") && !norm.includes("mono")) {
     return {
       color: "#a855f7",
       gradient: "linear-gradient(135deg, rgba(168, 85, 247, 0.25) 0%, rgba(30, 10, 45, 0.6) 100%)",
       border: "rgba(168, 85, 247, 0.4)",
       icon: "🎬",
+      logo: "logos/hbo.jpg",
       tag: "HBO MAX"
     };
   }
@@ -1556,6 +1582,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(0, 196, 204, 0.25) 0%, rgba(125, 42, 232, 0.2) 100%)",
       border: "rgba(0, 196, 204, 0.38)",
       icon: "🎨",
+      logo: "logos/canva.jpg",
       tag: "CANVA PRO"
     };
   }
@@ -1565,6 +1592,7 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(29, 185, 84, 0.2) 0%, rgba(4, 25, 12, 0.6) 100%)",
       border: "rgba(29, 185, 84, 0.38)",
       icon: "🎧",
+      logo: "logos/spotify.jpg",
       tag: "SPOTIFY"
     };
   }
@@ -1574,7 +1602,38 @@ function getAppTheme(appName = "") {
       gradient: "linear-gradient(135deg, rgba(237, 28, 36, 0.22) 0%, rgba(30, 2, 4, 0.6) 100%)",
       border: "rgba(237, 28, 36, 0.38)",
       icon: "🔴",
+      logo: "logos/monomax.jpg",
       tag: "MONOMAX"
+    };
+  }
+  if (norm.includes("one d") || norm.includes("oned")) {
+    return {
+      color: "#ff5c00",
+      gradient: "linear-gradient(135deg, rgba(255, 92, 0, 0.22) 0%, rgba(30, 12, 2, 0.6) 100%)",
+      border: "rgba(255, 92, 0, 0.38)",
+      icon: "📺",
+      logo: "logos/oned.jpg",
+      tag: "ONE D"
+    };
+  }
+  if (norm.includes("youku")) {
+    return {
+      color: "#1aa3ff",
+      gradient: "linear-gradient(135deg, rgba(26, 163, 255, 0.22) 0%, rgba(255, 70, 120, 0.16) 100%)",
+      border: "rgba(26, 163, 255, 0.38)",
+      icon: "🎬",
+      logo: "logos/youku.jpg",
+      tag: "YOUKU"
+    };
+  }
+  if (norm.includes("gaga")) {
+    return {
+      color: "#f43f5e",
+      gradient: "linear-gradient(135deg, rgba(244, 63, 94, 0.22) 0%, rgba(168, 85, 247, 0.16) 100%)",
+      border: "rgba(244, 63, 94, 0.38)",
+      icon: "🎬",
+      logo: "logos/gagaoolala.jpg",
+      tag: "GagaOOLala"
     };
   }
   return {
@@ -1582,6 +1641,7 @@ function getAppTheme(appName = "") {
     gradient: "linear-gradient(135deg, rgba(56, 189, 248, 0.15) 0%, rgba(99, 102, 241, 0.1) 100%)",
     border: "rgba(56, 189, 248, 0.25)",
     icon: "🎬",
+    logo: null,
     tag: appName.toUpperCase()
   };
 }
@@ -1680,7 +1740,7 @@ function openChipQuickActionMenu(appId, chipEl, clientX = null, clientY = null) 
   card.className = "chip-quick-menu-card";
   card.innerHTML = `
     <div class="chip-quick-menu-head">
-      <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${theme.icon} ${escapeHtml(appName)}</span>
+      <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;">${getAppLogoHtml(appName, "sm", theme)} ${escapeHtml(cleanAppDisplayName(appName))}</span>
       <span style="font-size: 10px; color: #94a3b8;">เมนูด่วน</span>
     </div>
     <button type="button" class="chip-quick-menu-btn" data-chip-act="smart-fetch">
@@ -1837,10 +1897,10 @@ function renderChips() {
     const shortcutHint = idx < 9 ? ` • กดเลข ${idx + 1} • คลิกขวา/กดค้างเพื่อเปิดเมนูด่วน` : " • คลิกขวา/กดค้างเพื่อเปิดเมนูด่วน";
 
     html += `
-      <button type="button" class="chip-btn ${isCurrentActive ? 'active' : ''}" style="${dynamicStyle}" data-app-id="${escapeHtml(appId)}" title="${escapeHtml(appName)} (${count} จอ${shortcutHint})">
+      <button type="button" class="chip-btn ${isCurrentActive ? 'active' : ''}" style="${dynamicStyle}" data-app-id="${escapeHtml(appId)}" title="${escapeHtml(cleanAppDisplayName(appName))} (${count} จอ${shortcutHint})">
         ${isPinned ? `<span class="chip-pin-badge" title="ปักหมุดอยู่">📌</span>` : ""}
-        <span>${theme.icon}</span>
-        <span>${escapeHtml(appName)}</span>
+        ${getAppLogoHtml(appName, "sm", theme)}
+        <span>${escapeHtml(cleanAppDisplayName(appName))}</span>
         <span class="chip-count ${healthClass}" style="${isCurrentActive ? `background: ${theme.color}; color: #04101e;` : ''}">${count}</span>
         ${brokenBadgeHtml}
       </button>
@@ -1854,9 +1914,9 @@ function renderChips() {
       const appName = app.display_name || app.name;
       const theme = getAppTheme(appName);
       html += `
-        <button type="button" class="chip-btn out-of-stock" data-app-id="${escapeHtml(app.id)}" title="${escapeHtml(appName)} สต็อกหมด (แตะเพื่อเพิ่มสต็อกทันที)">
-          <span>${theme.icon}</span>
-          <span>${escapeHtml(appName)}</span>
+        <button type="button" class="chip-btn out-of-stock" data-app-id="${escapeHtml(app.id)}" title="${escapeHtml(cleanAppDisplayName(appName))} สต็อกหมด (แตะเพื่อเพิ่มสต็อกทันที)">
+          ${getAppLogoHtml(appName, "sm", theme)}
+          <span>${escapeHtml(cleanAppDisplayName(appName))}</span>
           <span class="chip-count">0 ➕</span>
         </button>
       `;
@@ -2292,8 +2352,8 @@ function renderStockFeed() {
         <div class="group-header">
           <div class="group-title-wrap">
             <div class="group-app-name">
-              <span class="app-brand-badge">${theme.icon}</span>
-              <span>${escapeHtml(group.appName.toUpperCase())}</span>
+              <span class="app-brand-badge">${getAppLogoHtml(group.appName, "md", theme)}</span>
+              <span>${escapeHtml(cleanAppDisplayName(group.appName).toUpperCase())}</span>
             </div>
             ${group.pkgName ? 
               `<span class="group-pkg-name btn-open-pkg-picker" data-group-key="${escapeHtml(groupKey)}" data-app-id="${escapeHtml(group.appId)}" title="คลิกเพื่อเปลี่ยนแพ็กเกจ & ปรับจำนวนจอ">[${escapeHtml(group.pkgName)}] <span class="pkg-edit-icon">✏️</span></span>` : 
@@ -6658,7 +6718,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
     <div class="binding-app-banner">
       <div class="binding-app-left">
         <span class="binding-app-badge" style="background:${appTheme.gradient}; border-color:${appTheme.border};">
-          ${appTheme.icon} ${escapeHtml(b.app_name || 'แอปพรีเมียม')}
+          ${getAppLogoHtml(b.app_name || '', "sm", appTheme)} ${escapeHtml(cleanAppDisplayName(b.app_name || 'แอปพรีเมียม'))}
         </span>
         <span class="binding-pkg-title">${escapeHtml(b.package_name || 'แพ็กเกจ')}</span>
       </div>
@@ -7519,7 +7579,7 @@ function updateSwapTriggerDisplay(selectedId) {
   triggerContent.innerHTML = `
     <div class="swap-opt-top">
       <div class="swap-opt-badges">
-        <span class="swap-badge-app" style="background:${appTheme.gradient}; border-color:${appTheme.border};">${appTheme.icon} ${escapeHtml(appName)}</span>
+        <span class="swap-badge-app" style="background:${appTheme.gradient}; border-color:${appTheme.border};">${getAppLogoHtml(appName, "sm", appTheme)} ${escapeHtml(cleanAppDisplayName(appName))}</span>
         <span class="swap-badge-id">#${escapeHtml(acc.display_id || "-")}</span>
         <span class="swap-badge-profile">${escapeHtml(acc.profile_name || "จอว่าง")}</span>
       </div>
@@ -7577,7 +7637,7 @@ function renderSwapCustomOptions(filterText = "") {
     cardBtn.innerHTML = `
       <div class="swap-opt-top">
         <div class="swap-opt-badges">
-          <span class="swap-badge-app" style="background:${appTheme.gradient}; border-color:${appTheme.border};">${appTheme.icon} ${escapeHtml(appName)}</span>
+          <span class="swap-badge-app" style="background:${appTheme.gradient}; border-color:${appTheme.border};">${getAppLogoHtml(appName, "sm", appTheme)} ${escapeHtml(cleanAppDisplayName(appName))}</span>
           <span class="swap-badge-id">#${escapeHtml(acc.display_id || "-")}</span>
           <span class="swap-badge-profile">${escapeHtml(acc.profile_name || "จอว่าง")}</span>
         </div>
@@ -9660,7 +9720,7 @@ function openSendBindModal(screenDataset, btnEl = null) {
   previewEl.innerHTML = `
     <div class="send-bind-screen-header">
       <span class="send-bind-app-tag" style="color: ${appTheme.color || '#38bdf8'};">
-        <span class="send-bind-app-icon-pill">${appTheme.icon}</span>
+        <span class="send-bind-app-icon-pill">${getAppLogoHtml(appName, "md", appTheme)}</span>
         <span>${escapeHtml(cleanAppName)}</span>
       </span>
       <div class="send-bind-screen-badges">
@@ -13510,8 +13570,8 @@ function updateSmartFetchPreview(acc) {
   previewEl.innerHTML = `
     <div class="send-bind-screen-header">
       <span class="send-bind-app-tag" style="color: ${appTheme.color || '#38bdf8'};">
-        <span>${appTheme.icon}</span>
-        <span>${escapeHtml(acc.app_name || 'App')}</span>
+        <span class="send-bind-app-icon-pill">${getAppLogoHtml(acc.app_name || 'App', "md", appTheme)}</span>
+        <span>${escapeHtml(cleanAppDisplayName(acc.app_name || 'App'))}</span>
       </span>
       <div class="send-bind-screen-badges">
         <span class="send-bind-badge slot">📺 ${escapeHtml(acc.profile_name || 'จอว่าง')}</span>
