@@ -1,11 +1,26 @@
-const CACHE_NAME = 'boss-stock-mobile-v34';
+const CACHE_NAME = 'boss-stock-mobile-v35';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './icons.js',
   './app.js',
-  './manifest.json'
+  './manifest.json',
+  './logos/netflix.jpg',
+  './logos/prime.jpg',
+  './logos/disney.jpg',
+  './logos/wetv.jpg',
+  './logos/iqiyi.jpg',
+  './logos/viu.jpg',
+  './logos/hbo.jpg',
+  './logos/oned.jpg',
+  './logos/youtube.jpg',
+  './logos/bilibili.jpg',
+  './logos/canva.jpg',
+  './logos/youku.jpg',
+  './logos/monomax.jpg',
+  './logos/gagaoolala.jpg',
+  './logos/spotify.jpg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,6 +53,23 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   // Only handle http / https requests (ignore chrome-extension://, file://, etc.)
   if (!event.request.url.startsWith('http')) return;
+
+  // Cache-first for static brand logos so PWA renders them in 0ms
+  if (event.request.url.includes('/logos/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((resp) => {
+          if (resp && resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))

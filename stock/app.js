@@ -1237,9 +1237,65 @@ function initSmartSync() {
 }
 
 // ----------------------------------------------------------------------------
-// Data Fetching
+// Data Fetching (Two-Phase Fast Stock Load + Lazy Background Bindings + Last Synced)
 // ----------------------------------------------------------------------------
+let lastSyncedTimestamp = 0;
+let lastSyncedTimerId = null;
+let activeBindingsFetchPromise = null;
+
+function setRefreshLoadingState(isLoading) {
+  const refreshBtn = document.getElementById("btn-refresh");
+  if (refreshBtn) {
+    refreshBtn.classList.toggle("is-spinning", Boolean(isLoading));
+    refreshBtn.setAttribute("aria-busy", isLoading ? "true" : "false");
+  }
+  const pill = document.getElementById("last-synced-pill");
+  if (pill && isLoading) {
+    pill.classList.add("is-syncing");
+    pill.classList.remove("is-error");
+    const txt = pill.querySelector(".last-synced-text");
+    if (txt) txt.textContent = "กำลังซิงก์...";
+  }
+}
+
+function updateLastSyncedDisplay(isError = false) {
+  const pill = document.getElementById("last-synced-pill");
+  if (!pill) return;
+  pill.classList.remove("is-syncing");
+  pill.classList.toggle("is-error", Boolean(isError));
+  const txt = pill.querySelector(".last-synced-text");
+  if (!txt) return;
+
+  if (isError) {
+    txt.textContent = "เชื่อมต่อไม่สำเร็จ";
+    return;
+  }
+  if (!lastSyncedTimestamp) {
+    txt.textContent = "รอซิงก์";
+    return;
+  }
+  const diffSec = Math.max(0, Math.floor((Date.now() - lastSyncedTimestamp) / 1000));
+  if (diffSec < 10) {
+    txt.textContent = "อัปเดตเมื่อสักครู่";
+  } else if (diffSec < 60) {
+    txt.textContent = `อัปเดต ${diffSec} วิที่แล้ว`;
+  } else {
+    const mins = Math.floor(diffSec / 60);
+    txt.textContent = `อัปเดต ${mins} นาทีที่แล้ว`;
+  }
+}
+
+function startLastSyncedTicker() {
+  if (lastSyncedTimerId) return;
+  lastSyncedTimerId = setInterval(() => {
+    if (lastSyncedTimestamp) updateLastSyncedDisplay(false);
+  }, 15000);
+}
+
 async function loadData(force = false) {
+  setRefreshLoadingState(true);
+  startLastSyncedTicker();
+
   try {
     const feed = document.getElementById("stock-feed");
     if (!rawAccounts.length && feed) {
@@ -1263,46 +1319,116 @@ async function loadData(force = false) {
       `;
     }
 
+    // Phase 1: Fast Core Stock Load (accounts + apps + packages ONLY — no 10k bindings bottleneck!)
     if (currentShop.type === "supabase") {
-      await loadFromSupabase();
+      await loadCoreFromSupabase();
     } else {
-      await loadFromCloudflare();
+      await loadCoreFromCloudflare();
     }
 
     updateAccountsMap();
     processData();
-    preprocessBindings();
     renderChips();
     renderStockFeed();
     hasRenderedStockFeed = true;
     stockFeedDirty = false;
     updateMetrics();
     populateStockFormApps();
-    renderBindingsFeed();
-    hasRenderedBindingsFeed = true;
-    bindingsFeedDirty = false;
-    updateBindingMetrics();
     updateTabBadges();
-    currentDataFingerprint = computeDataFingerprint(allAccountsList, rawBindings);
+
+    lastSyncedTimestamp = Date.now();
+    updateLastSyncedDisplay(false);
+    setRefreshLoadingState(false);
+
+    // Phase 2: Non-blocking Background Lazy-Load of Customer Bindings
+    loadBindingsInBackground();
 
   } catch (err) {
     console.error("Fetch data error:", err);
+    setRefreshLoadingState(false);
+    updateLastSyncedDisplay(true);
     showToast("⚠️ โหลดข้อมูลไม่สำเร็จ: " + err.message);
+
+    const feed = document.getElementById("stock-feed");
+    if (!rawAccounts.length && feed) {
+      feed.innerHTML = `
+        <div class="empty-state stock-error-state">
+          <div class="stock-error-icon">⚠️</div>
+          <div class="stock-loader-title" style="background:none;-webkit-text-fill-color:#fca5a5;">เชื่อมต่อข้อมูลสต็อกไม่สำเร็จ</div>
+          <div class="stock-loader-sub">${escapeHtml(err.message || "กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง")}</div>
+          <button type="button" id="btn-retry-load-stock" class="prem-btn prem-btn-primary" style="margin-top:6px;padding:9px 20px;">
+            🔄 ลองใหม่อีกครั้ง
+          </button>
+        </div>
+      `;
+      const retryBtn = document.getElementById("btn-retry-load-stock");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", () => loadData(true));
+      }
+    }
   }
 }
 
-async function loadFromSupabase() {
+async function loadBindingsInBackground(retryCount = 0) {
+  if (activeBindingsFetchPromise && retryCount === 0) return activeBindingsFetchPromise;
+
+  const shopSnapshotId = currentShop ? currentShop.id : "";
+  const job = (async () => {
+    try {
+      let binds = [];
+      if (currentShop.type === "supabase") {
+        const headers = {
+          "apikey": currentShop.key,
+          "Authorization": `Bearer ${currentShop.key}`,
+          "Content-Type": "application/json"
+        };
+        binds = await fetchAllSupabaseBindings(headers);
+      } else {
+        const headers = {
+          "Authorization": `Bearer ${currentShop.key}`,
+          "Content-Type": "application/json"
+        };
+        const bindsRes = await fetch(`${currentShop.url}/api/customer_bindings?order=created_at.desc&limit=10000`, { headers });
+        if (!bindsRes.ok) throw new Error("Bindings API Error " + bindsRes.status);
+        binds = await bindsRes.json();
+      }
+
+      // Guard against shop switch while request was in flight
+      if (currentShop && currentShop.id !== shopSnapshotId) return;
+
+      rawBindings = Array.isArray(binds) ? binds : [];
+      preprocessBindings();
+      renderBindingsFeed();
+      hasRenderedBindingsFeed = true;
+      bindingsFeedDirty = false;
+      updateBindingMetrics();
+      updateTabBadges();
+      currentDataFingerprint = computeDataFingerprint(allAccountsList, rawBindings);
+    } catch (err) {
+      console.warn("[Background Bindings] Fetch failed:", err);
+      if (retryCount < 1) {
+        setTimeout(() => loadBindingsInBackground(retryCount + 1), 2500);
+      }
+    } finally {
+      if (retryCount === 0) activeBindingsFetchPromise = null;
+    }
+  })();
+
+  if (retryCount === 0) activeBindingsFetchPromise = job;
+  return job;
+}
+
+async function loadCoreFromSupabase() {
   const headers = {
     "apikey": currentShop.key,
     "Authorization": `Bearer ${currentShop.key}`,
     "Content-Type": "application/json"
   };
 
-  const [accRes, appsRes, pkgsRes, bindsData] = await Promise.all([
+  const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/rest/v1/accounts?select=*`, { headers }),
     fetch(`${currentShop.url}/rest/v1/apps?select=*`, { headers }),
-    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers }),
-    fetchAllSupabaseBindings(headers)
+    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers })
   ]);
 
   if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
@@ -1310,7 +1436,6 @@ async function loadFromSupabase() {
   rawAccounts = allAccountsList.filter(a => a.status === "available");
   rawApps = appsRes.ok ? await appsRes.json() : [];
   rawPackages = pkgsRes.ok ? await pkgsRes.json() : [];
-  rawBindings = bindsData || [];
 }
 
 async function fetchAllSupabaseBindings(headers) {
@@ -1334,24 +1459,23 @@ async function fetchAllSupabaseBindings(headers) {
   return allBindings;
 }
 
-async function loadFromCloudflare() {
+async function loadCoreFromCloudflare() {
   const headers = {
     "Authorization": `Bearer ${currentShop.key}`,
     "Content-Type": "application/json"
   };
 
-  const [accRes, appsRes, pkgsRes, bindsRes] = await Promise.all([
+  const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/api/accounts`, { headers }),
     fetch(`${currentShop.url}/api/apps`, { headers }),
-    fetch(`${currentShop.url}/api/packages`, { headers }),
-    fetch(`${currentShop.url}/api/customer_bindings?order=created_at.desc&limit=10000`, { headers })
+    fetch(`${currentShop.url}/api/packages`, { headers })
   ]);
 
-  allAccountsList = accRes.ok ? await accRes.json() : [];
+  if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
+  allAccountsList = await accRes.json();
   rawAccounts = allAccountsList.filter(a => a.status === "available");
   rawApps = appsRes.ok ? await appsRes.json() : [];
   rawPackages = pkgsRes.ok ? await pkgsRes.json() : [];
-  rawBindings = bindsRes.ok ? await bindsRes.json() : [];
 }
 
 // ----------------------------------------------------------------------------
