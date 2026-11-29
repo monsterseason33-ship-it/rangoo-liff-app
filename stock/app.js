@@ -3432,9 +3432,9 @@ function syncAccAppCustomSelect() {
     trigger.style.setProperty("--app-border", theme.border);
 
     triggerContent.innerHTML = `
-      <span class="acc-app-trigger-badge">${theme.icon || "🎬"}</span>
+      <span class="acc-app-trigger-badge">${getAppLogoHtml(selectedApp.name || label, "md", theme)}</span>
       <div class="acc-app-trigger-info">
-        <span class="acc-app-trigger-name">${escapeHtml(label)}</span>
+        <span class="acc-app-trigger-name">${escapeHtml(cleanAppDisplayName(label))}</span>
         <span class="acc-app-trigger-meta">${pkgCount} แพ็กเกจ</span>
       </div>
     `;
@@ -3469,9 +3469,9 @@ function renderAccAppQuickPills() {
         class="acc-app-quick-pill${isActive ? " active" : ""}"
         data-app-id="${escapeHtml(app.id)}"
         style="--app-color:${theme.color};--app-gradient:${theme.gradient};--app-border:${theme.border};"
-        title="${escapeHtml(label)}">
-        <span class="acc-app-quick-pill-icon">${theme.icon || "🎬"}</span>
-        <span>${escapeHtml(label)}</span>
+        title="${escapeHtml(cleanAppDisplayName(label))}">
+        <span class="acc-app-quick-pill-icon">${getAppLogoHtml(app.name || label, "sm", theme)}</span>
+        <span>${escapeHtml(cleanAppDisplayName(label))}</span>
       </button>
     `;
   }).join("");
@@ -3528,9 +3528,9 @@ function renderAccAppCustomOptions(filterText = "") {
         aria-selected="${isSelected ? "true" : "false"}"
         data-app-id="${escapeHtml(app.id)}"
         style="--app-color:${theme.color};--app-gradient:${theme.gradient};--app-border:${theme.border};">
-        <span class="acc-app-option-icon">${theme.icon || "🎬"}</span>
+        <span class="acc-app-option-icon">${getAppLogoHtml(app.name || label, "md", theme)}</span>
         <span class="acc-app-option-body">
-          <span class="acc-app-option-name">${escapeHtml(label)}</span>
+          <span class="acc-app-option-name">${escapeHtml(cleanAppDisplayName(label))}</span>
           <span class="acc-app-option-sub">${pkgCount} แพ็กเกจ</span>
         </span>
         ${isSelected ? `<span class="acc-app-option-check">✓</span>` : ""}
@@ -3666,30 +3666,89 @@ function renderScreensInputs(count) {
     const pinVal = (prev && prev.pin !== null) ? prev.pin : ((!isNetflix && isFlexible) ? autoSeqPin : "");
 
     const div = document.createElement("div");
-    div.className = "prem-screen-card";
+    div.className = "prem-screen-card compact-screen-row";
     div.innerHTML = `
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <input type="checkbox" class="acc-screen-enable-checkbox" ${isChecked ? 'checked' : ''} title="เปิด/ปิด จอนี้">
+      <div class="compact-screen-top">
+        <label class="compact-screen-check-wrap" title="เปิด/ปิด จอนี้">
+          <input type="checkbox" class="acc-screen-enable-checkbox" ${isChecked ? 'checked' : ''}>
           <span class="screen-row-badge">จอ ${i}</span>
-        </div>
-        <select class="acc-device-type-select prem-select-mini" style="max-width: 140px;">
-          <option value="mobile" ${isTv ? '' : 'selected'}>📱 มือถือ / PC</option>
-          <option value="tv" ${isTv ? 'selected' : ''}>📺 สมาร์ททีวี</option>
+        </label>
+        <input type="text" class="acc-profile-input prem-input-mini compact-profile-input" placeholder="ชื่อจอ ${i}" value="${escapeHtml(profNameVal)}">
+        <select class="acc-device-type-select prem-select-mini compact-device-select">
+          <option value="mobile" ${isTv ? '' : 'selected'}>📱 มือถือ/PC</option>
+          <option value="tv" ${isTv ? 'selected' : ''}>📺 ทีวี</option>
         </select>
       </div>
-      <div style="display: grid; grid-template-columns: 1fr 1.15fr; gap: 6px; margin-top: 6px;">
-        <input type="text" class="acc-profile-input prem-input-mini" placeholder="ชื่อจอ เช่น จอ ${i}" value="${escapeHtml(profNameVal)}">
-        <div style="display: flex; gap: 4px;">
-          <input type="text" class="acc-pin-input prem-input-mini" placeholder="รหัส PIN (ถ้ามี)" value="${escapeHtml(pinVal)}">
-          <button type="button" class="btn-seq-pin-mini prem-btn-icon" data-screen-idx="${i}" title="ตั้ง PIN ตามเลขจอ (${autoSeqPin})">🔢</button>
-          <button type="button" class="btn-random-pin-mini prem-btn-icon" title="สุ่ม PIN">🎲</button>
-        </div>
+      <div class="compact-screen-pin-row">
+        <input type="text" class="acc-pin-input prem-input-mini" placeholder="PIN (ถ้ามี)" value="${escapeHtml(pinVal)}">
+        <button type="button" class="btn-seq-pin-mini prem-btn-icon" data-screen-idx="${i}" title="ตั้ง PIN ตามเลขจอ (${autoSeqPin})">🔢</button>
+        <button type="button" class="btn-random-pin-mini prem-btn-icon" title="สุ่ม PIN">🎲</button>
       </div>
     `;
     container.appendChild(div);
   }
+
+  updateAccScreensCompactSummary();
 }
+
+function updateAccScreensCompactSummary() {
+  const container = document.getElementById("acc-screens-container");
+  const chipsEl = document.getElementById("acc-screens-summary-chips");
+  const countBadge = document.getElementById("acc-screens-summary-count");
+  if (!container || !chipsEl) return;
+
+  const cards = Array.from(container.querySelectorAll(".prem-screen-card"));
+  let activeCount = 0;
+  const chipsHtml = cards.map((card, idx) => {
+    const enabled = card.querySelector(".acc-screen-enable-checkbox")?.checked !== false;
+    const name = (card.querySelector(".acc-profile-input")?.value || `จอ ${idx + 1}`).trim();
+    const device = card.querySelector(".acc-device-type-select")?.value || "mobile";
+    const pin = (card.querySelector(".acc-pin-input")?.value || "").trim();
+    if (enabled) activeCount++;
+    return `<span class="acc-screen-mini-chip${enabled ? "" : " is-off"}${pin ? " has-pin" : ""}">${escapeHtml(name)}${device === "tv" ? " · TV" : ""}${pin ? ` · ${escapeHtml(pin)}` : ""}</span>`;
+  }).join("");
+
+  chipsEl.innerHTML = chipsHtml || `<span class="acc-screen-mini-chip is-off">ยังไม่มีจอ</span>`;
+  if (countBadge) {
+    countBadge.textContent = `${activeCount}/${cards.length} จอ`;
+  }
+}
+
+(function bindAccScreensCollapsible() {
+  const attach = () => {
+    const toggleBtn = document.getElementById("acc-screens-summary-bar");
+    const box = document.getElementById("acc-screens-collapsible-box");
+    const container = document.getElementById("acc-screens-container");
+    if (toggleBtn && box && !toggleBtn.dataset.bound) {
+      toggleBtn.dataset.bound = "1";
+      toggleBtn.addEventListener("click", () => {
+        haptic();
+        const expanded = box.classList.toggle("is-expanded");
+        toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        const lbl = toggleBtn.querySelector(".acc-screens-toggle-label");
+        if (lbl) lbl.textContent = expanded ? "พับเก็บ" : "แก้ไขรายจอ";
+      });
+    }
+    if (container && !container.dataset.summaryBound) {
+      container.dataset.summaryBound = "1";
+      container.addEventListener("input", updateAccScreensCompactSummary);
+      container.addEventListener("change", updateAccScreensCompactSummary);
+      container.addEventListener("click", () => setTimeout(updateAccScreensCompactSummary, 30));
+    }
+    ["btn-seq-pin-all-form", "btn-random-pin-all-form", "btn-clear-pin-all-form"].forEach(id => {
+      const b = document.getElementById(id);
+      if (b && !b.dataset.summaryBound) {
+        b.dataset.summaryBound = "1";
+        b.addEventListener("click", () => setTimeout(updateAccScreensCompactSummary, 40));
+      }
+    });
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", attach);
+  } else {
+    attach();
+  }
+})();
 
 function getPackageDays(pkgName, appId = null) {
   const name = (pkgName || "").trim();

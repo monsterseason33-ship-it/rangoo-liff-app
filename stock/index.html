@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.30">
+  <link rel="stylesheet" href="styles.css?v=2.31">
 </head>
 
 <body>
@@ -406,18 +406,33 @@
         <input type="text" id="acc-phone" class="prem-input" placeholder="เช่น 0654985371" style="margin-bottom: 0;">
       </div>
 
-      <!-- Dynamic Screens Container -->
-      <div class="prem-form-group" style="margin-bottom: 10px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
-          <label class="prem-label" style="margin-bottom: 0;">👤 รายละเอียดโปรไฟล์ / หน้าจอ</label>
-          <div class="pin-quick-actions-bar">
-            <button type="button" id="btn-seq-pin-all-form" class="pin-quick-action-btn seq" title="สร้าง PIN ประจำจอ 4 หลักอัตโนมัติ (เช่น จอ 1 = 1111, จอ 2 = 2222)">🔢 PIN ตามจอ (1111)</button>
-            <button type="button" id="btn-random-pin-all-form" class="pin-quick-action-btn rand" title="สุ่มรหัส PIN 4 หลักให้ทุกจอ">🎲 สุ่มทุกจอ</button>
-            <button type="button" id="btn-clear-pin-all-form" class="pin-quick-action-btn clear" title="ล้างรหัส PIN ทุกจอ">✕ ล้าง</button>
+      <!-- Dynamic Screens Container (Compact Collapsible Drawer) -->
+      <div id="acc-screens-collapsible-box" class="prem-form-group acc-screens-collapsible-box" style="margin-bottom: 10px;">
+        <div id="acc-screens-summary-bar" class="acc-screens-summary-bar" role="button" tabindex="0" aria-expanded="false" title="แตะเพื่อกาง/พับการตั้งค่ารายจอ">
+          <div class="acc-screens-summary-left">
+            <div class="acc-screens-summary-title-row">
+              <span class="acc-screens-summary-title">👤 โปรไฟล์ / หน้าจอ</span>
+              <span id="acc-screens-summary-count" class="acc-screens-summary-count">0 จอ</span>
+            </div>
+            <div id="acc-screens-summary-chips" class="acc-screens-summary-chips"></div>
           </div>
+          <span class="acc-screens-toggle-pill">
+            <span class="acc-screens-toggle-label">แก้ไขรายจอ</span>
+            <svg class="acc-screens-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </span>
         </div>
-        <div id="acc-screens-container" style="display: flex; flex-direction: column; gap: 6px;">
-          <!-- Dynamic Screen Rows -->
+
+        <div class="acc-screens-drawer-wrap">
+          <div class="acc-screens-drawer-inner">
+            <div class="pin-quick-actions-bar" style="justify-content: flex-end; margin-bottom: 6px;">
+              <button type="button" id="btn-seq-pin-all-form" class="pin-quick-action-btn seq" title="สร้าง PIN ประจำจอ 4 หลักอัตโนมัติ (เช่น จอ 1 = 1111, จอ 2 = 2222)">🔢 PIN ตามจอ (1111)</button>
+              <button type="button" id="btn-random-pin-all-form" class="pin-quick-action-btn rand" title="สุ่มรหัส PIN 4 หลักให้ทุกจอ">🎲 สุ่มทุกจอ</button>
+              <button type="button" id="btn-clear-pin-all-form" class="pin-quick-action-btn clear" title="ล้างรหัส PIN ทุกจอ">✕ ล้าง</button>
+            </div>
+            <div id="acc-screens-container" style="display: flex; flex-direction: column; gap: 5px;">
+              <!-- Dynamic Screen Rows -->
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1561,8 +1576,8 @@
     </div>
   </div>
 
-  <script src="icons.js?v=1.2"></script>
-  <script src="app.js?v=2.69"></script>
+  <script src="icons.js?v=1.3"></script>
+  <script src="app.js?v=2.70"></script>
 </body>
 
 </html>
