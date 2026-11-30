@@ -7529,10 +7529,277 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 }
 
 .swap-custom-select.open .swap-select-dropdown {
-  max-height: 310px;
+  max-height: 365px;
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
+}
+
+.swap-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px 7px;
+  background: rgba(10, 17, 34, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.swap-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.swap-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+  font-family: inherit;
+}
+
+.swap-filter-chip:hover {
+  color: #e2e8f0;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.swap-filter-chip.active {
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.18);
+}
+
+.swap-filter-chip.filter-free.active {
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.6);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+}
+
+.swap-filter-chip.filter-occupied.active {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.2);
+}
+
+.swap-filter-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: rgba(2, 6, 23, 0.55);
+  color: inherit;
+}
+
+.swap-opt-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.swap-occ-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.swap-occ-badge.is-free {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+}
+
+.swap-occ-badge.is-free .swap-occ-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 7px rgba(52, 211, 153, 0.9);
+  display: inline-block;
+}
+
+.swap-occ-badge.is-occupied {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+}
+
+.swap-badge-selected {
+  color: #34d399;
+  font-weight: 800;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.swap-option-card.is-occupied {
+  border-left: 3px solid rgba(251, 191, 36, 0.55);
+}
+
+.swap-option-card.is-free {
+  border-left: 3px solid rgba(52, 211, 153, 0.5);
+}
+
+.swap-opt-sharers {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swap-sharers-label {
+  font-weight: 700;
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.swap-sharers-names {
+  color: #fef3c7;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Old-screen status toggle (Broken vs Return to Stock) */
+.swap-old-status-box {
+  display: flex;
+  flex-direction: column;
+}
+
+.swap-old-status-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(8, 13, 26, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.swap-old-status-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.swap-old-status-btn:hover {
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.swap-old-status-btn.is-broken.active {
+  color: #fecaca;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.22) 0%, rgba(185, 28, 28, 0.24) 100%);
+  border-color: rgba(248, 113, 113, 0.55);
+  box-shadow: 0 2px 12px rgba(239, 68, 68, 0.2);
+}
+
+.swap-old-status-btn.is-available.active {
+  color: #a7f3d0;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(5, 150, 105, 0.24) 100%);
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 2px 12px rgba(16, 185, 129, 0.2);
+}
+
+.swap-old-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.swap-old-dot.dot-red {
+  background: #f87171;
+  box-shadow: 0 0 7px rgba(248, 113, 113, 0.85);
+}
+
+.swap-old-dot.dot-green {
+  background: #34d399;
+  box-shadow: 0 0 7px rgba(52, 211, 153, 0.85);
+}
+
+/* Shared-Screen Warning Banner when selecting an occupied screen */
+.swap-occupied-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.12) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.12);
+  animation: bossCardEntrance 0.22s ease both;
+}
+
+.swap-warn-ico {
+  font-size: 15px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.swap-warn-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.swap-warn-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.swap-warn-sub {
+  font-size: 10.5px;
+  color: #fcd34d;
+  opacity: 0.9;
+  line-height: 1.35;
 }
 
 .swap-dropdown-toolbar {

@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.31">
+  <link rel="stylesheet" href="styles.css?v=2.33">
 </head>
 
 <body>
@@ -601,14 +601,14 @@
           <!-- Filled dynamically -->
         </div>
         <div>
-          <label class="prem-label">🎬 เลือกบัญชี/จอใหม่จากคลังที่ว่างอยู่:</label>
+          <label class="prem-label">🎬 เลือกบัญชี/จอใหม่จากคลัง (เฉพาะแอปเดียวกัน):</label>
           <select id="swap-target-account-select" class="prem-select" style="display: none;" aria-hidden="true">
-            <option value="">-- ค้นหาจอว่างที่ตรงกันอัตโนมัติ --</option>
+            <option value="">-- ค้นหาจอที่เหมาะสมอัตโนมัติ --</option>
           </select>
           <div id="swap-custom-select-container" class="swap-custom-select">
             <button type="button" id="swap-custom-select-trigger" class="swap-select-trigger" aria-expanded="false">
               <div class="swap-trigger-content" id="swap-trigger-content">
-                <span class="swap-trigger-placeholder">-- ค้นหาจอว่างที่ตรงกันอัตโนมัติ --</span>
+                <span class="swap-trigger-placeholder">-- ค้นหาจอที่เหมาะสมอัตโนมัติ --</span>
               </div>
               <span class="swap-trigger-chevron">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -620,9 +620,14 @@
               <div class="swap-dropdown-toolbar">
                 <div class="swap-search-wrap">
                   <span class="swap-search-icon">🔍</span>
-                  <input type="text" id="swap-select-search" class="swap-search-input" placeholder="ค้นหาอีเมล, #ID จอ, โปรไฟล์, แพ็กเกจ..." autocomplete="off">
+                  <input type="text" id="swap-select-search" class="swap-search-input" placeholder="ค้นหาอีเมล, #ID จอ, โปรไฟล์, ชื่อลูกค้า..." autocomplete="off">
                 </div>
                 <span id="swap-select-count" class="swap-select-count">0 จอ</span>
+              </div>
+              <div id="swap-occupancy-filter-bar" class="swap-filter-bar">
+                <button type="button" class="swap-filter-chip active" data-occ-filter="all">ทั้งหมด <span class="swap-filter-cnt" id="swap-cnt-all">0</span></button>
+                <button type="button" class="swap-filter-chip filter-free" data-occ-filter="free">🟢 เฉพาะจอว่าง <span class="swap-filter-cnt" id="swap-cnt-free">0</span></button>
+                <button type="button" class="swap-filter-chip filter-occupied" data-occ-filter="occupied">👥 จอมีคนใช้ <span class="swap-filter-cnt" id="swap-cnt-occupied">0</span></button>
               </div>
               <div id="swap-select-options-list" class="swap-options-list">
                 <!-- Populated dynamically -->
@@ -630,7 +635,23 @@
             </div>
           </div>
         </div>
-        <div style="font-size: 11px; color: var(--text-muted); line-height: 1.4; background: rgba(56, 189, 248, 0.08); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.2);">
+        <div class="swap-old-status-box">
+          <label class="prem-label" style="margin-bottom: 6px;">📌 จัดการสถานะจอเดิมหลังสลับ:</label>
+          <div id="swap-old-status-toggle" class="swap-old-status-toggle" role="radiogroup" aria-label="สถานะจอเดิม">
+            <button type="button" class="swap-old-status-btn is-broken active" data-old-status="broken">
+              <span class="swap-old-dot dot-red"></span>
+              <span>จอเดิมมีปัญหา (เสีย)</span>
+            </button>
+            <button type="button" class="swap-old-status-btn is-available" data-old-status="available">
+              <span class="swap-old-dot dot-green"></span>
+              <span>คืนจอเดิมเข้าคลัง (ว่าง)</span>
+            </button>
+          </div>
+        </div>
+        <div id="swap-occupied-warning-banner" class="swap-occupied-warning" style="display: none;">
+          <!-- Filled dynamically when selecting an occupied/shared screen -->
+        </div>
+        <div id="swap-modal-note" style="font-size: 11px; color: var(--text-muted); line-height: 1.4; background: rgba(56, 189, 248, 0.08); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.2);">
           💡 <strong>หมายเหตุ:</strong> ระบบจะทำเครื่องหมายจอเดิมเป็น <em>"มีปัญหา"</em> และผูกสิทธิ์จอใหม่ให้กับลูกค้าคนนี้ พร้อมสร้างสคริปต์ส่งมอบและคัดลอกลง Clipboard ให้อัตโนมัติทันที
         </div>
         <div style="display: flex; gap: 8px; margin-top: 4px;">
@@ -1577,7 +1598,7 @@
   </div>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=2.70"></script>
+  <script src="app.js?v=2.73"></script>
 </body>
 
 </html>

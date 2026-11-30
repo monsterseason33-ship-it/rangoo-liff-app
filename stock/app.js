@@ -7617,6 +7617,25 @@ function initTroubleshootingModalListeners() {
 // 1. Swap / Claim Modal (Custom Rich Screen Picker)
 let swapCandidateItems = [];
 let swapCustomSelectInitialized = false;
+let swapOccupancyFilter = "all"; // "all" | "free" | "occupied"
+let swapOldScreenStatus = "broken"; // "broken" | "available"
+
+function updateSwapOldStatusUI() {
+  const toggleEl = document.getElementById("swap-old-status-toggle");
+  if (toggleEl) {
+    toggleEl.querySelectorAll(".swap-old-status-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.oldStatus === swapOldScreenStatus);
+    });
+  }
+  const noteEl = document.getElementById("swap-modal-note");
+  if (noteEl) {
+    if (swapOldScreenStatus === "available") {
+      noteEl.innerHTML = `💡 <strong>หมายเหตุ:</strong> ระบบจะ<strong>คืนจอเดิมเข้าคลัง (ว่างพร้อมขาย)</strong> หากไม่มีลูกค้าอื่นแชร์อยู่ และผูกสิทธิ์จอใหม่ให้ลูกค้าคนนี้ พร้อมคัดลอกสคริปต์ลง Clipboard ทันที`;
+    } else {
+      noteEl.innerHTML = `💡 <strong>หมายเหตุ:</strong> ระบบจะทำเครื่องหมายจอเดิมเป็น <em>"มีปัญหา"</em> และผูกสิทธิ์จอใหม่ให้กับลูกค้าคนนี้ พร้อมสร้างสคริปต์ส่งมอบและคัดลอกลง Clipboard ให้อัตโนมัติทันที`;
+    }
+  }
+}
 
 function initSwapCustomSelectListeners() {
   if (swapCustomSelectInitialized) return;
@@ -7625,6 +7644,18 @@ function initSwapCustomSelectListeners() {
   const container = document.getElementById("swap-custom-select-container");
   const trigger = document.getElementById("swap-custom-select-trigger");
   const searchInput = document.getElementById("swap-select-search");
+  const filterBar = document.getElementById("swap-occupancy-filter-bar");
+  const oldStatusToggle = document.getElementById("swap-old-status-toggle");
+
+  if (oldStatusToggle) {
+    oldStatusToggle.addEventListener("click", (e) => {
+      const btn = e.target.closest(".swap-old-status-btn");
+      if (!btn) return;
+      haptic();
+      swapOldScreenStatus = btn.dataset.oldStatus === "available" ? "available" : "broken";
+      updateSwapOldStatusUI();
+    });
+  }
 
   if (trigger && container) {
     trigger.addEventListener("click", (e) => {
@@ -7645,6 +7676,20 @@ function initSwapCustomSelectListeners() {
     searchInput.addEventListener("click", (e) => e.stopPropagation());
   }
 
+  if (filterBar) {
+    filterBar.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const chip = e.target.closest(".swap-filter-chip");
+      if (!chip) return;
+      haptic();
+      swapOccupancyFilter = chip.dataset.occFilter || "all";
+      filterBar.querySelectorAll(".swap-filter-chip").forEach(btn => {
+        btn.classList.toggle("active", btn === chip);
+      });
+      renderSwapCustomOptions(searchInput ? searchInput.value : "");
+    });
+  }
+
   document.addEventListener("click", (e) => {
     if (container && container.classList.contains("open") && !container.contains(e.target)) {
       container.classList.remove("open");
@@ -7661,11 +7706,32 @@ function buildSwapAccountMeta(acc, b) {
 
   const targetAppLower = (b.app_name || "").toLowerCase().trim();
   const accAppLower = (appObj ? (appObj.name || appObj.display_name || "") : (acc.app_name || "")).toLowerCase().trim();
-  const isSameApp = Boolean(targetAppLower && accAppLower && (accAppLower.includes(targetAppLower) || targetAppLower.includes(accAppLower)));
+  const accAppDisplayLower = (appObj ? (appObj.display_name || appObj.name || "") : (acc.app_name || "")).toLowerCase().trim();
+  const isSameApp = Boolean(
+    (b.app_id && acc.app_id && String(b.app_id) === String(acc.app_id)) ||
+    (targetAppLower && accAppLower && (accAppLower.includes(targetAppLower) || targetAppLower.includes(accAppLower))) ||
+    (targetAppLower && accAppDisplayLower && (accAppDisplayLower.includes(targetAppLower) || targetAppLower.includes(accAppDisplayLower)))
+  );
 
   const targetPkgLower = (b.package_name || "").toLowerCase().trim();
   const accPkgLower = pkgName.toLowerCase().trim();
   const isSamePkg = Boolean(isSameApp && targetPkgLower && accPkgLower && (accPkgLower.includes(targetPkgLower) || targetPkgLower.includes(accPkgLower)));
+
+  // Active customers currently sharing/occupying this screen
+  const activeBindings = (rawBindings && Array.isArray(rawBindings))
+    ? rawBindings.filter(rb => !rb.reverted && !rb._isReverted && rb.account_id === acc.id && rb.id !== b.id)
+    : [];
+  const activeNames = [];
+  activeBindings.forEach(rb => {
+    const nm = (rb.customer_name || "").trim();
+    if (nm && !activeNames.includes(nm)) activeNames.push(nm);
+  });
+  if (activeBindings.length === 0 && acc.status === "used" && acc.customer_id) {
+    const legacyName = String(acc.customer_id).trim();
+    if (legacyName) activeNames.push(legacyName);
+  }
+  const activeUserCount = activeBindings.length > 0 ? activeBindings.length : (acc.status === "used" ? 1 : 0);
+  const isOccupied = activeUserCount > 0 || acc.status === "used";
 
   const now = new Date();
   const custExp = b.expiry_date ? new Date(b.expiry_date) : null;
@@ -7711,8 +7777,12 @@ function buildSwapAccountMeta(acc, b) {
     pkgName,
     isSameApp,
     isSamePkg,
+    isOccupied,
+    activeUserCount,
+    activeNames,
+    hasExpiry: Boolean(isExpValid),
     isExpired: diffDays !== null && diffDays <= 0,
-    diffDays: diffDays ?? 9999,
+    diffDays: diffDays ?? -1,
     lessThanCustDays,
     custDiffDays,
     expDateShort,
@@ -7720,6 +7790,24 @@ function buildSwapAccountMeta(acc, b) {
     expLabel,
     expColor
   };
+}
+
+function buildSwapOccupancyBadgeHtml(item) {
+  if (!item.isOccupied) {
+    return `<span class="swap-occ-badge is-free"><span class="swap-occ-dot"></span> ว่าง</span>`;
+  }
+  return `<span class="swap-occ-badge is-occupied">👥 ไม่ว่าง • ${item.activeUserCount} คน</span>`;
+}
+
+function buildSwapSharersSublineHtml(item) {
+  if (!item.isOccupied) return "";
+  const names = item.activeNames || [];
+  if (names.length === 0) {
+    return `<div class="swap-opt-sharers"><span class="swap-sharers-label">👤 ใช้อยู่:</span> <span class="swap-sharers-names">มีลูกค้าใช้งาน (${item.activeUserCount} คน)</span></div>`;
+  }
+  const visible = names.slice(0, 3).join(", ");
+  const extra = names.length > 3 ? ` +${names.length - 3} คน` : "";
+  return `<div class="swap-opt-sharers" title="${escapeHtml(names.join(", "))}"><span class="swap-sharers-label">👤 ใช้อยู่:</span> <span class="swap-sharers-names">${escapeHtml(visible + extra)}</span></div>`;
 }
 
 function buildSwapExpiryPillsHtml(item) {
@@ -7757,20 +7845,43 @@ function buildSwapExpiryPillsHtml(item) {
   `;
 }
 
+function updateSwapOccupiedWarningBanner(item) {
+  const warnEl = document.getElementById("swap-occupied-warning-banner");
+  if (!warnEl) return;
+  if (!item || !item.isOccupied) {
+    warnEl.style.display = "none";
+    warnEl.innerHTML = "";
+    return;
+  }
+  const names = item.activeNames || [];
+  const namesText = names.length > 0
+    ? ` (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3} คน` : ""})`
+    : "";
+  warnEl.innerHTML = `
+    <span class="swap-warn-ico">⚠️</span>
+    <div class="swap-warn-body">
+      <div class="swap-warn-title">จอนี้มีลูกค้าใช้งานอยู่แล้ว ${item.activeUserCount} คน${escapeHtml(namesText)}</div>
+      <div class="swap-warn-sub">หากกดยืนยัน ระบบจะผูกสิทธิ์ลูกค้าคนนี้เข้าไปใช้งานร่วมกัน (แชร์จอ)</div>
+    </div>
+  `;
+  warnEl.style.display = "flex";
+}
+
 function updateSwapTriggerDisplay(selectedId) {
   const triggerContent = document.getElementById("swap-trigger-content");
   if (!triggerContent) return;
 
   const item = swapCandidateItems.find(x => x.acc.id === selectedId);
+  updateSwapOccupiedWarningBanner(item);
   if (!item) {
-    triggerContent.innerHTML = `<span class="swap-trigger-placeholder">-- เลือกบัญชี/จอว่างจากคลัง --</span>`;
+    triggerContent.innerHTML = `<span class="swap-trigger-placeholder">-- ไม่พบบัญชีของแอปนี้ที่พร้อมสลับ --</span>`;
     return;
   }
 
-  const { acc, appName, appTheme, pkgName, isSameApp, isSamePkg, expLabel, expColor } = item;
-  const recBadge = isSamePkg
-    ? `<span class="swap-badge-rec">✨ แนะนำ (ตรงแพ็กเกจ)</span>`
-    : (isSameApp ? `<span class="swap-badge-rec">✨ ตรงแอป</span>` : "");
+  const { acc, appName, appTheme, pkgName, isSamePkg, isOccupied } = item;
+  const recBadge = (!isOccupied && isSamePkg)
+    ? `<span class="swap-badge-rec">✨ แนะนำ</span>`
+    : "";
 
   triggerContent.innerHTML = `
     <div class="swap-opt-top">
@@ -7779,12 +7890,16 @@ function updateSwapTriggerDisplay(selectedId) {
         <span class="swap-badge-id">#${escapeHtml(acc.display_id || "-")}</span>
         <span class="swap-badge-profile">${escapeHtml(acc.profile_name || "จอว่าง")}</span>
       </div>
-      ${recBadge}
+      <div class="swap-opt-top-right">
+        ${buildSwapOccupancyBadgeHtml(item)}
+        ${recBadge}
+      </div>
     </div>
     <div class="swap-opt-mid">
       <span class="swap-opt-email">📧 ${escapeHtml(acc.email || "-")}</span>
       ${acc.pin_code ? `<span class="swap-opt-pin">PIN: ${escapeHtml(acc.pin_code)}</span>` : ""}
     </div>
+    ${buildSwapSharersSublineHtml(item)}
     <div class="swap-opt-bot">
       <span class="swap-opt-pkg">📦 ${escapeHtml(pkgName || "ไม่ระบุแพ็กเกจ")}</span>
       ${buildSwapExpiryPillsHtml(item)}
@@ -7799,20 +7914,31 @@ function renderSwapCustomOptions(filterText = "") {
   if (!listEl) return;
 
   const q = (filterText || "").toLowerCase().trim();
+  const byOccupancy = swapCandidateItems.filter(item => {
+    if (swapOccupancyFilter === "free") return !item.isOccupied;
+    if (swapOccupancyFilter === "occupied") return item.isOccupied;
+    return true;
+  });
+
   const filtered = q
-    ? swapCandidateItems.filter(item => {
-        const { acc, appName, pkgName } = item;
-        const hay = `${appName} ${pkgName} ${acc.email || ""} ${acc.display_id || ""} ${acc.profile_name || ""} ${acc.pin_code || ""}`.toLowerCase();
+    ? byOccupancy.filter(item => {
+        const { acc, appName, pkgName, activeNames } = item;
+        const hay = `${appName} ${pkgName} ${acc.email || ""} ${acc.display_id || ""} ${acc.profile_name || ""} ${acc.pin_code || ""} ${(activeNames || []).join(" ")}`.toLowerCase();
         return hay.includes(q);
       })
-    : swapCandidateItems;
+    : byOccupancy;
 
   if (countEl) {
     countEl.textContent = `${filtered.length} จอ`;
   }
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="swap-opt-empty">📭 ไม่พบจอว่างที่ตรงกับคำค้นหา</div>`;
+    const emptyMsg = swapCandidateItems.length === 0
+      ? "📭 ไม่พบบัญชีของแอปนี้ที่พร้อมใช้งานในคลัง"
+      : (swapOccupancyFilter === "free"
+          ? "📭 ไม่มีจอว่างของแอปนี้ (ลองสลับไปดูแท็บ 'จอมีคนใช้' หรือ 'ทั้งหมด')"
+          : "📭 ไม่พบจอที่ตรงกับตัวกรองหรือคำค้นหา");
+    listEl.innerHTML = `<div class="swap-opt-empty">${emptyMsg}</div>`;
     return;
   }
 
@@ -7820,15 +7946,15 @@ function renderSwapCustomOptions(filterText = "") {
   listEl.innerHTML = "";
 
   filtered.forEach((item, idx) => {
-    const { acc, appName, appTheme, pkgName, isSameApp, isSamePkg, expLabel, expColor } = item;
+    const { acc, appName, appTheme, pkgName, isSamePkg, isOccupied } = item;
     const isSelected = acc.id === currentVal;
     const cardBtn = document.createElement("button");
     cardBtn.type = "button";
-    cardBtn.className = `swap-option-card ${isSelected ? "selected" : ""}`;
+    cardBtn.className = `swap-option-card ${isSelected ? "selected" : ""} ${isOccupied ? "is-occupied" : "is-free"}`;
 
-    const recBadge = isSamePkg
-      ? `<span class="swap-badge-rec">✨ แนะนำตรงแพ็กเกจ</span>`
-      : (isSameApp && idx === 0 ? `<span class="swap-badge-rec">✨ แนะนำ</span>` : "");
+    const recBadge = (!isOccupied && isSamePkg)
+      ? `<span class="swap-badge-rec">✨ ตรงแพ็กเกจ</span>`
+      : (!isOccupied && idx === 0 ? `<span class="swap-badge-rec">✨ แนะนำ</span>` : "");
 
     cardBtn.innerHTML = `
       <div class="swap-opt-top">
@@ -7837,12 +7963,16 @@ function renderSwapCustomOptions(filterText = "") {
           <span class="swap-badge-id">#${escapeHtml(acc.display_id || "-")}</span>
           <span class="swap-badge-profile">${escapeHtml(acc.profile_name || "จอว่าง")}</span>
         </div>
-        ${isSelected ? `<span style="color:#34d399; font-weight:800; font-size:11px;">✓ เลือกอยู่</span>` : recBadge}
+        <div class="swap-opt-top-right">
+          ${buildSwapOccupancyBadgeHtml(item)}
+          ${isSelected ? `<span class="swap-badge-selected">✓ เลือกอยู่</span>` : recBadge}
+        </div>
       </div>
       <div class="swap-opt-mid">
         <span class="swap-opt-email">📧 ${escapeHtml(acc.email || "-")}</span>
         ${acc.pin_code ? `<span class="swap-opt-pin">PIN: ${escapeHtml(acc.pin_code)}</span>` : `<span style="font-size:10px; color:#64748b;">ไม่มี PIN</span>`}
       </div>
+      ${buildSwapSharersSublineHtml(item)}
       <div class="swap-opt-bot">
         <span class="swap-opt-pkg">📦 ${escapeHtml(pkgName || "ไม่ระบุแพ็กเกจ")}</span>
         ${buildSwapExpiryPillsHtml(item)}
@@ -7888,34 +8018,61 @@ function openSwapModal(bindingId) {
     `;
   }
 
-  // Populate available accounts dropdown + rich custom picker
+  // Populate same-app non-broken accounts (both free & occupied/shared)
   const select = document.getElementById("swap-target-account-select");
   const searchInput = document.getElementById("swap-select-search");
   const container = document.getElementById("swap-custom-select-container");
   const trigger = document.getElementById("swap-custom-select-trigger");
+  const filterBar = document.getElementById("swap-occupancy-filter-bar");
   if (searchInput) searchInput.value = "";
   if (container) container.classList.remove("open");
   if (trigger) trigger.setAttribute("aria-expanded", "false");
 
-  const available = allAccountsList.filter(a => a.status === "available" && a.id !== b.account_id);
-  const enriched = available.map(acc => buildSwapAccountMeta(acc, b));
+  // Reset occupancy filter to "all" & old screen status to default "broken"
+  swapOccupancyFilter = "all";
+  swapOldScreenStatus = "broken";
+  updateSwapOldStatusUI();
+  if (filterBar) {
+    filterBar.querySelectorAll(".swap-filter-chip").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.occFilter === "all");
+    });
+  }
+
+  // Strictly lock to the SAME app, exclude broken accounts and current binding's account
+  const candidates = allAccountsList.filter(a => a.status !== "broken" && a.id !== b.account_id);
+  const enriched = candidates.map(acc => buildSwapAccountMeta(acc, b));
   const sameAppList = enriched.filter(x => x.isSameApp);
-  const displayItems = (sameAppList.length > 0 ? sameAppList : enriched).sort((a, z) => {
+
+  // Sort: 1) Non-expired first, 2) Free (0 users) first -> fewest users, 3) Most remaining days first, 4) Same package, 5) Profile name
+  const displayItems = sameAppList.sort((a, z) => {
     if (a.isExpired !== z.isExpired) return a.isExpired ? 1 : -1;
+    if (a.activeUserCount !== z.activeUserCount) return a.activeUserCount - z.activeUserCount;
+    const aDays = a.hasExpiry ? a.diffDays : -1;
+    const zDays = z.hasExpiry ? z.diffDays : -1;
+    if (zDays !== aDays) return zDays - aDays;
     if (a.isSamePkg !== z.isSamePkg) return a.isSamePkg ? -1 : 1;
-    if (a.isSameApp !== z.isSameApp) return a.isSameApp ? -1 : 1;
-    if (z.diffDays !== a.diffDays) return z.diffDays - a.diffDays;
     return (a.acc.profile_name || "").localeCompare(z.acc.profile_name || "", "th", { numeric: true });
   });
 
   swapCandidateItems = displayItems;
 
+  // Update quick-filter counts
+  const freeCount = displayItems.filter(x => !x.isOccupied).length;
+  const occCount = displayItems.length - freeCount;
+  const cntAllEl = document.getElementById("swap-cnt-all");
+  const cntFreeEl = document.getElementById("swap-cnt-free");
+  const cntOccEl = document.getElementById("swap-cnt-occupied");
+  if (cntAllEl) cntAllEl.textContent = String(displayItems.length);
+  if (cntFreeEl) cntFreeEl.textContent = String(freeCount);
+  if (cntOccEl) cntOccEl.textContent = String(occCount);
+
   if (select) {
-    select.innerHTML = `<option value="">-- เลือกบัญชีว่างจากคลัง --</option>`;
-    displayItems.forEach(({ acc, appName }) => {
+    select.innerHTML = `<option value="">-- เลือกบัญชีจากคลัง (เฉพาะแอปเดียวกัน) --</option>`;
+    displayItems.forEach(({ acc, appName, isOccupied, activeUserCount }) => {
       const opt = document.createElement("option");
       opt.value = acc.id;
-      opt.textContent = `[${appName}] #${acc.display_id || '-'} • ${acc.email} (${acc.profile_name || 'จอว่าง'})`;
+      const occTag = isOccupied ? `ไม่ว่าง ${activeUserCount} คน` : "ว่าง";
+      opt.textContent = `[${appName}] #${acc.display_id || '-'} • ${acc.email} (${acc.profile_name || 'จอว่าง'}) [${occTag}]`;
       select.appendChild(opt);
     });
 
@@ -7968,16 +8125,31 @@ async function executeConfirmSwap() {
   }
 
   try {
-    // 1. Mark old account as broken
+    // 1. Update old account status according to selected mode ("broken" vs "available")
     if (b.account_id) {
-      await patchDatabase("accounts", b.account_id, { status: "broken" });
+      if (swapOldScreenStatus === "available") {
+        const oldAcc = allAccountsList.find(a => a.id === b.account_id);
+        const unbindRes = determineAccountStatusAfterUnbind(oldAcc, [b.id]);
+        const restorePkg = (unbindRes.status === "available" && oldAcc) ? resolveMasterPackageIdForAccount(oldAcc) : null;
+        const oldPatch = {
+          status: unbindRes.status,
+          customer_id: unbindRes.customer_id,
+          sold_at: unbindRes.sold_at
+        };
+        if (restorePkg && restorePkg.targetPackageId) {
+          oldPatch.package_id = restorePkg.targetPackageId;
+        }
+        await patchDatabase("accounts", b.account_id, oldPatch);
+      } else {
+        await patchDatabase("accounts", b.account_id, { status: "broken" });
+      }
     }
 
-    // 2. Mark new account as used (preserve existing expiry date if present)
+    // 2. Mark new account as used (preserve existing expiry date & sold_at if already shared)
     const newAccPatch = {
       status: "used",
       customer_id: b.customer_name,
-      sold_at: new Date().toISOString()
+      sold_at: newAcc.sold_at || new Date().toISOString()
     };
     if (!newAcc.expiry_date) {
       newAccPatch.expiry_date = b.expiry_date;
@@ -8094,6 +8266,61 @@ function isExemptApp(appOrBind) {
   return name.includes("prime") || name.includes("netflix") || name.includes("hbo");
 }
 
+// Resolve the true master account package_id when reverting a borrowed/reassigned screen back to stock
+function resolveMasterPackageIdForAccount(acc) {
+  if (!acc || !acc.email || !acc.app_id || !Array.isArray(allAccountsList)) return null;
+  const normEmail = String(acc.email).trim().toLowerCase();
+  const sameEmailScreens = allAccountsList.filter(a =>
+    a &&
+    String(a.app_id) === String(acc.app_id) &&
+    String(a.email || "").trim().toLowerCase() === normEmail
+  );
+  const totalScreens = sameEmailScreens.length;
+  if (totalScreens <= 1) return null;
+
+  const siblings = sameEmailScreens.filter(a => a.id !== acc.id && a.package_id);
+  if (siblings.length === 0) return null;
+
+  const counts = new Map();
+  siblings.forEach(s => {
+    const pid = String(s.package_id);
+    counts.set(pid, (counts.get(pid) || 0) + 1);
+  });
+
+  const getPkg = (pid) => (Array.isArray(rawPackages) ? rawPackages.find(p => String(p.id) === String(pid)) : null);
+
+  const ranked = Array.from(counts.entries()).sort(([pidA, cntA], [pidB, cntB]) => {
+    const pkgA = getPkg(pidA);
+    const pkgB = getPkg(pidB);
+    const fitA = (pkgA && Number(pkgA.screens || 0) >= totalScreens) ? 1 : 0;
+    const fitB = (pkgB && Number(pkgB.screens || 0) >= totalScreens) ? 1 : 0;
+    if (fitA !== fitB) return fitB - fitA;
+    return cntB - cntA;
+  });
+
+  const [masterPkgId, masterCount] = ranked[0] || [];
+  if (!masterPkgId || String(masterPkgId) === String(acc.package_id || "")) return null;
+
+  const curPkg = acc.package_id ? getPkg(acc.package_id) : null;
+  const masterPkg = getPkg(masterPkgId);
+  const isUnderCounted = Boolean(
+    curPkg && masterPkg &&
+    Number(curPkg.screens || 0) > 0 &&
+    Number(curPkg.screens || 0) < totalScreens &&
+    Number(masterPkg.screens || 0) >= totalScreens
+  );
+  const isMajority = masterCount >= Math.ceil(siblings.length / 2);
+
+  if (!isUnderCounted && !isMajority) return null;
+
+  return {
+    targetPackageId: masterPkgId,
+    targetPackageName: masterPkg ? masterPkg.name : "",
+    currentPackageName: curPkg ? curPkg.name : "",
+    totalScreens
+  };
+}
+
 function determineAccountStatusAfterUnbind(acc, excludeBindingIds = [], isExempt = false, remainingDays = 999) {
   if (!acc || !acc.id) {
     return {
@@ -8167,12 +8394,16 @@ async function executeRevertBinding(bindingId) {
     remainingDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
   }
   const resolution = acc ? determineAccountStatusAfterUnbind(acc, [b.id], isExempt, remainingDays) : null;
+  const restorePkg = (acc && resolution && resolution.status === "available") ? resolveMasterPackageIdForAccount(acc) : null;
 
   let confirmMsg = `คุณต้องการปลดลิ้งก์สิทธิ์ของคุณ ${b.customer_name} (${b.app_name}) ใช่หรือไม่?\n`;
   if (resolution && resolution.hasOtherActiveUsers) {
     confirmMsg += `(จอนี้จะยังคงสถานะใช้งานต่อ เนื่องจากยังมีคุณ "${resolution.primaryRemainingCustomer}" ใช้งานอยู่)`;
   } else {
     confirmMsg += `(ระบบจะดีดบัญชีและสิทธิ์หน้าจอนี้กลับคลังเพื่อให้ว่างสำหรับขายต่อทันที)`;
+    if (restorePkg && restorePkg.targetPackageName) {
+      confirmMsg += `\n\n🔄 ตรวจพบจอนี้เคยถูกยืม/เปลี่ยนแพ็กเกจ: ระบบจะคืนแพ็กเกจกลับเป็น "${restorePkg.targetPackageName}" ตามบัญชีหลัก (${restorePkg.totalScreens} จอ) ให้อัตโนมัติ`;
+    }
   }
 
   if (!confirm(confirmMsg)) {
@@ -8186,15 +8417,23 @@ async function executeRevertBinding(bindingId) {
     await patchDatabase("customer_bindings", b.id, { reverted: true });
     b.reverted = true;
 
-    // 2. If account linked, update status according to resolution
+    // 2. If account linked, update status according to resolution (and restore master package_id if borrowed)
     if (acc) {
       if (resolution.status === "available") {
-        await patchDatabase("accounts", acc.id, {
+        const availPatch = {
           status: "available",
           customer_id: null,
           sold_at: null
-        });
-        showToast("↩️ ปลดสิทธิ์และคืนจอเข้าสต็อกพร้อมขายเรียบร้อยแล้ว!");
+        };
+        if (restorePkg && restorePkg.targetPackageId) {
+          availPatch.package_id = restorePkg.targetPackageId;
+        }
+        await patchDatabase("accounts", acc.id, availPatch);
+        if (restorePkg && restorePkg.targetPackageName) {
+          showToast(`↩️ คืนจอเข้าสต็อก & คืนแพ็กเกจกลับเป็น "${restorePkg.targetPackageName}" เรียบร้อย!`);
+        } else {
+          showToast("↩️ ปลดสิทธิ์และคืนจอเข้าสต็อกพร้อมขายเรียบร้อยแล้ว!");
+        }
       } else {
         await patchDatabase("accounts", acc.id, {
           status: "used",
@@ -8234,7 +8473,7 @@ async function batchRevertExpiredBindings(bindingsToRevert) {
   // Group affected accounts
   const affectedAccountIds = [...new Set(bindingsToRevert.map(b => b.account_id).filter(Boolean))];
 
-  const availableAccountIds = [];
+  const availableAccountUpdates = []; // { id, package_id? }
   const usedAccountUpdates = []; // { id, customer_id, sold_at }
 
   affectedAccountIds.forEach(accId => {
@@ -8252,7 +8491,11 @@ async function batchRevertExpiredBindings(bindingsToRevert) {
     const resolution = determineAccountStatusAfterUnbind(acc, bindIds, isExempt, remainingDays);
 
     if (resolution.status === "available") {
-      availableAccountIds.push(accId);
+      const restorePkg = resolveMasterPackageIdForAccount(acc);
+      availableAccountUpdates.push({
+        id: accId,
+        package_id: restorePkg ? restorePkg.targetPackageId : null
+      });
     } else {
       usedAccountUpdates.push({
         id: accId,
@@ -8270,14 +8513,18 @@ async function batchRevertExpiredBindings(bindingsToRevert) {
       await Promise.all(chunk.map(id => patchDatabase("customer_bindings", id, { reverted: true })));
     }
 
-    // 2. Patch available accounts
-    for (let i = 0; i < availableAccountIds.length; i += chunkSize) {
-      const chunk = availableAccountIds.slice(i, i + chunkSize);
-      await Promise.all(chunk.map(id => patchDatabase("accounts", id, {
-        status: "available",
-        sold_at: null,
-        customer_id: null
-      })));
+    // 2. Patch available accounts (and restore master package_id if borrowed)
+    for (let i = 0; i < availableAccountUpdates.length; i += chunkSize) {
+      const chunk = availableAccountUpdates.slice(i, i + chunkSize);
+      await Promise.all(chunk.map(item => {
+        const patch = {
+          status: "available",
+          sold_at: null,
+          customer_id: null
+        };
+        if (item.package_id) patch.package_id = item.package_id;
+        return patchDatabase("accounts", item.id, patch);
+      }));
     }
 
     // 3. Patch used accounts
