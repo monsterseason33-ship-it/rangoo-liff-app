@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.33">
+  <link rel="stylesheet" href="styles.css?v=2.36">
 </head>
 
 <body>
@@ -917,6 +917,10 @@
             <span>คัดลอกชื่อนำไปตั้งใน LINE</span>
           </button>
         </div>
+
+        <!-- Detailed Customer DB Match Card (Shown automatically when existing customer found) -->
+        <div id="send-bind-customer-details" class="cust-match-card-slot" style="display: none;"></div>
+
         <div style="font-size: 11px; color: #94a3b8; margin-top: 6px; line-height: 1.4;">
           💡 <b>ลูกค้าเก่า:</b> พิมพ์ชื่อเดิมเพื่อผูกรวมพอร์ทัลเดียวกัน • <b>ลูกค้าใหม่:</b> กด <b>สุ่มชื่อใหม่</b> แล้วคัดลอกไปเปลี่ยนชื่อใน LINE OA
         </div>
@@ -1174,6 +1178,7 @@
             <span>📋</span><span>คัดลอกชื่อนำไปตั้งใน LINE</span>
           </button>
         </div>
+        <div id="smart-fetch-customer-details" class="cust-match-card-slot" style="display: none;"></div>
       </div>
 
       <!-- Days & Price -->
@@ -1598,7 +1603,7 @@
   </div>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=2.73"></script>
+  <script src="app.js?v=2.78"></script>
 </body>
 
 </html>

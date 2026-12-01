@@ -10081,12 +10081,15 @@ function checkCustomerNameStatus(name) {
   }
   const clean = name.trim().toUpperCase();
   const existingBindings = (rawBindings || []).filter(b => b.customer_name && b.customer_name.trim().toUpperCase() === clean);
-  const existingAccounts = (allAccountsList || []).filter(a => a.customer_id && a.customer_id.trim().toUpperCase() === clean);
-  const totalExisting = existingBindings.length + existingAccounts.length;
+  const existingAccountsOnly = (allAccountsList || []).filter(a => {
+    if (!a || a.status !== "used" || !a.customer_id || a.customer_id.trim().toUpperCase() !== clean) return false;
+    return !existingBindings.some(b => String(b.account_id) === String(a.id));
+  });
+  const totalExisting = existingBindings.length + existingAccountsOnly.length;
 
   if (totalExisting > 0) {
-    const activeCount = existingBindings.filter(b => !b.reverted).length;
-    const badgeText = activeCount > 0 ? `${activeCount} รายการผูกสิทธิ์` : `มีประวัติในระบบ`;
+    const activeCount = existingBindings.filter(b => !b.reverted).length + existingAccountsOnly.length;
+    const badgeText = activeCount > 0 ? `${activeCount} รายการผูกสิทธิ์` : `มีประวัติในระบบ (${totalExisting})`;
     return { valid: true, isExisting: true, message: `👥 ลูกค้าเก่าในระบบ (${badgeText}) • พร้อมผูกเพิ่ม`, color: '#38bdf8' };
   }
 
@@ -10311,12 +10314,545 @@ function closeSendBindModal() {
   currentSendBindContext = null;
 }
 
+const stockCustomerCrmCache = new Map(); // key: UPPER_NAME -> { fetched: true, profile: obj|null }
+const stockCustomerCrmPending = new Set();
+
+function parseStockCustomerJson(val, fallback) {
+  if (val === null || val === undefined || val === "") return fallback;
+  if (typeof val === "object") return val;
+  try {
+    const p = JSON.parse(val);
+    return (p !== null && typeof p === "object") ? p : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function fetchStockCustomerCrmProfile(cleanUpperName, onLoaded) {
+  if (!cleanUpperName || stockCustomerCrmCache.has(cleanUpperName) || stockCustomerCrmPending.has(cleanUpperName)) return;
+  if (!currentShop || !currentShop.url) return;
+  stockCustomerCrmPending.add(cleanUpperName);
+  const endpoint = `${currentShop.url.replace(/\/+$/, "")}/customers?display_name=ilike.${encodeURIComponent(cleanUpperName)}&limit=1`;
+  fetch(endpoint, { headers: { "Accept": "application/json" } })
+    .then(r => (r.ok ? r.json() : null))
+    .then(rows => {
+      const row = Array.isArray(rows) ? rows[0] : null;
+      const profile = row
+        ? {
+            ...row,
+            tags: Array.isArray(parseStockCustomerJson(row.tags, [])) ? parseStockCustomerJson(row.tags, []) : [],
+            devices: (() => {
+              const d = parseStockCustomerJson(row.devices, {});
+              return (d && typeof d === "object" && !Array.isArray(d)) ? d : {};
+            })(),
+            aliases: Array.isArray(parseStockCustomerJson(row.aliases, [])) ? parseStockCustomerJson(row.aliases, []) : [],
+            chat_urls: Array.isArray(parseStockCustomerJson(row.chat_urls, [])) ? parseStockCustomerJson(row.chat_urls, []) : []
+          }
+        : null;
+      stockCustomerCrmCache.set(cleanUpperName, { fetched: true, profile });
+      stockCustomerCrmPending.delete(cleanUpperName);
+      if (profile && typeof onLoaded === "function") onLoaded(profile);
+    })
+    .catch(() => {
+      stockCustomerCrmCache.set(cleanUpperName, { fetched: true, profile: null });
+      stockCustomerCrmPending.delete(cleanUpperName);
+    });
+}
+
+function isCompleteLineChatRoomUrl(url) {
+  const clean = (url || "").split("?")[0].split("#")[0].trim().replace(/\/+$/, "");
+  if (!clean) return false;
+  // Must have BOTH account/OA ID and customer chat room ID after /chat/ or /c/
+  // Rejects incomplete URLs such as https://chat.line.biz/ or https://chat.line.biz/U.../chat/
+  return /^https?:\/\/chat\.line\.biz\/[A-Za-z0-9_-]{6,}\/(?:chat|c)\/[A-Za-z0-9_-]{10,}$/i.test(clean);
+}
+
+function isValidCustomerChatUrl(url) {
+  const clean = (url || "").split("?")[0].split("#")[0].trim().replace(/\/+$/, "");
+  if (!clean || !/^https?:\/\//i.test(clean)) return false;
+  if (/^https?:\/\/chat\.line\.biz(?:\/|$)/i.test(clean)) {
+    return isCompleteLineChatRoomUrl(clean);
+  }
+  return clean.length > 25;
+}
+
+function resolveBestChatUrlForBind(customerName, manualInputId) {
+  const urlParams = new URLSearchParams(window.location.search);
+  const manualVal = (document.getElementById(manualInputId)?.value || "").trim();
+  const existingInfo = findExistingValidChatUrlForCustomer(customerName);
+  return (
+    (isValidCustomerChatUrl(manualVal) ? manualVal : "") ||
+    (isValidCustomerChatUrl(urlParams.get("chat_url")) ? urlParams.get("chat_url") : "") ||
+    existingInfo.primaryUrl ||
+    "https://chat.line.biz/"
+  );
+}
+
+function openCustomerChatUrlAfterBind(chatUrl) {
+  if (!isCompleteLineChatRoomUrl(chatUrl)) return false;
+  try {
+    const win = window.open(chatUrl, "_blank");
+    if (!win || win.closed || typeof win.closed === "undefined") {
+      // Fallback for mobile Safari / Chrome when popup after async await is blocked
+      window.location.href = chatUrl;
+    }
+    return true;
+  } catch (e) {
+    window.location.href = chatUrl;
+    return true;
+  }
+}
+
+function updateConfirmBindButtonChatLabel(mode, customerName) {
+  const isSmartFetch = mode === "smart-fetch";
+  const btnId = isSmartFetch ? "btn-confirm-smart-fetch" : "btn-confirm-send-bind";
+  const manualId = isSmartFetch ? "smart-fetch-manual-chat-url" : "send-bind-manual-chat-url";
+  const btn = document.getElementById(btnId);
+  if (!btn || btn.disabled) return;
+  const resolved = resolveBestChatUrlForBind(customerName, manualId);
+  const hasCompleteUrl = isCompleteLineChatRoomUrl(resolved);
+  btn.dataset.autoOpenChat = hasCompleteUrl ? "true" : "false";
+  if (hasCompleteUrl) {
+    btn.innerHTML = isSmartFetch
+      ? `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & เปิดแชท LINE</span>`
+      : `<span>🚀</span><span>ผูกสิทธิ์ & เปิดแชท LINE (พร้อมก็อปสคริปต์)</span>`;
+  } else {
+    btn.innerHTML = isSmartFetch
+      ? `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`
+      : `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`;
+  }
+}
+
+function formatCompactStockChatUrl(url) {
+  const clean = (url || "").split("?")[0].split("#")[0].trim().replace(/\/+$/, "");
+  if (!isValidCustomerChatUrl(clean)) return "ยังไม่มี URL แชท";
+  const m = clean.match(/\/(?:chat|c)\/([a-zA-Z0-9_-]{8,})/i) || clean.match(/(U[0-9a-fA-F]{16,36})/i);
+  if (m) {
+    const cid = m[1] || m[0];
+    return cid.length > 18 ? `.../chat/${cid.slice(0, 8)}…${cid.slice(-6)}` : `.../chat/${cid}`;
+  }
+  return clean.length > 36 ? `${clean.slice(0, 20)}…${clean.slice(-12)}` : clean;
+}
+
+function findExistingValidChatUrlForCustomer(rawName) {
+  const clean = (rawName || "").trim().toUpperCase();
+  if (!clean) return { hasUrl: false, primaryUrl: "", linkedCount: 0, totalCount: 0, missingUrlBindingIds: [] };
+  const matched = (rawBindings || [])
+    .filter(b => b && b.customer_name && b.customer_name.trim().toUpperCase() === clean)
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  const validUrls = matched.map(b => (b.chat_url || "").trim()).filter(isValidCustomerChatUrl);
+  const missingUrlBindingIds = matched
+    .filter(b => b.id && !isValidCustomerChatUrl(b.chat_url))
+    .map(b => b.id);
+  const crmProfile = stockCustomerCrmCache.get(clean)?.profile || null;
+  const crmValidUrl = (crmProfile && Array.isArray(crmProfile.chat_urls))
+    ? (crmProfile.chat_urls.find(isValidCustomerChatUrl) || "")
+    : "";
+  const primaryUrl = validUrls[0] || crmValidUrl || "";
+  return {
+    hasUrl: Boolean(primaryUrl),
+    primaryUrl,
+    linkedCount: validUrls.length,
+    totalCount: matched.length,
+    missingUrlBindingIds
+  };
+}
+
+function formatShortThaiDateCompact(isoStr) {
+  if (!isoStr) return "-";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "-";
+  const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  return `${d.getDate()} ${months[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`;
+}
+
+function renderExistingCustomerDetailsCard(containerId, rawName, currentAppName = "") {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const clean = (rawName || "").trim().toUpperCase();
+  if (!clean) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+
+  const matchedBindings = (rawBindings || []).filter(
+    b => b && b.customer_name && b.customer_name.trim().toUpperCase() === clean
+  );
+  // Exclude broken/swapped-out or available accounts so claimed old screens aren't double-counted as extra purchases
+  const matchedAccountsOnly = (allAccountsList || []).filter(a => {
+    if (!a || a.status !== "used" || !a.customer_id || a.customer_id.trim().toUpperCase() !== clean) return false;
+    return !matchedBindings.some(b => String(b.account_id) === String(a.id));
+  });
+
+  const cachedEntry = stockCustomerCrmCache.get(clean);
+  const crmProfile = cachedEntry ? cachedEntry.profile : null;
+
+  if (matchedBindings.length === 0 && matchedAccountsOnly.length === 0 && !crmProfile) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+
+  // Trigger silent lazy D1 CRM profile lookup if not cached yet
+  if (!cachedEntry) {
+    fetchStockCustomerCrmProfile(clean, () => {
+      const inpId = containerId === "smart-fetch-customer-details" ? "smart-fetch-customer-name" : "send-bind-customer-name";
+      const curVal = (document.getElementById(inpId)?.value || "").trim().toUpperCase();
+      if (curVal === clean) {
+        renderExistingCustomerDetailsCard(containerId, curVal, currentAppName);
+      }
+    });
+  }
+
+  const nowMs = Date.now();
+  const normalizeItem = (b) => {
+    const acc = b.account_id ? (accountsByIdMap?.get(b.account_id) || allAccountsList.find(a => String(a.id) === String(b.account_id))) : null;
+    const details = typeof extractBindingDetails === "function" ? extractBindingDetails(b, acc) : {};
+    const expMs = b.expiry_date ? new Date(b.expiry_date).getTime() : 0;
+    const diffDays = expMs ? Math.ceil((expMs - nowMs) / 86400000) : null;
+    const isReverted = Boolean(b.reverted);
+    const isExpired = !isReverted && expMs > 0 && expMs <= nowMs;
+    const isActive = !isReverted && !isExpired;
+    return {
+      id: b.id,
+      appName: b.app_name || acc?.app_name || "แอป",
+      pkgName: b.package_name || acc?.package_name || "",
+      device: b.device_type || acc?.device_type || "",
+      email: details.email || acc?.email || "",
+      profileName: details.profileName || acc?.profile_name || "",
+      displayId: details.displayId || (acc?.display_id ? String(acc.display_id) : ""),
+      pricePaid: Number(b.price_paid || 0) || 0,
+      createdAt: b.created_at || "",
+      expiryDate: b.expiry_date || "",
+      chatUrl: (b.chat_url || "").trim(),
+      diffDays,
+      isReverted,
+      isExpired,
+      isActive,
+      sortRank: isActive ? 0 : (isExpired ? 1 : 2),
+      createdMs: b.created_at ? new Date(b.created_at).getTime() : 0
+    };
+  };
+
+  const items = [
+    ...matchedBindings.map(normalizeItem),
+    ...matchedAccountsOnly.map(a => {
+      const expMs = a.expiry_date ? new Date(a.expiry_date).getTime() : 0;
+      const diffDays = expMs ? Math.ceil((expMs - nowMs) / 86400000) : null;
+      const isExpired = expMs > 0 && expMs <= nowMs;
+      return {
+        id: a.id,
+        appName: a.app_name || "แอป",
+        pkgName: a.package_name || "",
+        device: a.device_type || "",
+        email: a.email || "",
+        profileName: a.profile_name || "",
+        displayId: a.display_id ? String(a.display_id) : "",
+        pricePaid: 0,
+        createdAt: a.sold_at || a.created_at || "",
+        expiryDate: a.expiry_date || "",
+        chatUrl: "",
+        diffDays,
+        isReverted: false,
+        isExpired,
+        isActive: !isExpired,
+        sortRank: !isExpired ? 0 : 1,
+        createdMs: (a.sold_at || a.created_at) ? new Date(a.sold_at || a.created_at).getTime() : 0
+      };
+    })
+  ].sort((a, b) => {
+    if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
+    return b.createdMs - a.createdMs;
+  });
+
+  const totalOrders = items.length;
+  const activeItems = items.filter(x => x.isActive);
+  const expiredCount = items.filter(x => x.isExpired).length;
+  const totalSpent = items.reduce((sum, x) => sum + x.pricePaid, 0);
+  const latestOrderDate = items.reduce((max, x) => (x.createdMs > max ? x.createdMs : max), 0);
+
+  // Determine tier
+  const computedTier = (totalOrders >= 5 || totalSpent >= 500) ? "vip" : (totalOrders >= 2 ? "regular" : "existing");
+  const effectiveTier = (crmProfile && crmProfile.tier && crmProfile.tier !== "new") ? crmProfile.tier : computedTier;
+  const tierBadgeHtml = effectiveTier === "vip"
+    ? `<span class="cust-match-tier tier-vip">🌟 VIP</span>`
+    : (effectiveTier === "regular"
+      ? `<span class="cust-match-tier tier-regular">💎 ลูกค้าประจำ</span>`
+      : `<span class="cust-match-tier tier-existing">👤 ลูกค้าเก่า</span>`);
+
+  // Find valid LINE chat URL across DB bindings + CRM profile
+  const urlCheckInfo = findExistingValidChatUrlForCustomer(clean);
+  const validChatUrl = urlCheckInfo.primaryUrl;
+  const manualInputId = containerId === "smart-fetch-customer-details" ? "smart-fetch-manual-chat-url" : "send-bind-manual-chat-url";
+  const prevManualUrl = (document.getElementById(manualInputId)?.value || "").trim();
+  const wasManualUrlOpen = Boolean(prevManualUrl || container.querySelector(".cust-match-manual-url-wrap")?.style.display === "flex");
+
+  // Check same-app overlap alert
+  const targetAppLower = (currentAppName || "").toLowerCase().trim();
+  const sameAppActive = targetAppLower
+    ? activeItems.find(x => {
+        const xApp = (x.appName || "").toLowerCase().trim();
+        return xApp && (xApp.includes(targetAppLower) || targetAppLower.includes(xApp));
+      })
+    : null;
+
+  // Unique devices used
+  const deviceSet = new Set();
+  items.forEach(x => {
+    if (x.device && x.device.trim() && x.device.trim() !== "-") deviceSet.add(x.device.trim());
+  });
+  const savedDeviceLabels = [];
+  if (crmProfile && crmProfile.devices && typeof crmProfile.devices === "object") {
+    const devMap = { mobile: "มือถือ", ipad: "iPad", pc: "PC", tv: "Smart TV", box: "กล่อง TV" };
+    Object.entries(crmProfile.devices).forEach(([appNm, info]) => {
+      const types = Array.isArray(info) ? info : (Array.isArray(info?.types) ? info.types : []);
+      if (types.length > 0) {
+        savedDeviceLabels.push(`${appNm.split(" ")[0]}: ${types.map(k => devMap[k] || k).join("/")}`);
+      }
+    });
+  }
+
+  const tags = Array.isArray(crmProfile?.tags) ? crmProfile.tags : [];
+  const adminNote = (crmProfile?.admin_note || "").trim();
+
+  const renderItemRow = (item) => {
+    const appTheme = getAppTheme(item.appName);
+    const statusPill = item.isReverted
+      ? `<span class="cust-match-item-status st-reverted">⚪ ดีดคืน</span>`
+      : (item.isExpired
+        ? `<span class="cust-match-item-status st-expired">🔴 หมดอายุ</span>`
+        : (item.diffDays !== null && item.diffDays <= 3
+          ? `<span class="cust-match-item-status st-expiring">🟡 เหลือ ${Math.max(0, item.diffDays)} วัน</span>`
+          : `<span class="cust-match-item-status st-active">🟢 ${item.diffDays !== null ? `เหลือ ${item.diffDays} วัน` : 'ใช้งาน'}</span>`));
+
+    const itemHasUrl = isValidCustomerChatUrl(item.chatUrl);
+    return `
+      <div class="cust-match-item ${item.isActive ? 'is-active' : (item.isExpired ? 'is-expired' : 'is-reverted')}">
+        <div class="cust-match-item-top">
+          <div class="cust-match-item-app">
+            <span class="cust-match-item-logo">${getAppLogoHtml(item.appName, "sm", appTheme)}</span>
+            <span class="cust-match-item-appname">${escapeHtml(cleanAppDisplayName(item.appName))}</span>
+            ${item.displayId ? `<span class="cust-match-item-id">#${escapeHtml(item.displayId)}</span>` : ''}
+            ${item.profileName ? `<span class="cust-match-item-slot">${escapeHtml(item.profileName)}</span>` : ''}
+            <span class="cust-match-item-url-pill ${itemHasUrl ? 'has-url' : 'no-url'}" title="${itemHasUrl ? escapeHtml(item.chatUrl) : 'รายการนี้ยังไม่มีลิ้งก์แชท LINE OA ในฐานข้อมูล'}">
+              ${itemHasUrl ? '🔗 มี URL' : '⏳ ไม่มี URL'}
+            </span>
+          </div>
+          ${statusPill}
+        </div>
+        <div class="cust-match-item-meta">
+          ${item.pkgName ? `<span>📦 ${escapeHtml(item.pkgName)}</span>` : ''}
+          ${item.device ? `<span>📱 ${escapeHtml(item.device)}</span>` : ''}
+          ${item.pricePaid > 0 ? `<span class="cust-match-item-price">฿${item.pricePaid.toLocaleString()}</span>` : ''}
+        </div>
+        <div class="cust-match-item-sub">
+          ${item.email ? `<span class="cust-match-item-email" title="${escapeHtml(item.email)}">📧 ${escapeHtml(item.email)}</span>` : ''}
+          <span class="cust-match-item-dates">📅 ${formatShortThaiDateCompact(item.createdAt)} → ${formatShortThaiDateCompact(item.expiryDate)}</span>
+        </div>
+      </div>
+    `;
+  };
+
+  const initialCount = 3;
+  const visibleItems = items.slice(0, initialCount);
+  const hiddenItems = items.slice(initialCount);
+
+  container.innerHTML = `
+    <div class="cust-match-card">
+      <div class="cust-match-header">
+        <div class="cust-match-header-left">
+          ${tierBadgeHtml}
+          <span class="cust-match-title">พบข้อมูลลูกค้าในฐานข้อมูล</span>
+        </div>
+        <div class="cust-match-header-right">
+          ${validChatUrl
+            ? `<a href="${escapeHtml(validChatUrl)}" target="_blank" rel="noopener" class="cust-match-chat-link" title="เปิดห้องแชท LINE OA ของลูกค้า">💬 แชท LINE ↗</a>`
+            : `<span class="cust-match-no-chat" title="ยังไม่ได้เชื่อมลิ้งก์แชท LINE OA">⏳ รอเชื่อมแชท</span>`
+          }
+        </div>
+      </div>
+
+      <div class="cust-match-kpi-row">
+        <span class="cust-match-kpi">🛍️ ซื้อ <strong>${totalOrders}</strong> ครั้ง</span>
+        <span class="cust-match-kpi kpi-active">🟢 ใช้งาน <strong>${activeItems.length}</strong></span>
+        ${expiredCount > 0 ? `<span class="cust-match-kpi kpi-expired">🔴 หมดอายุ <strong>${expiredCount}</strong></span>` : ''}
+        ${totalSpent > 0 ? `<span class="cust-match-kpi kpi-spent">💰 <strong>฿${totalSpent.toLocaleString()}</strong></span>` : ''}
+        ${latestOrderDate ? `<span class="cust-match-kpi kpi-date">🗓️ ล่าสุด ${formatShortThaiDateCompact(new Date(latestOrderDate).toISOString())}</span>` : ''}
+      </div>
+
+      <!-- Chat URL Database Verification Box -->
+      <div class="cust-match-url-check ${urlCheckInfo.hasUrl ? 'has-url' : 'no-url'}">
+        <div class="cust-match-url-check-top">
+          <div class="cust-match-url-check-info">
+            <div class="cust-match-url-check-title">
+              ${urlCheckInfo.hasUrl
+                ? `✅ มี URL แชทในฐานข้อมูล (${urlCheckInfo.linkedCount}/${Math.max(urlCheckInfo.totalCount, 1)} รายการ)`
+                : `⚠️ ยังไม่มี URL แชทลูกค้าในฐานข้อมูล`
+              }
+            </div>
+            <div class="cust-match-url-check-sub" title="${escapeHtml(validChatUrl || 'ยังไม่มีลิ้งก์แชท LINE OA ในฐานข้อมูล')}">
+              ${urlCheckInfo.hasUrl
+                ? `<span class="cust-match-url-code">${escapeHtml(formatCompactStockChatUrl(validChatUrl))}</span> • ดึงไปผูกให้อัตโนมัติ`
+                : `พบเฉพาะค่าเริ่มต้น (ยังไม่ได้เชื่อมห้องแชท LINE OA)`
+              }
+            </div>
+          </div>
+          <div class="cust-match-url-check-actions">
+            ${urlCheckInfo.hasUrl ? `
+              <button type="button" class="cust-match-url-btn btn-copy-cust-db-url" data-url="${escapeHtml(validChatUrl)}" title="คัดลอกลิ้งก์แชทจากฐานข้อมูล">📋 ก๊อป URL</button>
+              <a href="${escapeHtml(validChatUrl)}" target="_blank" rel="noopener" class="cust-match-url-btn is-open" title="เปิดห้องแชท LINE OA">💬 เปิด ↗</a>
+            ` : `
+              <button type="button" class="cust-match-url-btn btn-toggle-manual-chat-url" title="วางลิ้งก์แชท LINE OA เพื่อผูกไปพร้อมออเดอร์นี้">➕ วาง URL แชท</button>
+            `}
+          </div>
+        </div>
+        ${(urlCheckInfo.hasUrl && urlCheckInfo.missingUrlBindingIds.length > 0) ? `
+        <button type="button" class="cust-match-backfill-url-btn" title="เติม URL แชทนี้ให้กับรายการเดิมของลูกค้าที่ยังไม่มี URL ทั้งหมดทันที">
+          🔄 เติม URL ให้ครบ (ขาด ${urlCheckInfo.missingUrlBindingIds.length})
+        </button>
+        ` : ''}
+        ${!urlCheckInfo.hasUrl ? `
+        <div class="cust-match-manual-url-wrap" style="display: ${wasManualUrlOpen ? 'flex' : 'none'};">
+          <input type="url" id="${manualInputId}" class="cust-match-manual-url-input" value="${escapeHtml(prevManualUrl)}" placeholder="วางลิ้งก์ https://chat.line.biz/... เพื่อผูกแชทไปพร้อมออเดอร์นี้">
+        </div>
+        ` : ''}
+      </div>
+
+      ${sameAppActive ? `
+      <div class="cust-match-same-app-alert">
+        ⚡ <strong>กำลังใช้ ${escapeHtml(cleanAppDisplayName(sameAppActive.appName))} อยู่แล้ว</strong>
+        ${sameAppActive.displayId ? `(#${escapeHtml(sameAppActive.displayId)}` : '('}${sameAppActive.profileName ? ` • ${escapeHtml(sameAppActive.profileName)}` : ''}${sameAppActive.diffDays !== null ? ` • เหลือ ${sameAppActive.diffDays} วัน` : ''})
+      </div>
+      ` : ''}
+
+      ${(tags.length > 0 || savedDeviceLabels.length > 0 || deviceSet.size > 0) ? `
+      <div class="cust-match-tags-row">
+        ${tags.map(t => `<span class="cust-match-tag">🏷️ ${escapeHtml(t)}</span>`).join("")}
+        ${savedDeviceLabels.length > 0
+          ? savedDeviceLabels.slice(0, 3).map(d => `<span class="cust-match-dev-pill">📱 ${escapeHtml(d)}</span>`).join("")
+          : Array.from(deviceSet).slice(0, 3).map(d => `<span class="cust-match-dev-pill">📱 ${escapeHtml(d)}</span>`).join("")
+        }
+      </div>
+      ` : ''}
+
+      ${adminNote ? `
+      <div class="cust-match-note-box" title="${escapeHtml(adminNote)}">
+        📝 <strong>โน้ตแอดมิน:</strong> ${escapeHtml(adminNote)}
+      </div>
+      ` : ''}
+
+      <div class="cust-match-list">
+        ${visibleItems.map(renderItemRow).join("")}
+      </div>
+
+      ${hiddenItems.length > 0 ? `
+      <div class="cust-match-hidden-list" style="display: none;">
+        ${hiddenItems.map(renderItemRow).join("")}
+      </div>
+      <button type="button" class="cust-match-expand-btn" data-expanded="false">
+        ดูประวัติทั้งหมด (+${hiddenItems.length} รายการ) ▾
+      </button>
+      ` : ''}
+    </div>
+  `;
+
+  container.style.display = "block";
+
+  const copyUrlBtn = container.querySelector(".btn-copy-cust-db-url");
+  if (copyUrlBtn) {
+    copyUrlBtn.addEventListener("click", () => {
+      haptic();
+      const u = (copyUrlBtn.dataset.url || "").trim();
+      if (u) {
+        copyToClipboard(u);
+        showToast("📋 คัดลอกลิ้งก์ URL แชทลูกค้าเรียบร้อยแล้ว!");
+      }
+    });
+  }
+
+  const backfillBtn = container.querySelector(".cust-match-backfill-url-btn");
+  if (backfillBtn && urlCheckInfo.hasUrl && urlCheckInfo.missingUrlBindingIds.length > 0) {
+    backfillBtn.addEventListener("click", async () => {
+      haptic();
+      const targetIds = [...urlCheckInfo.missingUrlBindingIds];
+      const origTxt = backfillBtn.textContent;
+      backfillBtn.disabled = true;
+      backfillBtn.textContent = `⏳ กำลังเติม URL (${targetIds.length} รายการ)...`;
+      try {
+        await Promise.all(
+          targetIds.map(bid => patchDatabase("customer_bindings", bid, { chat_url: validChatUrl }))
+        );
+        // Update in-memory rawBindings immediately
+        (rawBindings || []).forEach(b => {
+          if (b && targetIds.includes(b.id)) {
+            b.chat_url = validChatUrl;
+          }
+        });
+        showToast(`✅ เติม URL แชทให้ครบทั้ง ${urlCheckInfo.totalCount} รายการเรียบร้อยแล้ว!`);
+        renderExistingCustomerDetailsCard(containerId, rawName, currentAppName);
+      } catch (err) {
+        console.error("Backfill chat_url error:", err);
+        backfillBtn.disabled = false;
+        backfillBtn.textContent = origTxt;
+        showToast(`❌ เติม URL ไม่สำเร็จ: ${err.message || "กรุณาลองใหม่"}`);
+      }
+    });
+  }
+
+  const toggleManualUrlBtn = container.querySelector(".btn-toggle-manual-chat-url");
+  const manualUrlWrap = container.querySelector(".cust-match-manual-url-wrap");
+  if (toggleManualUrlBtn && manualUrlWrap) {
+    toggleManualUrlBtn.addEventListener("click", () => {
+      haptic();
+      const isHidden = manualUrlWrap.style.display === "none";
+      manualUrlWrap.style.display = isHidden ? "flex" : "none";
+      if (isHidden) {
+        const inp = manualUrlWrap.querySelector("input");
+        if (inp) setTimeout(() => inp.focus(), 40);
+      }
+    });
+  }
+
+  const manualUrlInput = container.querySelector(`#${manualInputId}`);
+  if (manualUrlInput) {
+    manualUrlInput.addEventListener("input", () => {
+      updateConfirmBindButtonChatLabel(
+        containerId === "smart-fetch-customer-details" ? "smart-fetch" : "send-bind",
+        rawName
+      );
+    });
+  }
+
+  updateConfirmBindButtonChatLabel(
+    containerId === "smart-fetch-customer-details" ? "smart-fetch" : "send-bind",
+    rawName
+  );
+
+  const expandBtn = container.querySelector(".cust-match-expand-btn");
+  const hiddenBox = container.querySelector(".cust-match-hidden-list");
+  if (expandBtn && hiddenBox) {
+    expandBtn.addEventListener("click", () => {
+      haptic();
+      const isExp = expandBtn.dataset.expanded === "true";
+      expandBtn.dataset.expanded = isExp ? "false" : "true";
+      hiddenBox.style.display = isExp ? "none" : "flex";
+      expandBtn.textContent = isExp
+        ? `ดูประวัติทั้งหมด (+${hiddenItems.length} รายการ) ▾`
+        : `ซ่อนประวัติเพิ่มเติม ▴`;
+    });
+  }
+}
+
 function updateCustomerNameStatusDisplay(name) {
   const statusEl = document.getElementById("send-bind-name-status");
   if (!statusEl) return;
   const status = checkCustomerNameStatus(name);
   statusEl.textContent = status.message;
   statusEl.style.color = status.color;
+  renderExistingCustomerDetailsCard("send-bind-customer-details", name, currentSendBindContext?.appName || "");
+  updateConfirmBindButtonChatLabel("send-bind", name);
 }
 
 function updateQuickDayChips(selectedDays) {
@@ -10928,8 +11464,12 @@ async function executeConfirmSendBind() {
       `${currentSendBindContext.screenName ? `\n👤 โปรไฟล์: ${currentSendBindContext.screenName}` : ''}` +
       `${currentSendBindContext.pinCode ? `\n🔒 รหัส PIN: ${currentSendBindContext.pinCode}` : ''}`;
 
-    const sendBindUrlParams = new URLSearchParams(window.location.search);
-    const resolvedChatUrl = sendBindUrlParams.get("chat_url") || "https://chat.line.biz/";
+    const resolvedChatUrl = resolveBestChatUrlForBind(customerName, "send-bind-manual-chat-url");
+    const shouldAutoOpenChat = isCompleteLineChatRoomUrl(resolvedChatUrl);
+
+    // Pre-build & copy delivery script while user gesture/focus is still guaranteed
+    const deliveryScript = buildUnifiedHandoverText(customerName, currentSendBindContext, days, expiryDateObj, device);
+    await copyToClipboard(deliveryScript);
 
     const bindingPayload = {
       customer_name: customerName,
@@ -10971,23 +11511,30 @@ async function executeConfirmSendBind() {
       await patchDatabase("accounts", currentSendBindContext.accountId, accPatch);
     }
 
-    // 3. Build & copy handover message with customer webapp link
-    const deliveryScript = buildUnifiedHandoverText(customerName, currentSendBindContext, days, expiryDateObj, device);
+    // 3. Re-copy handover message right before opening LINE chat
     await copyToClipboard(deliveryScript);
 
-    // 4. Close modal & celebrate
+    // 4. Close modal, celebrate, and auto-open LINE OA chat if complete URL exists
     closeSendBindModal();
-    showToast(`🎉 ผูกสิทธิ์คุณ ${customerName} สำเร็จ & คัดลอกสคริปต์ส่งมอบแล้ว!`);
-
-    // 5. Seamlessly reload data to reflect the changes
-    await loadData(true);
+    if (shouldAutoOpenChat) {
+      showToast(`🎉 ผูกสิทธิ์ & ก๊อปสคริปต์แล้ว! กำลังเปิดแชท LINE คุณ ${customerName}...`);
+      loadData(true).catch(() => {});
+      setTimeout(() => {
+        openCustomerChatUrlAfterBind(resolvedChatUrl);
+      }, 120);
+    } else {
+      showToast(`🎉 ผูกสิทธิ์คุณ ${customerName} สำเร็จ & คัดลอกสคริปต์ส่งมอบแล้ว!`);
+      // 5. Seamlessly reload data to reflect the changes
+      await loadData(true);
+    }
 
   } catch (err) {
     console.error("Binding error:", err);
     showToast(`❌ ผูกสิทธิ์ล้มเหลว: ${err.message || 'โปรดตรวจสอบการเชื่อมต่อ'}`, "error");
+  } finally {
     if (confirmBtn) {
       confirmBtn.disabled = false;
-      confirmBtn.innerHTML = `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`;
+      updateConfirmBindButtonChatLabel("send-bind", customerName);
     }
   }
 }
@@ -14055,6 +14602,11 @@ function updateSmartFetchCustomerNameStatus(name) {
   const status = checkCustomerNameStatus(name);
   statusEl.textContent = status.message;
   statusEl.style.color = status.color;
+  const sfAppObj = (smartFetchState && smartFetchState.appId && Array.isArray(rawApps))
+    ? rawApps.find(a => String(a.id) === String(smartFetchState.appId))
+    : null;
+  renderExistingCustomerDetailsCard("smart-fetch-customer-details", name, sfAppObj ? (sfAppObj.display_name || sfAppObj.name) : "");
+  updateConfirmBindButtonChatLabel("smart-fetch", name);
 }
 
 function updateSmartFetchQuickDayChips(selectedDays) {
@@ -14149,8 +14701,8 @@ async function executeConfirmSmartFetch(copyOnly = false) {
       `${candidate.profile_name ? `\n👤 โปรไฟล์: ${candidate.profile_name}` : ''}` +
       `${candidate.pin_code ? `\n🔒 รหัส PIN: ${candidate.pin_code}` : ''}`;
 
-    const sendBindUrlParams = new URLSearchParams(window.location.search);
-    const resolvedChatUrl = sendBindUrlParams.get("chat_url") || "https://chat.line.biz/";
+    const resolvedChatUrl = resolveBestChatUrlForBind(customerName, "smart-fetch-manual-chat-url");
+    const shouldAutoOpenChat = isCompleteLineChatRoomUrl(resolvedChatUrl);
 
     const pkgName = candidate.package_name || (smartFetchState.pkgId ? (rawPackages.find(p => p.id === smartFetchState.pkgId)?.name) : `แพ็กเกจ ${days} วัน`);
 
@@ -14217,9 +14769,16 @@ async function executeConfirmSmartFetch(copyOnly = false) {
     }
 
     closeSmartFetchModal();
-    showToast(`🎉 ผูกสิทธิ์คุณ ${customerName} สำเร็จ & คัดลอกสคริปต์ส่งมอบแล้ว!`);
-
-    await loadData(true);
+    if (shouldAutoOpenChat) {
+      showToast(`🎉 ผูกสิทธิ์ & ก๊อปสคริปต์แล้ว! กำลังเปิดแชท LINE คุณ ${customerName}...`);
+      loadData(true).catch(() => {});
+      setTimeout(() => {
+        openCustomerChatUrlAfterBind(resolvedChatUrl);
+      }, 120);
+    } else {
+      showToast(`🎉 ผูกสิทธิ์คุณ ${customerName} สำเร็จ & คัดลอกสคริปต์ส่งมอบแล้ว!`);
+      await loadData(true);
+    }
 
   } catch (err) {
     console.error("Smart fetch confirm error:", err);
