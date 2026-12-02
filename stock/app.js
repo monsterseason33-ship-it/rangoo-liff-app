@@ -439,7 +439,7 @@ function initUIEventListeners() {
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // Ignore when any modal/overlay is open
-    if (document.querySelector(".script-studio-overlay, #boss-cleanup-expired-modal, .modal-overlay.active, .recent-msg-modal-overlay.active, .chip-quick-menu-overlay")) return;
+    if (hasAnyVisibleModal()) return;
 
     const chipsBar = document.getElementById("chips-container");
     if (!chipsBar) return;
@@ -847,8 +847,9 @@ function initUIEventListeners() {
   }
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isRecentMessagesModalOpen) {
-      closeRecentMessagesModal();
+    if (e.key !== "Escape") return;
+    if (closeTopmostModal()) {
+      e.preventDefault();
     }
   });
 
@@ -2489,7 +2490,7 @@ function renderStockFeed() {
               `<span class="group-pkg-name btn-open-pkg-picker" data-group-key="${escapeHtml(groupKey)}" data-app-id="${escapeHtml(group.appId)}" title="คลิกเพื่อเปลี่ยนแพ็กเกจ & ปรับจำนวนจอ">[${escapeHtml(group.pkgName)}] <span class="pkg-edit-icon">✏️</span></span>` : 
               (isFlexibleGroup ?
                 `<span class="group-pkg-name disney-flex btn-open-pkg-picker" data-group-key="${escapeHtml(groupKey)}" data-app-id="${escapeHtml(group.appId)}" title="แพ็กเกจอิสระ: เลือกประเภทแพ็กเกจได้ตอนส่งมอบจอ">[${theme.icon} แพ็กเกจอิสระ • เลือกตอนส่งมอบ]</span>` :
-                `<span class="group-pkg-name unassigned btn-open-pkg-picker" data-group-key="${escapeHtml(groupKey)}" data-app-id="${escapeHtml(group.appId)}" title="คลิกเพื่อเลือกแพ็กเกจ & ปรับจำนวนจอ">[⚠️ ยังไม่กำหนดแพ็คเกจ ▾]</span>`
+                `<span class="group-pkg-name unassigned btn-open-pkg-picker" data-group-key="${escapeHtml(groupKey)}" data-app-id="${escapeHtml(group.appId)}" title="คลิกเพื่อเลือกแพ็กเกจ & ปรับจำนวนจอ">[⚠️ ยังไม่กำหนดแพ็กเกจ ▾]</span>`
               )
             }
           </div>
@@ -2506,7 +2507,7 @@ function renderStockFeed() {
               📢 เสนอขาย
             </button>
             <button type="button" class="group-copy-app-btn" data-app-id="${escapeHtml(group.appId)}" title="คัดลอกสต็อกทั้งแอปนี้">
-              📋 ก็อปปี้ทั้งแอป (${group.totalScreens})
+              📋 คัดลอกทั้งแอป (${group.totalScreens})
             </button>
           </div>
         </div>
@@ -2517,24 +2518,9 @@ function renderStockFeed() {
       const pwdText = isPasswordHidden ? "••••••••" : acc.password;
 
       // Expiry calculation & Health Badge
-      let expiryDisplay = "-";
-      let expiryStatusClass = "healthy";
-      let diffDays = 0;
-      if (acc.expiry_date) {
-        const expDate = new Date(acc.expiry_date);
-        if (!isNaN(expDate.getTime())) {
-          const dd = String(expDate.getDate()).padStart(2, '0');
-          const mm = String(expDate.getMonth() + 1).padStart(2, '0');
-          const yyyy = expDate.getFullYear();
-          diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-          if (diffDays <= 3) {
-            expiryStatusClass = "danger";
-          } else if (diffDays <= 7) {
-            expiryStatusClass = "warning";
-          }
-          expiryDisplay = `${dd}/${mm}/${yyyy} (เหลือ ${Math.max(1, diffDays)} วัน)`;
-        }
-      }
+      const expiryInfo = getStockExpiryInfo(acc.expiry_date, now);
+      const expiryDisplay = expiryInfo.display;
+      const expiryStatusClass = expiryInfo.statusClass;
 
       // Filter screens based on activeStockStatusFilter
       let screensToDisplay = [...acc.screens];
@@ -2570,10 +2556,10 @@ function renderStockFeed() {
                   <span>มีปัญหา</span>
                 </span>
                 <span class="broken-summary-screens-pill">${sortedScreens.length} จอ</span>
-                ${expiryDisplay !== "-" ? `
+                ${expiryInfo.isValid ? `
                   <span class="broken-summary-expiry-pill ${expiryStatusClass}">
                     <span>${expiryStatusClass === 'healthy' ? '🟢' : expiryStatusClass === 'warning' ? '🟡' : '🔴'}</span>
-                    <span>${diffDays > 0 ? `เหลือ ${Math.max(1, diffDays)} วัน` : escapeHtml(expiryDisplay)}</span>
+                    <span>${escapeHtml(expiryInfo.shortLabel)}</span>
                   </span>
                 ` : ''}
               </div>
@@ -2645,7 +2631,7 @@ function renderStockFeed() {
                     data-group-key="${escapeHtml(groupKey)}" 
                     data-email="${escapeHtml(acc.email)}" 
                     title="${isFlexibleGroup && !group.pkgName ? 'เลือกประเภทแพ็กเกจได้อย่างอิสระในขั้นตอนการส่งมอบจอ' : 'คลิกเพื่อเปลี่ยนแพ็กเกจเฉพาะบัญชีนี้'}">
-                ${group.pkgName ? `<span>${escapeHtml(group.pkgName)}</span> <span>✏️</span>` : (isFlexibleGroup ? `<span>✨ เลือกแพ็กเกจอิสระตอนส่งมอบ</span>` : `<span>⚠️ ยังไม่กำหนดแพ็คเกจ ▾</span>`)}
+                ${group.pkgName ? `<span>${escapeHtml(group.pkgName)}</span> <span>✏️</span>` : (isFlexibleGroup ? `<span>✨ เลือกแพ็กเกจอิสระตอนส่งมอบ</span>` : `<span>⚠️ ยังไม่กำหนดแพ็กเกจ ▾</span>`)}
               </span>
             </div>
           </div>
@@ -2743,7 +2729,7 @@ function renderStockFeed() {
             </button>
             <button type="button" class="btn-copy-account-script" data-group-key="${escapeHtml(groupKey)}" data-email-key="${escapeHtml(emailKey)}" style="margin-top: 0;">
               <span>📋</span>
-              <span>1-Tap ก็อปปี้</span>
+              <span>1-Tap คัดลอก</span>
             </button>
             <button type="button" class="btn-delete-account-group" data-group-key="${escapeHtml(groupKey)}" data-email-key="${escapeHtml(emailKey)}" title="🗑️ ลบบัญชี ${escapeHtml(acc.email)} ออกจากฐานข้อมูล">
               <span>🗑️</span>
@@ -2802,17 +2788,7 @@ window.copyAccountScript = async function(groupKey, emailKey, btnEl) {
   if (!acc) return;
 
   const now = new Date();
-  let expiryStr = "-";
-  if (acc.expiry_date) {
-    const expDate = new Date(acc.expiry_date);
-    if (!isNaN(expDate.getTime())) {
-      const dd = String(expDate.getDate()).padStart(2, '0');
-      const mm = String(expDate.getMonth() + 1).padStart(2, '0');
-      const yyyy = expDate.getFullYear();
-      const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      expiryStr = `${dd}/${mm}/${yyyy} (เหลือ ${Math.max(1, diffDays)} วัน)`;
-    }
-  }
+  const expiryStr = getStockExpiryInfo(acc.expiry_date, now).display;
 
   const sortedScreens = [...acc.screens].sort((a, b) => {
     const nameA = a.profile_name || "";
@@ -2917,7 +2893,7 @@ window.copySingleValue = async function(val, label, btnEl) {
 
   if (btnEl) {
     const originalText = btnEl.innerHTML;
-    btnEl.innerHTML = `✓ ก็อปแล้ว`;
+    btnEl.innerHTML = `✓ คัดลอกแล้ว`;
     btnEl.style.color = "#34d399";
     btnEl.style.borderColor = "rgba(52, 211, 153, 0.5)";
     setTimeout(() => {
@@ -2951,17 +2927,7 @@ window.copyAppStockScript = async function(appId) {
 
     emailKeys.forEach((emailKey, eIdx) => {
       const acc = group.accountsByEmail[emailKey];
-      let expiryStr = "-";
-      if (acc.expiry_date) {
-        const expDate = new Date(acc.expiry_date);
-        if (!isNaN(expDate.getTime())) {
-          const dd = String(expDate.getDate()).padStart(2, '0');
-          const mm = String(expDate.getMonth() + 1).padStart(2, '0');
-          const yyyy = expDate.getFullYear();
-          const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-          expiryStr = `${dd}/${mm}/${yyyy} (เหลือ ${Math.max(1, diffDays)} วัน)`;
-        }
-      }
+      const expiryStr = getStockExpiryInfo(acc.expiry_date, now).display;
 
       text += `🔹 อีเมลล์: ${acc.email}\n`;
       text += `🔑 รหัสผ่าน: ${acc.password}\n`;
@@ -3093,15 +3059,7 @@ window.copyAllStockScript = async function() {
       const accGroup = group.accountsByEmail[emailKey];
       const pwdDisplay = accGroup.password || "-";
 
-      let expiryStr = "-";
-      if (accGroup.expiry_date) {
-        const expDate = new Date(accGroup.expiry_date);
-        if (!isNaN(expDate.getTime())) {
-          const expFormatted = `${String(expDate.getDate()).padStart(2, '0')}/${String(expDate.getMonth() + 1).padStart(2, '0')}/${expDate.getFullYear()}`;
-          const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-          expiryStr = `${expFormatted} (เหลือ ${Math.max(1, diffDays)} วัน)`;
-        }
-      }
+      const expiryStr = getStockExpiryInfo(accGroup.expiry_date, now).display;
 
       text += `🔹 อีเมลล์: ${accGroup.email || "-"}\n`;
       text += `🔑 รหัสผ่าน: ${pwdDisplay}\n`;
@@ -3224,6 +3182,90 @@ function escapeHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+function isOverlayVisible(el) {
+  if (!el) return false;
+  if (el.classList && el.classList.contains("recent-msg-modal-overlay")) {
+    return el.classList.contains("open");
+  }
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  if (parseFloat(style.opacity) === 0 && style.pointerEvents === "none") return false;
+  return true;
+}
+
+function hasAnyVisibleModal() {
+  if (isRecentMessagesModalOpen) return true;
+  if (document.querySelector(".thai-datepicker-overlay, .script-studio-overlay, #boss-cleanup-expired-modal, #prem-resolve-broken-modal, .chip-quick-menu-overlay")) {
+    return true;
+  }
+  const overlays = document.querySelectorAll(".modal-overlay, .recent-msg-modal-overlay");
+  for (const el of overlays) {
+    if (isOverlayVisible(el)) return true;
+  }
+  return false;
+}
+
+function closeTopmostModal() {
+  const datepicker = document.querySelector(".thai-datepicker-overlay");
+  if (datepicker) {
+    datepicker.remove();
+    return true;
+  }
+
+  const chipMenu = document.querySelector(".chip-quick-menu-overlay");
+  if (chipMenu) {
+    document.querySelectorAll(".chip-quick-menu-overlay, .chip-quick-menu-card").forEach(el => el.remove());
+    return true;
+  }
+
+  const cleanupModal = document.getElementById("boss-cleanup-expired-modal");
+  if (cleanupModal) {
+    cleanupModal.remove();
+    return true;
+  }
+
+  const studioModal = document.querySelector(".script-studio-overlay");
+  if (studioModal) {
+    studioModal.remove();
+    return true;
+  }
+
+  const resolveBrokenModal = document.getElementById("prem-resolve-broken-modal");
+  if (resolveBrokenModal) {
+    resolveBrokenModal.remove();
+    return true;
+  }
+
+  if (isRecentMessagesModalOpen || isOverlayVisible(document.getElementById("recent-msg-modal-overlay"))) {
+    closeRecentMessagesModal();
+    return true;
+  }
+
+  const modalCloseMap = [
+    ["shop-modal-overlay", () => closeShopModal()],
+    ["modal-change-package", () => closeChangePackageModal()],
+    ["modal-send-bind-screen", () => closeSendBindModal()],
+    ["modal-smart-fetch", () => closeSmartFetchModal()],
+    ["modal-sales-script", () => closeSalesScriptModal()],
+    ["disney-overlay-panel", () => closeDisneyOverlayWizard()],
+    ["modal-swap-account", () => closeSwapModal()],
+    ["modal-extend-days", () => closeExtendModal()],
+    ["modal-edit-credentials", () => closeEditCredsModal()],
+    ["modal-delete-account", () => closeDeleteAccountModal()],
+    ["modal-raw-data", () => closeRawDataModal()]
+  ];
+
+  for (const [id, closeFn] of modalCloseMap) {
+    const el = document.getElementById(id);
+    if (isOverlayVisible(el)) {
+      closeFn();
+      return true;
+    }
+  }
+
+  return false;
+}
+
 // Shop Switcher Modal
 function openShopModal() {
   haptic();
@@ -3303,9 +3345,12 @@ function toggleStockForm(forceOpen = null) {
   const panel = document.getElementById("stock-form-panel");
   if (!panel) return;
   const isExpanded = panel.classList.contains("expanded");
-  const shouldOpen = forceOpen !== null ? forceOpen : !isExpanded;
+  const shouldOpen = forceOpen !== null ? forceOpen : (currentView !== "stock" ? true : !isExpanded);
 
   if (shouldOpen) {
+    if (currentView !== "stock") {
+      switchView("stock");
+    }
     panel.classList.add("expanded");
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -3562,7 +3607,7 @@ function updateStockFormPackages() {
   if (!pkgSelect) return;
 
   const appId = appSelect ? appSelect.value : "";
-  pkgSelect.innerHTML = `<option value="">-- ยังไม่กำหนดแพ็คเกจ --</option>`;
+  pkgSelect.innerHTML = `<option value="">-- ยังไม่กำหนดแพ็กเกจ --</option>`;
 
   // Toggle Disney Phone wrapper & Flexible Package Banner (Disney+ & Netflix)
   const appObj = rawApps.find(a => a.id === appId);
@@ -3845,12 +3890,12 @@ function getMasterAccountUpdatedText(acc) {
   if (!d || isNaN(d.getTime())) return "";
   const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
   const pad = n => String(n).padStart(2, '0');
-  const day = pad(d.getDate());
+  const day = d.getDate();
   const m = thaiMonths[d.getMonth()];
   const y = d.getFullYear() + 543;
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const prefix = acc.updated_at ? "แก้ไขล่าสุด" : "สร้างเมื่อ";
-  return `🕒 ${prefix}: ${day}/${m}/${y} ${time} น.`;
+  return `🕒 ${prefix}: ${day} ${m} ${y} (${time} น.)`;
 }
 
 function getMasterAccountUpdatedHtml(acc, extraStyle = "") {
@@ -4492,7 +4537,7 @@ function renderMasterBatchPanelUI(activeAppPackages, isNetflix, isFlexible = fal
 
   const pkgSelect = document.getElementById("batch-master-package");
   if (pkgSelect) {
-    let pkgOptions = `<option value="">-- ยังไม่กำหนดแพ็คเกจ --</option>`;
+    let pkgOptions = `<option value="">-- ยังไม่กำหนดแพ็กเกจ --</option>`;
     activeAppPackages.forEach(pkg => {
       pkgOptions += `<option value="${pkg.id}" ${batchMasterConfig.package_id === pkg.id ? 'selected' : ''}>${escapeHtml(pkg.name)} (${pkg.price} บาท • ${pkg.screens || 1} จอ)</option>`;
     });
@@ -4845,7 +4890,7 @@ function renderMultiAccountCardsOnly() {
     const statusMap = { available: "🟢 ว่าง", pending_verify: "⏳ รอเช็ก", used: "🟡 ใช้แล้ว", broken: "🔴 มีปัญหา" };
     const statusText = statusMap[acc.status] || acc.status;
 
-    let currentPkgOptions = `<option value="" ${!acc.package_id ? 'selected' : ''}>-- ยังไม่กำหนดแพ็คเกจ --</option>`;
+    let currentPkgOptions = `<option value="" ${!acc.package_id ? 'selected' : ''}>-- ยังไม่กำหนดแพ็กเกจ --</option>`;
     activeAppPackages.forEach(pkg => {
       currentPkgOptions += `<option value="${pkg.id}" ${acc.package_id === pkg.id ? 'selected' : ''}>${escapeHtml(pkg.name)} (${pkg.price} บาท)</option>`;
     });
@@ -6291,7 +6336,7 @@ function switchView(viewName) {
     if (secBindings) secBindings.style.display = "block";
 
     if (searchInput) {
-      searchInput.placeholder = "ค้นหาชื่อลูกค้า, ID จอ (#153), อีเมล, แอป หรือรหัสผ่าน...";
+      searchInput.placeholder = "ค้นหาชื่อลูกค้า, #ID จอ, อีเมล, แอป, รหัส...";
       searchInput.value = bindingSearchQuery;
       if (searchClear) searchClear.style.display = bindingSearchQuery ? "block" : "none";
     }
@@ -6312,7 +6357,7 @@ function switchView(viewName) {
     if (secBindings) secBindings.style.display = "none";
 
     if (searchInput) {
-      searchInput.placeholder = "ค้นหา ID จอ (#6465), อีเมล, รหัสผ่าน, PIN, ชื่อลูกค้า, แอป...";
+      searchInput.placeholder = "ค้นหา #ID จอ, อีเมล, รหัส, PIN, แอป...";
       searchInput.value = searchQuery;
       if (searchClear) searchClear.style.display = searchQuery ? "block" : "none";
     }
@@ -6781,10 +6826,13 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       expiryDisplay = formatDateThai(expDate);
 
       if (diffMs <= 0) {
+        const expiredDays = Math.floor(Math.abs(diffMs) / (1000 * 60 * 60 * 24));
         statusClass = "expired";
         statusLabel = "🔴 หมดอายุแล้ว";
         statusColor = "#f87171";
-        countdownHtml = `<span class="binding-countdown danger">🔴 หมดอายุแล้ว (${Math.abs(diffDays)} วันที่แล้ว)</span>`;
+        countdownHtml = expiredDays > 0
+          ? `<span class="binding-countdown danger">🔴 หมดอายุแล้ว (${expiredDays} วันที่แล้ว)</span>`
+          : `<span class="binding-countdown danger">🔴 หมดอายุแล้ว</span>`;
       } else if (diffHours <= 72) {
         statusClass = "expired";
         statusLabel = `⏰ เหลืออีก ${diffHours} ชม.`;
@@ -9694,6 +9742,74 @@ async function patchDatabase(tableName, id, payload) {
   return res.json().catch(() => ({}));
 }
 
+function formatDateThaiShort(dateObj) {
+  if (!dateObj || isNaN(dateObj.getTime())) return "-";
+  const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const d = dateObj.getDate();
+  const m = thaiMonths[dateObj.getMonth()];
+  const y = dateObj.getFullYear() + 543;
+  return `${d} ${m} ${y}`;
+}
+
+function getStockExpiryInfo(expiryDateVal, now = new Date()) {
+  if (!expiryDateVal) {
+    return {
+      isValid: false,
+      isExpired: false,
+      diffDays: 0,
+      expiredDays: 0,
+      statusClass: "healthy",
+      dateText: "-",
+      shortLabel: "-",
+      display: "-"
+    };
+  }
+  const expDate = new Date(expiryDateVal);
+  if (isNaN(expDate.getTime())) {
+    return {
+      isValid: false,
+      isExpired: false,
+      diffDays: 0,
+      expiredDays: 0,
+      statusClass: "healthy",
+      dateText: "-",
+      shortLabel: "-",
+      display: "-"
+    };
+  }
+
+  const diffMs = expDate.getTime() - now.getTime();
+  const dateText = formatDateThaiShort(expDate);
+
+  if (diffMs <= 0) {
+    const expiredDays = Math.floor(Math.abs(diffMs) / (1000 * 60 * 60 * 24));
+    const expiredSuffix = expiredDays > 0 ? `หมดอายุแล้ว ${expiredDays} วัน` : "หมดอายุแล้ว";
+    return {
+      isValid: true,
+      isExpired: true,
+      diffDays: -expiredDays,
+      expiredDays,
+      statusClass: "danger",
+      dateText,
+      shortLabel: expiredSuffix,
+      display: `${dateText} (${expiredSuffix})`
+    };
+  }
+
+  const diffDays = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+  const statusClass = diffDays <= 3 ? "danger" : diffDays <= 7 ? "warning" : "healthy";
+  return {
+    isValid: true,
+    isExpired: false,
+    diffDays,
+    expiredDays: 0,
+    statusClass,
+    dateText,
+    shortLabel: `เหลือ ${diffDays} วัน`,
+    display: `${dateText} (เหลือ ${diffDays} วัน)`
+  };
+}
+
 function formatDateThai(dateObj) {
   if (!dateObj || isNaN(dateObj.getTime())) return "-";
   const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -10283,7 +10399,7 @@ function openSendBindModal(screenDataset, btnEl = null) {
   const confirmBtn = document.getElementById("btn-confirm-send-bind");
   if (confirmBtn) {
     confirmBtn.disabled = false;
-    confirmBtn.innerHTML = `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`;
+    confirmBtn.innerHTML = `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
   }
 
   // Smart Candidates Recommendation Carousel in Send-Bind Modal
@@ -10438,11 +10554,11 @@ function updateConfirmBindButtonChatLabel(mode, customerName) {
   if (hasCompleteUrl) {
     btn.innerHTML = isSmartFetch
       ? `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & เปิดแชท LINE</span>`
-      : `<span>🚀</span><span>ผูกสิทธิ์ & เปิดแชท LINE (พร้อมก็อปสคริปต์)</span>`;
+      : `<span>🚀</span><span>ผูกสิทธิ์ & เปิดแชท LINE (พร้อมคัดลอกสคริปต์)</span>`;
   } else {
     btn.innerHTML = isSmartFetch
-      ? `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`
-      : `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`;
+      ? `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`
+      : `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
   }
 }
 
@@ -15202,7 +15318,7 @@ async function executeConfirmSmartFetch(copyOnly = false) {
   } finally {
     if (confirmBtn) {
       confirmBtn.disabled = false;
-      confirmBtn.innerHTML = `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & ตัดสต็อก (พร้อมก็อปสคริปต์)</span>`;
+      confirmBtn.innerHTML = `<span>🚀</span><span>ยืนยันผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
     }
   }
 }
