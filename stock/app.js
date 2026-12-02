@@ -73,6 +73,16 @@ function isFlexibleStockAppObj(appOrName) {
   return isDisneyAppObj(appOrName) || isNetflixAppObj(appOrName);
 }
 
+function resolveAppFlagsForBind(appName, appId = null) {
+  let appObj = null;
+  if (appId && Array.isArray(rawApps)) {
+    appObj = rawApps.find(a => String(a.id) === String(appId)) || null;
+  }
+  const isDisney = isDisneyAppObj(appName) || (appObj ? isDisneyAppObj(appObj) : false);
+  const isNetflix = isNetflixAppObj(appName) || (appObj ? isNetflixAppObj(appObj) : false);
+  return { isDisney, isNetflix, defaultsToAllDevices: !isDisney && !isNetflix };
+}
+
 function isDisneyAccountRecord(acc) {
   if (!acc) return false;
   if (isDisneyAppObj(acc.app_name || "")) return true;
@@ -980,7 +990,7 @@ function initUIEventListeners() {
   if (smartFetchDaysInput) {
     smartFetchDaysInput.addEventListener("input", (e) => {
       updateSmartFetchQuickDayChips(e.target.value);
-      updateSmartFetchModalCandidates();
+      updateSmartFetchModalCandidates({ preserveDevice: true });
     });
   }
 
@@ -992,7 +1002,7 @@ function initUIEventListeners() {
         const d = chip.dataset.days;
         if (smartFetchDaysInput) smartFetchDaysInput.value = d;
         updateSmartFetchQuickDayChips(d);
-        updateSmartFetchModalCandidates();
+        updateSmartFetchModalCandidates({ preserveDevice: true });
       });
     });
   }
@@ -11631,14 +11641,17 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
     } catch (e) {}
   }, 100);
 
-  // Set device first (Disney+ separates every device: มือถือ | สมาร์ททีวี | ไอแพด | คอมพิวเตอร์)
-  const isDisneyApp = isDisneyAppObj(appName);
+  // Set device first:
+  // - Disney+: separates every device (มือถือ | สมาร์ททีวี | ไอแพด | คอมพิวเตอร์)
+  // - Netflix: TV / PC vs มือถือ/แท็บเล็ต/PC/iPad (or ทุกอุปกรณ์ if tagged)
+  // - All other apps: default to "ทุกอุปกรณ์"
+  const { isDisney: isDisneyApp, isNetflix: isNetflixApp, defaultsToAllDevices } = resolveAppFlagsForBind(appName, appId);
   renderDeviceChipsForContainer("send-bind-device-chips", deviceSelect, isDisneyApp, true);
-  let targetDevice = "มือถือ/แท็บเล็ต/PC/iPad";
+  let targetDevice = defaultsToAllDevices ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad";
   if (deviceSelect) {
     const devLower = (deviceType || "").toLowerCase();
     const scrLower = (screenName || "").toLowerCase();
-    const isTv = devLower.includes("tv") || devLower.includes("ทีวี") || scrLower.includes("tv") || (!isDisneyApp && /จอ\s*5/.test(screenName || ""));
+    const isTv = devLower.includes("tv") || devLower.includes("ทีวี") || scrLower.includes("tv") || (isNetflixApp && /จอ\s*5/.test(screenName || ""));
     if (isDisneyApp) {
       if (isTv) {
         targetDevice = "สมาร์ททีวี";
@@ -11649,9 +11662,11 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
       } else {
         targetDevice = "มือถือ";
       }
-    } else {
+    } else if (isNetflixApp) {
       const isAll = deviceType && (deviceType.includes("ทุก") || devLower.includes("all"));
       targetDevice = isTv ? "TV / PC" : (isAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
+    } else {
+      targetDevice = "ทุกอุปกรณ์";
     }
     deviceSelect.value = targetDevice;
     updateSendBindDeviceUI(targetDevice);
@@ -12987,6 +13002,7 @@ function isPackageCompatibleWithDevice(pkgName, deviceVal, isDisney) {
     if (pkgIsTvOnly) return false;
     if (pkgIsComboNonTv) return true; // Covers มือถือ, ไอแพด, คอมพิวเตอร์
   } else {
+    if (/ทุกอุปกรณ์|all/.test(d)) return true;
     if (/tv\s*\/\s*pc/.test(d)) return pkgIsTvOnly || /คอม|\bpc\b/.test(n) || /ทุกอุปกรณ์|all/.test(n);
     if (pkgIsTvOnly) return false;
   }
@@ -13035,7 +13051,7 @@ function applySendBindSelectedPackage(pkgId, options = {}) {
     }
 
     const deviceSelect = document.getElementById("send-bind-device");
-    const isDisney = isDisneyAppObj(currentSendBindContext.appName);
+    const { isDisney, isNetflix } = resolveAppFlagsForBind(currentSendBindContext.appName, currentSendBindContext.appId);
     const pLower = (pkg.name || "").toLowerCase();
     const pkgIsTvOnly = /สมาร์ททีวี|ทีวี|\btv\b/.test(pLower) && !/มือถือ/.test(pLower);
 
@@ -13052,7 +13068,7 @@ function applySendBindSelectedPackage(pkgId, options = {}) {
         } else if (currentDev === "สมาร์ททีวี" || !currentDev) {
           nextDev = "มือถือ";
         }
-      } else {
+      } else if (isNetflix) {
         if (pkgIsTvOnly) {
           nextDev = "TV / PC";
         } else if (/ทุกอุปกรณ์|all/.test(pLower)) {
@@ -13060,6 +13076,9 @@ function applySendBindSelectedPackage(pkgId, options = {}) {
         } else {
           nextDev = "มือถือ/แท็บเล็ต/PC/iPad";
         }
+      } else {
+        // Non-Netflix, non-Disney+ apps default to "ทุกอุปกรณ์" and keep manual user selection
+        nextDev = currentDev || "ทุกอุปกรณ์";
       }
 
       if (nextDev && nextDev !== currentDev) {
@@ -13314,7 +13333,8 @@ async function executeConfirmSendBind() {
 
   const days = parseInt(document.getElementById("send-bind-days").value, 10) || 30;
   const price = parseFloat(document.getElementById("send-bind-price").value) || 0;
-  const device = document.getElementById("send-bind-device").value || "มือถือ/แท็บเล็ต/PC/iPad";
+  const { defaultsToAllDevices: sendBindDefaultAll } = resolveAppFlagsForBind(currentSendBindContext.appName, currentSendBindContext.appId);
+  const device = document.getElementById("send-bind-device").value || (sendBindDefaultAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
   syncSendBindPackageForDaysAndDevice(days, device, { updatePrice: false });
 
   const confirmBtn = document.getElementById("btn-confirm-send-bind");
@@ -13418,7 +13438,8 @@ async function executeSendBindCopyOnly() {
   const nameInput = document.getElementById("send-bind-customer-name");
   const customerName = (nameInput.value || "").trim().toUpperCase() || "ลูกค้า";
   const days = parseInt(document.getElementById("send-bind-days").value, 10) || 30;
-  const device = document.getElementById("send-bind-device").value || "มือถือ/แท็บเล็ต/PC/iPad";
+  const { defaultsToAllDevices: copyOnlyDefaultAll } = resolveAppFlagsForBind(currentSendBindContext.appName, currentSendBindContext.appId);
+  const device = document.getElementById("send-bind-device").value || (copyOnlyDefaultAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
   syncSendBindPackageForDaysAndDevice(days, device, { updatePrice: false });
 
   const expiryDateObj = getSendBindResolvedExpiryDate(days);
@@ -16309,7 +16330,7 @@ function renderSmartFetchPkgChips() {
   });
 }
 
-function updateSmartFetchModalCandidates() {
+function updateSmartFetchModalCandidates(options = {}) {
   const statusBanner = document.getElementById("smart-fetch-status-banner");
   const statusDot = document.getElementById("smart-fetch-status-dot");
   const statusText = document.getElementById("smart-fetch-status-text");
@@ -16322,9 +16343,18 @@ function updateSmartFetchModalCandidates() {
   // Get active package object
   const activePkg = smartFetchState.pkgId ? (rawPackages || []).find(p => p.id === smartFetchState.pkgId) : null;
   const activeAppObj = smartFetchState.appId ? (rawApps || []).find(a => a.id === smartFetchState.appId) : null;
-  const isDisneySmartFetch = /disney|hotstar/i.test(activeAppObj?.name || activePkg?.name || "");
+  const prevSmartFetchDev = document.getElementById("smart-fetch-device-badge")?.textContent?.trim() || "";
+  const isDisneySmartFetch = isDisneyAppObj(activeAppObj) || isDisneyAppObj(activePkg?.name || "");
+  const isNetflixSmartFetch = isNetflixAppObj(activeAppObj) || isNetflixAppObj(activePkg?.name || "");
   renderDeviceChipsForContainer("smart-fetch-device-chips", null, isDisneySmartFetch, false);
-  if (isDisneySmartFetch) {
+  const sfChipsContainer = document.getElementById("smart-fetch-device-chips");
+  const canPreserveSfDev = Boolean(
+    options && options.preserveDevice && prevSmartFetchDev && sfChipsContainer &&
+    Array.from(sfChipsContainer.querySelectorAll(".btn-device-chip")).some(c => c.dataset.device === prevSmartFetchDev)
+  );
+  if (canPreserveSfDev) {
+    updateSmartFetchDeviceUI(prevSmartFetchDev);
+  } else if (isDisneySmartFetch) {
     const pkgNameLower = (activePkg?.name || "").toLowerCase();
     const defaultDisneyDev = /tv|ทีวี/i.test(pkgNameLower)
       ? "สมาร์ททีวี"
@@ -16332,8 +16362,12 @@ function updateSmartFetchModalCandidates() {
         ? "ไอแพด"
         : (/pc|คอม|computer|mac|notebook/i.test(pkgNameLower) ? "คอมพิวเตอร์" : "มือถือ"));
     updateSmartFetchDeviceUI(defaultDisneyDev);
+  } else if (isNetflixSmartFetch) {
+    const pkgNameLower = (activePkg?.name || "").toLowerCase();
+    const isTvPkg = /สมาร์ททีวี|ทีวี|\btv\b/i.test(pkgNameLower) && !/มือถือ/i.test(pkgNameLower);
+    updateSmartFetchDeviceUI(isTvPkg ? "TV / PC" : "มือถือ/แท็บเล็ต/PC/iPad");
   } else {
-    updateSmartFetchDeviceUI("มือถือ/แท็บเล็ต/PC/iPad");
+    updateSmartFetchDeviceUI("ทุกอุปกรณ์");
   }
   const daysVal = parseInt(document.getElementById("smart-fetch-days")?.value, 10) || (activePkg?.days || 30);
   const pkgMatcher = activePkg || daysVal;
@@ -16565,7 +16599,8 @@ async function executeConfirmSmartFetch(copyOnly = false) {
 
   const days = parseInt(document.getElementById("smart-fetch-days")?.value, 10) || 30;
   const price = parseFloat(document.getElementById("smart-fetch-price")?.value) || 0;
-  const device = document.getElementById("smart-fetch-device-badge")?.textContent || "มือถือ/แท็บเล็ต/PC/iPad";
+  const { defaultsToAllDevices: sfDefaultAll } = resolveAppFlagsForBind(candidate.app_name || "", candidate.app_id || smartFetchState.appId);
+  const device = document.getElementById("smart-fetch-device-badge")?.textContent?.trim() || (sfDefaultAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
 
   const confirmBtn = document.getElementById("btn-smart-fetch-confirm");
   if (!copyOnly && confirmBtn) {
