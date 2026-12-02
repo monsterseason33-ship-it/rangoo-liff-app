@@ -930,7 +930,9 @@ body {
 .acc-pkg-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 4px;
 }
 
@@ -4663,8 +4665,19 @@ button:hover .ui-ico,
 .acc-cred-row .cred-item.cred-item-stacked .cred-pill-box {
   width: 100%;
   box-sizing: border-box;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 6px;
   padding: 7px 10px;
+}
+
+.acc-cred-row .cred-item.cred-item-stacked .cred-pill-box .cred-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.acc-cred-row .cred-item.cred-item-stacked .cred-pill-box button {
+  flex-shrink: 0;
 }
 
 .acc-cred-row .cred-item > .cred-label {
@@ -10298,7 +10311,8 @@ html, body {
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 6px;
     padding: 6px 8px;
   }
 
