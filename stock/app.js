@@ -1615,8 +1615,14 @@ function getAppLogoHtml(appName = "", size = "sm", themeObj = null) {
   return `<span>${t ? t.icon : "🎬"}</span>`;
 }
 
-function getAppTheme(appName = "") {
-  const norm = (appName || "").toLowerCase();
+function getAppTheme(appName = "", fallbackName = "") {
+  const primary = typeof appName === "object" && appName !== null
+    ? (appName.display_name || appName.name || "")
+    : (appName || "");
+  const secondary = typeof appName === "object" && appName !== null
+    ? (appName.name || "")
+    : (fallbackName || "");
+  const norm = `${primary} ${secondary}`.toLowerCase().trim();
   if (norm.includes("netflix")) {
     return {
       color: "#e50914",
@@ -1667,7 +1673,7 @@ function getAppTheme(appName = "") {
       tag: "VIU"
     };
   }
-  if (norm.includes("wetv")) {
+  if (norm.includes("wetv") || norm.includes("we tv")) {
     return {
       color: "#ff8200",
       gradient: "linear-gradient(135deg, rgba(255, 130, 0, 0.22) 0%, rgba(0, 180, 100, 0.15) 100%)",
@@ -1687,7 +1693,7 @@ function getAppTheme(appName = "") {
       tag: "BILIBILI"
     };
   }
-  if (norm.includes("iqiyi")) {
+  if (norm.includes("iqiyi") || /\biq\b/.test(norm) || norm.includes("อ้ายฉีอี้")) {
     return {
       color: "#00c234",
       gradient: "linear-gradient(135deg, rgba(0, 194, 52, 0.2) 0%, rgba(2, 30, 10, 0.6) 100%)",
@@ -1773,7 +1779,7 @@ function getAppTheme(appName = "") {
     border: "rgba(56, 189, 248, 0.25)",
     icon: "🎬",
     logo: null,
-    tag: appName.toUpperCase()
+    tag: String(primary || secondary || "").toUpperCase()
   };
 }
 
@@ -3477,7 +3483,7 @@ function syncAccAppCustomSelect() {
 
   if (selectedApp) {
     const label = selectedApp.display_name || selectedApp.name || "แอป";
-    const theme = getAppTheme(selectedApp.name || label);
+    const theme = getAppTheme(label, selectedApp.name || "");
     const pkgCount = rawPackages.filter(p => p.app_id === selectedApp.id).length;
 
     trigger.style.setProperty("--app-color", theme.color);
@@ -3485,7 +3491,7 @@ function syncAccAppCustomSelect() {
     trigger.style.setProperty("--app-border", theme.border);
 
     triggerContent.innerHTML = `
-      <span class="acc-app-trigger-badge">${getAppLogoHtml(selectedApp.name || label, "md", theme)}</span>
+      <span class="acc-app-trigger-badge">${getAppLogoHtml(label, "md", theme)}</span>
       <div class="acc-app-trigger-info">
         <span class="acc-app-trigger-name">${escapeHtml(cleanAppDisplayName(label))}</span>
         <span class="acc-app-trigger-meta">${pkgCount} แพ็กเกจ</span>
@@ -3515,7 +3521,7 @@ function renderAccAppQuickPills() {
 
   pillsWrap.innerHTML = rawApps.map(app => {
     const label = app.display_name || app.name || "แอป";
-    const theme = getAppTheme(app.name || label);
+    const theme = getAppTheme(label, app.name || "");
     const isActive = app.id === selectedId;
     return `
       <button type="button"
@@ -3523,7 +3529,7 @@ function renderAccAppQuickPills() {
         data-app-id="${escapeHtml(app.id)}"
         style="--app-color:${theme.color};--app-gradient:${theme.gradient};--app-border:${theme.border};"
         title="${escapeHtml(cleanAppDisplayName(label))}">
-        <span class="acc-app-quick-pill-icon">${getAppLogoHtml(app.name || label, "sm", theme)}</span>
+        <span class="acc-app-quick-pill-icon">${getAppLogoHtml(label, "sm", theme)}</span>
         <span>${escapeHtml(cleanAppDisplayName(label))}</span>
       </button>
     `;
@@ -3555,7 +3561,7 @@ function renderAccAppCustomOptions(filterText = "") {
     if (!query) return true;
     const name = (app.name || "").toLowerCase();
     const display = (app.display_name || "").toLowerCase();
-    const theme = getAppTheme(app.name || app.display_name || "");
+    const theme = getAppTheme(app.display_name || app.name || "", app.name || "");
     return name.includes(query) || display.includes(query) || (theme.tag || "").toLowerCase().includes(query);
   });
 
@@ -3570,7 +3576,7 @@ function renderAccAppCustomOptions(filterText = "") {
 
   grid.innerHTML = filtered.map(app => {
     const label = app.display_name || app.name || "แอป";
-    const theme = getAppTheme(app.name || label);
+    const theme = getAppTheme(label, app.name || "");
     const pkgCount = rawPackages.filter(p => p.app_id === app.id).length;
     const isSelected = app.id === selectedId;
 
@@ -3581,7 +3587,7 @@ function renderAccAppCustomOptions(filterText = "") {
         aria-selected="${isSelected ? "true" : "false"}"
         data-app-id="${escapeHtml(app.id)}"
         style="--app-color:${theme.color};--app-gradient:${theme.gradient};--app-border:${theme.border};">
-        <span class="acc-app-option-icon">${getAppLogoHtml(app.name || label, "md", theme)}</span>
+        <span class="acc-app-option-icon">${getAppLogoHtml(label, "md", theme)}</span>
         <span class="acc-app-option-body">
           <span class="acc-app-option-name">${escapeHtml(cleanAppDisplayName(label))}</span>
           <span class="acc-app-option-sub">${pkgCount} แพ็กเกจ</span>
@@ -14885,7 +14891,7 @@ function renderSmartFetchAppChips() {
   let html = "";
   rawApps.forEach(app => {
     const isActive = String(app.id) === String(smartFetchState.appId);
-    const theme = getAppTheme(app.name || app.display_name);
+    const theme = getAppTheme(app.display_name || app.name || "", app.name || "");
     html += `
       <button type="button" class="smart-app-chip ${isActive ? 'active' : ''}" data-app-id="${escapeHtml(app.id)}">
         <span class="chip-app-icon">${theme.icon || '🎬'}</span>
@@ -15414,7 +15420,7 @@ function getRecentModalApps() {
           id: String(app.id),
           name: app.name || app.display_name || "App",
           display_name: app.display_name || app.name || "App",
-          theme_color: app.theme_color || getAppTheme(app.name || app.display_name).color || "#a855f7",
+          theme_color: app.theme_color || getAppTheme(app.display_name || app.name || "", app.name || "").color || "#a855f7",
           keywords: app.keywords || ""
         });
       }
