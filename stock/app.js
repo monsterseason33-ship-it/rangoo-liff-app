@@ -10246,7 +10246,7 @@ function checkCustomerNameStatus(name) {
 }
 
 // 4. Open Send & Bind Modal
-function openSendBindModal(screenDataset, btnEl = null) {
+function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   haptic();
 
   let targetAcc = null;
@@ -10311,7 +10311,7 @@ function openSendBindModal(screenDataset, btnEl = null) {
   previewEl.innerHTML = `
     <div class="send-bind-screen-header">
       <span class="send-bind-app-tag" style="color: ${appTheme.color || '#38bdf8'};">
-        <span class="send-bind-app-icon-pill">${getAppLogoHtml(appName, "md", appTheme)}</span>
+        <span class="send-bind-app-icon-pill">${getAppLogoHtml(appName, "sm", appTheme)}</span>
         <span>${escapeHtml(cleanAppName)}</span>
       </span>
       <div class="send-bind-screen-badges">
@@ -10320,16 +10320,16 @@ function openSendBindModal(screenDataset, btnEl = null) {
       </div>
     </div>
     <div class="send-bind-screen-details send-bind-bento-grid">
-      <div class="detail-cell">
-        <span class="detail-label">📧 อีเมล</span>
+      <div class="detail-cell detail-cell-email" title="อีเมล: ${escapeHtml(email)}">
+        <span class="detail-label">📧</span>
         <span class="detail-val">${escapeHtml(email)}</span>
       </div>
-      <div class="detail-cell">
-        <span class="detail-label">🔑 รหัสผ่าน</span>
+      <div class="detail-cell detail-cell-pass" title="รหัสผ่าน: ${escapeHtml(password)}">
+        <span class="detail-label">🔑</span>
         <span class="detail-val">${escapeHtml(password)}</span>
       </div>
-      <div class="detail-cell">
-        <span class="detail-label">${hasActualPin ? '🔒' : '🔓'} PIN</span>
+      <div class="detail-cell detail-cell-pin" title="PIN: ${escapeHtml(cleanPinText.replace(/^PIN:\s*/i, ''))}">
+        <span class="detail-label">${hasActualPin ? '🔒' : '🔓'}</span>
         <span class="detail-val ${hasActualPin ? 'has-pin-val' : 'no-pin-val'}">${escapeHtml(cleanPinText.replace(/^PIN:\s*/i, ''))}</span>
       </div>
       <div class="detail-cell detail-cell-pkg">
@@ -10408,12 +10408,24 @@ function openSendBindModal(screenDataset, btnEl = null) {
     confirmBtn.innerHTML = `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
   }
 
-  // Smart Candidates Recommendation Carousel in Send-Bind Modal
+  // Smart Candidates Recommendation Carousel in Send-Bind Modal (Compact Collapsible, Non-Expired First)
   const candContainer = document.getElementById("send-bind-candidates-container");
   const candCarousel = document.getElementById("send-bind-candidates-carousel");
   const candCountBadge = document.getElementById("send-bind-candidates-count");
+  const candToggleBtn = document.getElementById("send-bind-candidates-toggle");
 
   if (candContainer && candCarousel) {
+    if (candToggleBtn && !candToggleBtn.dataset.boundToggle) {
+      candToggleBtn.dataset.boundToggle = "1";
+      candToggleBtn.addEventListener("click", () => {
+        haptic();
+        const expanded = candContainer.classList.toggle("is-expanded");
+        candToggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        const labelEl = candToggleBtn.querySelector(".smart-candidates-toggle-label");
+        if (labelEl) labelEl.textContent = expanded ? "พับเก็บ" : "เปลี่ยนจอ";
+      });
+    }
+
     const candidatePool = (allAccountsList || []).filter(a => {
       if (appId && a.app_id !== appId) return false;
       if (!appId && appName && a.app_name !== appName) return false;
@@ -10421,13 +10433,23 @@ function openSendBindModal(screenDataset, btnEl = null) {
       return true;
     });
 
+    const nonExpiredPool = candidatePool.filter(a => !a.expiry_date || getAccountRemainingDays(a.expiry_date) > 0);
+    const effectivePool = nonExpiredPool.length > 0 ? nonExpiredPool : candidatePool;
+
     const activePkg = (rawPackages || []).find(p => p.name === pkgName && (!appId || p.app_id === appId)) || pkgName;
-    let availables = candidatePool.filter(a => a.status === "available");
-    let poolForSort = availables.length > 0 ? availables : candidatePool.filter(a => a.status === "used");
+    let availables = effectivePool.filter(a => a.status === "available");
+    let poolForSort = availables.length > 0 ? availables : effectivePool.filter(a => a.status === "used");
     let sortedCandidates = sortCandidateAccountsForSmartFetch(poolForSort, activePkg, availables.length === 0);
 
     if (sortedCandidates.length > 1) {
       candContainer.style.display = "block";
+      const shouldExpand = Boolean(options && options.keepCandidatesOpen);
+      candContainer.classList.toggle("is-expanded", shouldExpand);
+      if (candToggleBtn) {
+        candToggleBtn.setAttribute("aria-expanded", shouldExpand ? "true" : "false");
+        const labelEl = candToggleBtn.querySelector(".smart-candidates-toggle-label");
+        if (labelEl) labelEl.textContent = shouldExpand ? "พับเก็บ" : "เปลี่ยนจอ";
+      }
       if (candCountBadge) candCountBadge.textContent = `${sortedCandidates.length} จอ`;
       renderSmartCandidatesCarousel(candCarousel, sortedCandidates, accountId, (chosenAcc) => {
         openSendBindModal({
@@ -10443,10 +10465,11 @@ function openSendBindModal(screenDataset, btnEl = null) {
           screenId: chosenAcc.display_id || chosenAcc.id,
           pkgName: chosenAcc.package_name || pkgName,
           deviceType: chosenAcc.device_type || deviceType
-        });
+        }, null, { keepCandidatesOpen: true });
       });
     } else {
       candContainer.style.display = "none";
+      candContainer.classList.remove("is-expanded");
     }
   }
 
@@ -14793,36 +14816,39 @@ function renderSmartCandidatesCarousel(containerEl, candidateAccs, selectedAccId
   candidateAccs.forEach((acc, idx) => {
     const isSelected = String(acc.id) === String(selectedAccId);
     const rank = idx + 1;
-    const rankLabel = rank === 1 ? "★ แนะนำสูงสุด" : `#${rank}`;
+    const rankLabel = rank === 1 ? "★ แนะนำ" : `#${rank}`;
     const rankClass = rank === 1 ? "best" : "";
 
     const sharers = getAccountActiveSharers(acc);
-    const sharerText = sharers === 0 ? "ว่าง 0 คนแชร์" : `👥 แชร์ ${sharers} คน`;
+    const sharerText = sharers === 0 ? "ว่าง" : `แชร์ ${sharers}`;
     const sharerClass = sharers === 0 ? "cand-sharer-free" : "cand-sharer-shared";
 
-    const remainingDays = Math.max(0, Math.ceil(getAccountRemainingDays(acc.expiry_date)));
+    const rawRemaining = getAccountRemainingDays(acc.expiry_date);
+    const remainingDays = Math.max(0, Math.ceil(rawRemaining));
+    const isExpiredCand = Boolean(acc.expiry_date) && rawRemaining <= 0;
+    const daysText = isExpiredCand ? "หมดอายุ" : `${remainingDays}วัน`;
+    const daysClass = isExpiredCand ? "cand-days-pill is-expired" : "cand-days-pill";
+
     const cleanId = (acc.display_id && acc.display_id !== "-" && acc.display_id !== "undefined") ? String(acc.display_id).trim().replace(/^#/, '') : "";
     const slotName = acc.profile_name || "จอว่าง";
 
     html += `
       <div class="smart-candidate-card ${isSelected ? 'active' : ''}" data-acc-id="${escapeHtml(acc.id)}">
         <div class="cand-top-row">
-          <span class="cand-rank-badge ${rankClass}">${rankLabel}</span>
+          <div class="cand-slot-inline">
+            <span class="cand-rank-badge ${rankClass}">${rankLabel}</span>
+            <span class="cand-slot-title">${escapeHtml(slotName)}${cleanId ? ` <span class="cand-slot-id">#${escapeHtml(cleanId)}</span>` : ''}</span>
+          </div>
           <div class="cand-check-circle">
             ${isSelected ? '✓' : ''}
           </div>
         </div>
-        <div class="cand-main-info">
-          <div class="cand-slot-title">
-            <span>📺</span>
-            <span>${escapeHtml(slotName)}</span>
-            ${cleanId ? `<span style="font-size: 10px; opacity: 0.75; font-family: monospace;">#${escapeHtml(cleanId)}</span>` : ''}
-          </div>
+        <div class="cand-bottom-row">
           <div class="cand-email-sub" title="${escapeHtml(acc.email || '')}">${escapeHtml(acc.email || '-')}</div>
-        </div>
-        <div class="cand-meta-row">
-          <span class="cand-meta-pill ${sharerClass}">${sharerText}</span>
-          <span class="cand-meta-pill cand-days-pill">⏱️ เหลือ ${remainingDays} วัน</span>
+          <div class="cand-meta-inline">
+            <span class="cand-meta-pill ${sharerClass}">${sharerText}</span>
+            <span class="cand-meta-pill ${daysClass}">${daysText}</span>
+          </div>
         </div>
       </div>
     `;
@@ -15002,8 +15028,12 @@ function updateSmartFetchModalCandidates() {
     return true;
   });
 
+  // Prefer non-expired accounts; fallback only if none remain
+  const nonExpiredPool = pool.filter(a => !a.expiry_date || getAccountRemainingDays(a.expiry_date) > 0);
+  const effectivePool = nonExpiredPool.length > 0 ? nonExpiredPool : pool;
+
   // Separate available vs used
-  let availables = pool.filter(a => a.status === "available");
+  let availables = effectivePool.filter(a => a.status === "available");
   let isUsedFallback = false;
   let candidates = [];
 
@@ -15012,7 +15042,7 @@ function updateSmartFetchModalCandidates() {
     isUsedFallback = false;
   } else {
     // Fallback: used accounts for co-sharing
-    candidates = pool.filter(a => a.status === "used");
+    candidates = effectivePool.filter(a => a.status === "used");
     isUsedFallback = true;
   }
 
@@ -15361,71 +15391,101 @@ function getRecentModalApps() {
     return (str || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   }
 
-  function getBaseKey(str) {
-    const s = norm(str);
+  function getBaseKey(str, fallback = "") {
+    const rawLower = `${str || ""} ${fallback || ""}`.toLowerCase();
+    const s = norm(`${str || ""} ${fallback || ""}`);
     if (s.includes("netflix")) return "netflix";
+    if (s.includes("mono")) return "monomax";
     if (s.includes("hbo") || s.includes("max")) return "hbo";
     if (s.includes("bilibili") || s.includes("bili")) return "bilibili";
     if (s.includes("wetv")) return "wetv";
-    if (s.includes("iqiyi")) return "iqiyi";
+    if (s.includes("iqiyi") || /\biq\b/.test(rawLower) || rawLower.includes("อ้ายฉีอี้")) return "iqiyi";
     if (s.includes("canva")) return "canva";
     if (s.includes("youku")) return "youku";
-    if (s.includes("mono")) return "monomax";
     if (s.includes("oned")) return "oned";
     if (s.includes("gaga")) return "gagaoolala";
     if (s.includes("disney") || s.includes("hotstar")) return "disney";
     if (s.includes("prime") || s.includes("amazon")) return "prime";
+    if (s.includes("viu")) return "viu";
     if (s.includes("youtube")) return "youtube";
+    if (s.includes("spotify")) return "spotify";
     return s;
   }
 
-  // 1. Defaults presets (exact order as user's screenshot)
+  // Count currently available (non-expired, non-broken) screens per app_id
+  const availCountByAppId = new Map();
+  (allAccountsList || []).forEach(acc => {
+    if (!acc || acc.status !== "available" || acc.hasBroken) return;
+    if (acc.expiry_date && getAccountRemainingDays(acc.expiry_date) <= 0) return;
+    const keyId = String(acc.app_id || "");
+    if (!keyId) return;
+    availCountByAppId.set(keyId, (availCountByAppId.get(keyId) || 0) + 1);
+  });
+
+  // 1. Default presets (matched cleanly against rawApps using BOTH display_name and name)
   const presets = [
+    { id: "netflix", name: "Netflix UHD 4K", display_name: "Netflix UHD 4K", theme_color: "#ef4444", keywords: "netflix,เน็ตฟลิก,เนตฟลิก,nf" },
+    { id: "disney", name: "Disney+ Hotstar", display_name: "Disney+ Hotstar", theme_color: "#3b82f6", keywords: "disney,hotstar,ดิสนีย์" },
+    { id: "iqiyi", name: "IQIYI", display_name: "IQIYI", theme_color: "#22c55e", keywords: "iqiyi,iq,อ้ายฉีอี้" },
+    { id: "wetv", name: "WeTV VIP", display_name: "WeTV VIP", theme_color: "#10b981", keywords: "wetv,we tv,วีทีวี" },
+    { id: "prime", name: "Prime Video", display_name: "Prime Video", theme_color: "#0284c7", keywords: "prime,amazon,ไพรม์" },
     { id: "hbo", name: "HBO Go / MAX", display_name: "HBO Go / MAX", theme_color: "#a855f7", keywords: "hbo,max,เอชบีโอ" },
+    { id: "viu", name: "Viu", display_name: "Viu", theme_color: "#f59e0b", keywords: "viu,วิว" },
     { id: "bilibili", name: "Bilibili", display_name: "Bilibili", theme_color: "#38bdf8", keywords: "bilibili,bili,บิลิ" },
-    { id: "wetv", name: "WeTV VIP", display_name: "WeTV VIP ⚡", theme_color: "#10b981", keywords: "wetv,we tv,วีทีวี" },
-    { id: "iqiyi", name: "iQIYI", display_name: "iQIYI", theme_color: "#22c55e", keywords: "iqiyi,iq,อ้ายฉีอี้" },
     { id: "canva", name: "Canva Pro", display_name: "Canva Pro", theme_color: "#06b6d4", keywords: "canva,แคนวา" },
     { id: "youku", name: "YOUKU", display_name: "YOUKU", theme_color: "#f43f5e", keywords: "youku,โยวคู่" },
     { id: "monomax", name: "MonoMax", display_name: "MonoMax", theme_color: "#f97316", keywords: "monomax,mono,โมโน" },
     { id: "oned", name: "ONE D", display_name: "ONE D", theme_color: "#ec4899", keywords: "one d,oned,วันดี" },
-    { id: "gagaoolala", name: "GagaOOLala", display_name: "GagaOOLala", theme_color: "#a855f7", keywords: "gagaoolala,gaga,กาก้า" },
-    { id: "disney", name: "Disney+ Hotstar", display_name: "Disney+ Hotstar", theme_color: "#3b82f6", keywords: "disney,hotstar,ดิสนีย์" },
-    { id: "prime", name: "Prime Video", display_name: "Prime Video", theme_color: "#0284c7", keywords: "prime,amazon,ไพรม์" },
-    { id: "netflix", name: "Netflix UHD 4K", display_name: "Netflix UHD 4K", theme_color: "#ef4444", keywords: "netflix,เน็ตฟลิก,เนตฟลิก,nf" }
+    { id: "gagaoolala", name: "GagaOOLala", display_name: "GagaOOLala", theme_color: "#a855f7", keywords: "gagaoolala,gaga,กาก้า" }
   ];
 
   presets.forEach(p => {
-    const key = getBaseKey(p.name);
+    const key = getBaseKey(p.display_name, p.name);
     seenKeys.add(key);
 
-    // Look if database rawApps has an actual id
-    const foundInDb = (rawApps || []).find(a => getBaseKey(a.name || a.display_name) === key);
+    const foundInDb = (rawApps || []).find(a => getBaseKey(a.display_name, a.name) === key);
+    const resolvedId = foundInDb ? String(foundInDb.id) : p.id;
+    const cleanLabel = cleanAppDisplayName((foundInDb && (foundInDb.display_name || foundInDb.name)) || p.display_name);
     result.push({
-      id: foundInDb ? String(foundInDb.id) : p.id,
-      name: p.name,
-      display_name: p.display_name,
-      theme_color: foundInDb?.theme_color || p.theme_color,
-      keywords: p.keywords
+      id: resolvedId,
+      name: (foundInDb && foundInDb.name) || p.name,
+      display_name: cleanLabel || p.display_name,
+      theme_color: (foundInDb && foundInDb.theme_color) || getAppTheme(cleanLabel, foundInDb?.name || p.name).color || p.theme_color,
+      keywords: [p.keywords, foundInDb?.keywords].filter(Boolean).join(","),
+      availCount: availCountByAppId.get(resolvedId) || 0,
+      dbApp: foundInDb || null
     });
   });
 
-  // 2. Add any additional apps from rawApps not in presets
+  // 2. Add any additional apps from rawApps not already matched in presets
   if (rawApps && rawApps.length > 0) {
     rawApps.forEach(app => {
-      const key = getBaseKey(app.name || app.display_name);
+      const key = getBaseKey(app.display_name, app.name);
       if (key && !seenKeys.has(key)) {
         seenKeys.add(key);
+        const resolvedId = String(app.id);
+        const cleanLabel = cleanAppDisplayName(app.display_name || app.name || "App");
         result.push({
-          id: String(app.id),
+          id: resolvedId,
           name: app.name || app.display_name || "App",
-          display_name: app.display_name || app.name || "App",
-          theme_color: app.theme_color || getAppTheme(app.display_name || app.name || "", app.name || "").color || "#a855f7",
-          keywords: app.keywords || ""
+          display_name: cleanLabel,
+          theme_color: app.theme_color || getAppTheme(cleanLabel, app.name || "").color || "#a855f7",
+          keywords: app.keywords || "",
+          availCount: availCountByAppId.get(resolvedId) || 0,
+          dbApp: app
         });
       }
     });
   }
+
+  // Sort apps with available stock first (highest stock first), then remaining apps in preset order
+  result.sort((a, b) => {
+    const aHas = a.availCount > 0 ? 1 : 0;
+    const bHas = b.availCount > 0 ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    if (aHas && bHas && a.availCount !== b.availCount) return b.availCount - a.availCount;
+    return 0;
+  });
 
   return result;
 }
@@ -15466,6 +15526,29 @@ function getPackagesForModalApp(app) {
   }
 
   return pkgs;
+}
+
+function generateMultiAppSalesOfferScript(selectedApps) {
+  if (!selectedApps || selectedApps.length === 0) return "";
+  const blocks = selectedApps.map(app => {
+    const dbApp = app.dbApp || (rawApps || []).find(a => String(a.id) === String(app.id)) || null;
+    if (dbApp) {
+      const stockScript = typeof generateSalesScriptBasedOnStock === "function"
+        ? generateSalesScriptBasedOnStock(dbApp)
+        : "";
+      if (stockScript && stockScript.trim()) return stockScript.trim();
+      const normalScript = typeof generateNormalSalesScript === "function"
+        ? generateNormalSalesScript(dbApp)
+        : "";
+      if (normalScript && normalScript.trim()) return normalScript.trim();
+    }
+    const pkgs = getPackagesForModalApp(app);
+    const pkgLines = pkgs.map(p => `🔹 ${p.name} — ${p.price || 0} บาท`).join("\n");
+    return `🎬 *${(app.display_name || app.name || "").toUpperCase()}*\n${pkgLines}`;
+  }).filter(Boolean);
+
+  if (blocks.length === 1) return blocks[0];
+  return `✨ *รายการเสนอขายแพ็กเกจ (${blocks.length} แอป)* ✨\n\n` + blocks.join("\n\n═══════════════════\n\n");
 }
 
 function generateMultiAppPaymentScript(appPackagePairs) {
@@ -15581,52 +15664,70 @@ function renderRecentMessagesModalContent() {
 // Tab 2: 📁 เลือกหลายแอป (Multi-App Upsell & Combined Payment)
 // ----------------------------------------------------------------------------
 function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
+  // Keep only valid app IDs that still exist in allApps
+  const validIdsSet = new Set(allApps.map(a => a.id));
+  manualSelectedAppIds = manualSelectedAppIds.filter(id => validIdsSet.has(id));
+  const inStockAppsCount = allApps.filter(a => a.availCount > 0).length;
+
   bodyEl.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 12px;">
+    <div style="display: flex; flex-direction: column; gap: 10px;">
       <div class="multi-section-bar">
-        <span class="multi-section-title">📁 1. เลือกแอปพลิเคชันที่ต้องการเสนอขายร่วมกัน:</span>
+        <span class="multi-section-title">📁 1. แตะเลือกแอปที่ต้องการเสนอขาย</span>
         <div class="multi-section-actions">
-          <button id="modal-btn-select-all" class="prem-btn-mini-pill" type="button">✔ เลือกทั้งหมด</button>
-          <button id="modal-btn-clear-all" class="prem-btn-mini-pill" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.3);" type="button">✕ ล้างการเลือก</button>
+          ${inStockAppsCount > 0 ? `<button id="modal-btn-select-instock" class="prem-btn-mini-pill is-emerald" type="button" title="เลือกเฉพาะแอปที่มีจอว่างพร้อมขายตอนนี้">🟢 พร้อมขาย (${inStockAppsCount})</button>` : ''}
+          <button id="modal-btn-select-all" class="prem-btn-mini-pill" type="button">✔ ทั้งหมด</button>
+          <button id="modal-btn-clear-all" class="prem-btn-mini-pill is-danger" type="button">✕ ล้าง</button>
         </div>
       </div>
 
       <div class="manual-multi-app-grid" id="modal-multi-apps-container">
         ${allApps.map(app => {
           const isChecked = manualSelectedAppIds.includes(app.id);
+          const theme = getAppTheme(app.display_name, app.name);
+          const hasStock = app.availCount > 0;
           return `
-            <label class="manual-app-chip-item ${isChecked ? 'active' : ''}" data-app-id="${app.id}">
-              <input type="checkbox" class="modal-app-chk" data-app-id="${app.id}" ${isChecked ? 'checked' : ''}>
-              <span style="width: 8px; height: 8px; border-radius: 50%; background: ${app.theme_color}; box-shadow: 0 0 6px ${app.theme_color}; display: inline-block; flex-shrink: 0;"></span>
-              <span style="font-size: 11.5px; font-weight: 600; color: #fff; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${app.display_name}</span>
+            <label class="manual-app-chip-item ${isChecked ? 'active' : ''} ${hasStock ? 'has-stock' : 'no-stock'}" data-app-id="${escapeHtml(app.id)}" style="--chip-brand: ${theme.color || app.theme_color};">
+              <input type="checkbox" class="modal-app-chk" data-app-id="${escapeHtml(app.id)}" ${isChecked ? 'checked' : ''}>
+              <span class="multi-chip-logo">${getAppLogoHtml(app.display_name, "sm", theme)}</span>
+              <span class="multi-chip-name">${escapeHtml(app.display_name)}</span>
+              <span class="multi-chip-stock ${hasStock ? 'in' : 'out'}">${hasStock ? `${app.availCount}` : '0'}</span>
+              <span class="multi-chip-check" aria-hidden="true">✓</span>
             </label>
           `;
         }).join('')}
       </div>
 
       <!-- Package Selection & Combined Payment Section -->
-      <div id="modal-multi-pkg-section" style="background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(167, 139, 250, 0.25); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px; flex-wrap: wrap; gap: 6px;">
-          <span style="font-size: 12px; font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 6px;">
-            📦 2. เลือกแพ็กเกจย่อยของแต่ละแอป (เพื่อสร้างสคริปต์ชำระเงิน):
-          </span>
-          <span id="modal-multi-pkg-summary-badge" style="font-size: 11px; font-weight: 800; color: #3ecf8e; background: rgba(62, 207, 142, 0.15); padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(62, 207, 142, 0.3);">
-            ยอดรวม: ฿0
-          </span>
+      <div id="modal-multi-pkg-section" class="multi-pkg-section">
+        <div class="multi-pkg-section-head">
+          <span class="multi-pkg-section-title">📦 2. แตะเลือกแพ็กเกจย่อยของแต่ละแอป</span>
+          <span id="modal-multi-pkg-summary-badge" class="multi-pkg-total-badge">ยอดรวม: ฿0</span>
         </div>
-        <div id="modal-multi-pkg-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 170px; overflow-y: auto;">
+        <div id="modal-multi-pkg-list" class="multi-pkg-list">
           <!-- Dynamic Package Rows -->
         </div>
       </div>
     </div>
   `;
 
-  // Dynamic UI update for package selection and total amount
+  function syncAppTileStates() {
+    const selectedSet = new Set(manualSelectedAppIds);
+    bodyEl.querySelectorAll(".modal-app-chk").forEach(chk => {
+      const id = chk.getAttribute("data-app-id");
+      const checked = selectedSet.has(id);
+      chk.checked = checked;
+      const label = chk.closest(".manual-app-chip-item");
+      if (label) label.classList.toggle("active", checked);
+    });
+  }
+
+  // Dynamic UI update for 1-tap package selection and total amount
   function updateMultiAppPackageUI() {
     const listEl = bodyEl.querySelector("#modal-multi-pkg-list");
     const badgeEl = bodyEl.querySelector("#modal-multi-pkg-summary-badge");
     const footerCountEl = document.getElementById("modal-footer-count");
     const sendPaymentBtn = document.getElementById("modal-send-multi-payment-btn");
+    const copyOfferBtn = document.getElementById("modal-submit-multi-btn");
 
     if (!listEl) return;
 
@@ -15638,23 +15739,24 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
 
     if (checkedAppIds.length === 0) {
       listEl.innerHTML = `
-        <div style="font-size: 11.5px; color: rgba(255,255,255,0.5); text-align: center; padding: 18px 10px; line-height: 1.5;">
-          💡 ติ๊กเลือกแอปพลิเคชันด้านบนเพื่อเลือกแพ็กเกจย่อยและคำนวณยอดชำระรวม
+        <div class="multi-pkg-empty-hint">
+          💡 แตะเลือกแอปด้านบนเพื่อเลือกแพ็กเกจ 1-Tap และคัดลอกสคริปต์เสนอขาย / ชำระเงินรวมได้ทันที
         </div>
       `;
       if (badgeEl) badgeEl.textContent = "ยอดรวม: ฿0";
       if (sendPaymentBtn) {
-        sendPaymentBtn.style.opacity = "0.5";
-        sendPaymentBtn.style.pointerEvents = "none";
-        sendPaymentBtn.innerHTML = "💳 ส่งสคริปต์ชำระเงินรวม";
+        sendPaymentBtn.disabled = true;
+        sendPaymentBtn.innerHTML = "💳 คัดลอกสคริปต์ชำระเงินรวม";
+      }
+      if (copyOfferBtn) {
+        copyOfferBtn.disabled = true;
+        copyOfferBtn.innerHTML = "📢 คัดลอกบทเสนอขายรวม";
       }
       return;
     }
 
-    if (sendPaymentBtn) {
-      sendPaymentBtn.style.opacity = "1";
-      sendPaymentBtn.style.pointerEvents = "auto";
-    }
+    if (sendPaymentBtn) sendPaymentBtn.disabled = false;
+    if (copyOfferBtn) copyOfferBtn.disabled = false;
 
     let totalSum = 0;
     listEl.innerHTML = "";
@@ -15667,53 +15769,74 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
       if (appPackages.length === 0) return;
 
       let selectedVal = multiAppPackageSelections[app.id];
-      let activeOpt = appPackages.find(p => p.id === selectedVal);
+      let activeOpt = appPackages.find(p => String(p.id) === String(selectedVal));
       if (!activeOpt) {
         activeOpt = appPackages[0];
         selectedVal = activeOpt ? activeOpt.id : "";
         multiAppPackageSelections[app.id] = selectedVal;
       }
 
-      const itemPrice = activeOpt ? (activeOpt.price || 0) : 0;
+      const itemPrice = activeOpt ? (Number(activeOpt.price) || 0) : 0;
       totalSum += itemPrice;
 
+      const theme = getAppTheme(app.display_name, app.name);
       const row = document.createElement("div");
       row.className = "modal-pkg-row";
 
-      const optionsHtml = appPackages.map(p => `
-        <option value="${p.id}" ${p.id === selectedVal ? 'selected' : ''}>
-          ${p.name} (${p.price} บาท)
-        </option>
-      `).join('');
+      const pillsHtml = appPackages.map(p => {
+        const isSel = String(p.id) === String(selectedVal);
+        const priceNum = Number(p.price) || 0;
+        return `
+          <button type="button" class="multi-pkg-pill-btn ${isSel ? 'active' : ''}" data-app-id="${escapeHtml(app.id)}" data-pkg-id="${escapeHtml(p.id)}" title="${escapeHtml(p.name)} (${priceNum} บาท)">
+            <span class="multi-pkg-pill-name">${escapeHtml(p.name)}</span>
+            <span class="multi-pkg-pill-price">${priceNum}฿</span>
+          </button>
+        `;
+      }).join('');
 
       row.innerHTML = `
-        <div class="modal-pkg-row-app">
-          <span class="app-dot" style="background: ${app.theme_color}; box-shadow: 0 0 6px ${app.theme_color};"></span>
-          <span class="app-name" title="${app.display_name}">${app.display_name}</span>
+        <div class="modal-pkg-row-head">
+          <div class="modal-pkg-row-app">
+            <span class="multi-chip-logo">${getAppLogoHtml(app.display_name, "sm", theme)}</span>
+            <span class="app-name" title="${escapeHtml(app.display_name)}">${escapeHtml(app.display_name)}</span>
+          </div>
+          <div class="modal-pkg-row-head-right">
+            <span class="modal-pkg-price">฿${itemPrice}</span>
+            <button type="button" class="modal-pkg-remove-btn" data-remove-app-id="${escapeHtml(app.id)}" title="นำ ${escapeHtml(app.display_name)} ออก">✕</button>
+          </div>
         </div>
-        <div class="modal-pkg-row-controls">
-          <select class="prem-select modal-pkg-select" data-app-id="${app.id}" style="flex: 1; min-width: 0; font-size: 11px; padding: 4px 8px; height: 30px; margin-bottom: 0;">
-            ${optionsHtml}
-          </select>
-          <span class="modal-pkg-price">
-            ฿${itemPrice}
-          </span>
+        <div class="multi-pkg-pills-wrap">
+          ${pillsHtml}
         </div>
       `;
 
-      const selectEl = row.querySelector(".modal-pkg-select");
-      selectEl.addEventListener("change", (e) => {
-        haptic();
-        multiAppPackageSelections[app.id] = e.target.value;
-        updateMultiAppPackageUI();
+      row.querySelectorAll(".multi-pkg-pill-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          multiAppPackageSelections[app.id] = btn.getAttribute("data-pkg-id");
+          updateMultiAppPackageUI();
+        });
       });
+
+      const removeBtn = row.querySelector(".modal-pkg-remove-btn");
+      if (removeBtn) {
+        removeBtn.addEventListener("click", () => {
+          haptic();
+          manualSelectedAppIds = manualSelectedAppIds.filter(id => id !== app.id);
+          syncAppTileStates();
+          updateMultiAppPackageUI();
+        });
+      }
 
       listEl.appendChild(row);
     });
 
     if (badgeEl) badgeEl.textContent = `ยอดรวม: ฿${totalSum}`;
     if (sendPaymentBtn) {
-      sendPaymentBtn.innerHTML = `💳 ส่งสคริปต์ชำระเงินรวม (${checkedAppIds.length} แอป - ฿${totalSum})`;
+      sendPaymentBtn.innerHTML = `💳 สคริปต์ชำระเงิน (${checkedAppIds.length} แอป • ฿${totalSum})`;
+    }
+    if (copyOfferBtn) {
+      copyOfferBtn.innerHTML = `📢 คัดลอกบทเสนอขาย (${checkedAppIds.length} แอป)`;
     }
   }
 
@@ -15722,24 +15845,28 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
     chk.addEventListener("change", () => {
       haptic();
       const label = chk.closest(".manual-app-chip-item");
-      if (label) {
-        if (chk.checked) label.classList.add("active");
-        else label.classList.remove("active");
-      }
+      if (label) label.classList.toggle("active", chk.checked);
       updateMultiAppPackageUI();
     });
   });
 
-  // Select all & clear all buttons
+  // Select in-stock, select all & clear all buttons
+  const btnSelectInStock = bodyEl.querySelector("#modal-btn-select-instock");
+  if (btnSelectInStock) {
+    btnSelectInStock.addEventListener("click", () => {
+      haptic();
+      manualSelectedAppIds = allApps.filter(a => a.availCount > 0).map(a => a.id);
+      syncAppTileStates();
+      updateMultiAppPackageUI();
+    });
+  }
+
   const btnSelectAll = bodyEl.querySelector("#modal-btn-select-all");
   if (btnSelectAll) {
     btnSelectAll.addEventListener("click", () => {
       haptic();
-      bodyEl.querySelectorAll(".modal-app-chk").forEach(chk => {
-        chk.checked = true;
-        const label = chk.closest(".manual-app-chip-item");
-        if (label) label.classList.add("active");
-      });
+      manualSelectedAppIds = allApps.map(a => a.id);
+      syncAppTileStates();
       updateMultiAppPackageUI();
     });
   }
@@ -15748,11 +15875,8 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
   if (btnClearAll) {
     btnClearAll.addEventListener("click", () => {
       haptic();
-      bodyEl.querySelectorAll(".modal-app-chk").forEach(chk => {
-        chk.checked = false;
-        const label = chk.closest(".manual-app-chip-item");
-        if (label) label.classList.remove("active");
-      });
+      manualSelectedAppIds = [];
+      syncAppTileStates();
       updateMultiAppPackageUI();
     });
   }
@@ -15764,14 +15888,27 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
         <div class="modal-footer-count-box">
           เลือกแล้ว <span style="color: #c084fc; font-weight: 800;" id="modal-footer-count">${manualSelectedAppIds.length}</span> แอป
         </div>
-        <button id="modal-close-footer-btn" class="prem-btn-secondary modal-footer-close-btn" type="button">✕ ปิดหน้าต่าง</button>
+        <button id="modal-close-footer-btn" class="prem-btn-secondary modal-footer-close-btn" type="button">✕ ปิด</button>
       </div>
       <div class="modal-footer-actions-row">
-        <button id="modal-send-multi-payment-btn" class="prem-btn modal-btn-send-payment" type="button">💳 ส่งสคริปต์ชำระเงินรวม</button>
-        <button id="modal-submit-multi-btn" class="prem-btn modal-btn-submit-offer" type="button">✨ ยืนยันการเลือกเสนอขาย</button>
+        <button id="modal-send-multi-payment-btn" class="prem-btn modal-btn-send-payment" type="button">💳 คัดลอกสคริปต์ชำระเงินรวม</button>
+        <button id="modal-submit-multi-btn" class="prem-btn modal-btn-submit-offer" type="button">📢 คัดลอกบทเสนอขายรวม</button>
       </div>
     </div>
   `;
+
+  function flashButtonCopied(btnEl, successText) {
+    if (!btnEl) return;
+    const prev = btnEl.innerHTML;
+    btnEl.innerHTML = successText;
+    btnEl.classList.add("is-copied");
+    setTimeout(() => {
+      btnEl.classList.remove("is-copied");
+      if (document.body.contains(btnEl)) {
+        btnEl.innerHTML = prev;
+      }
+    }, 1400);
+  }
 
   const sendPaymentBtn = footerEl.querySelector("#modal-send-multi-payment-btn");
   if (sendPaymentBtn) {
@@ -15787,13 +15924,13 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
 
         const appPackages = getPackagesForModalApp(app);
         const selVal = multiAppPackageSelections[app.id] || (appPackages[0] ? appPackages[0].id : null);
-        const pkg = appPackages.find(p => p.id === selVal) || appPackages[0];
+        const pkg = appPackages.find(p => String(p.id) === String(selVal)) || appPackages[0];
 
         if (pkg) {
           selectedPairs.push({
             app,
             pkg,
-            price: pkg.price || 0
+            price: Number(pkg.price) || 0
           });
         }
       });
@@ -15806,13 +15943,14 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
       const script = generateMultiAppPaymentScript(selectedPairs);
       await copyToClipboard(script);
       const totalSum = selectedPairs.reduce((acc, curr) => acc + curr.price, 0);
+      flashButtonCopied(sendPaymentBtn, `✅ คัดลอกแล้ว (฿${totalSum})`);
       showToast(`🟢 คัดลอกสคริปต์ชำระเงินรวม ${selectedPairs.length} แอป (฿${totalSum}) เรียบร้อยแล้ว! 🚀`);
     });
   }
 
   const submitMultiBtn = footerEl.querySelector("#modal-submit-multi-btn");
   if (submitMultiBtn) {
-    submitMultiBtn.addEventListener("click", () => {
+    submitMultiBtn.addEventListener("click", async () => {
       haptic();
       const checkedChks = bodyEl.querySelectorAll(".modal-app-chk:checked");
       const selectedIds = Array.from(checkedChks).map(c => c.getAttribute("data-app-id"));
@@ -15823,14 +15961,14 @@ function renderRecentMessagesMultiTab(bodyEl, footerEl, allApps) {
       }
 
       manualSelectedAppIds = selectedIds;
-      if (selectedIds.length > 0) {
-        activeAppFilter = selectedIds[0];
-        renderChips();
-        renderStockFeed();
+      const selectedApps = selectedIds.map(id => allApps.find(a => a.id === id)).filter(Boolean);
+      const offerScript = generateMultiAppSalesOfferScript(selectedApps);
+      if (offerScript) {
+        await copyToClipboard(offerScript);
       }
 
-      closeRecentMessagesModal();
-      showToast(`🟢 ยืนยันการเลือกเสนอขาย ${selectedIds.length} แอปเรียบร้อย! ✨`);
+      flashButtonCopied(submitMultiBtn, `✅ คัดลอกแล้ว (${selectedApps.length} แอป)`);
+      showToast(`📢 คัดลอกบทเสนอขายรวม ${selectedApps.length} แอปเรียบร้อย! ✨`);
     });
   }
 

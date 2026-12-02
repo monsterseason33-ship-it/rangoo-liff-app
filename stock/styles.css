@@ -3219,36 +3219,37 @@ body {
   color: #e2e8f0;
 }
 
-/* Send & Bind Screen Modal Styles (Upgraded Modern Bento Glass) */
+/* Send & Bind Screen Modal Styles (Compact High-Density Bento Glass) */
 .send-bind-screen-preview {
   background: linear-gradient(155deg, rgba(17, 27, 52, 0.86) 0%, rgba(10, 16, 34, 0.94) 100%);
   border: 1px solid rgba(56, 189, 248, 0.22);
-  border-radius: 14px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .send-bind-screen-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
   border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
 }
 .send-bind-app-tag {
   font-weight: 800;
-  font-size: 13.5px;
+  font-size: 12.5px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  letter-spacing: 0.2px;
+  gap: 6px;
+  letter-spacing: 0.15px;
+  min-width: 0;
 }
 .send-bind-app-icon-pill {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
   display: inline-flex;
@@ -3259,16 +3260,17 @@ body {
 .send-bind-screen-badges {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 .send-bind-badge {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 8px;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 7px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 .send-bind-badge.slot {
   background: rgba(56, 189, 248, 0.15);
@@ -3283,29 +3285,39 @@ body {
 .send-bind-screen-details {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 11.5px;
+  gap: 5px;
+  font-size: 11px;
   color: #94a3b8;
 }
 .send-bind-screen-details.send-bind-bento-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
 }
 .send-bind-bento-grid .detail-cell {
   background: rgba(5, 10, 24, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 10px;
-  padding: 7px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.send-bind-bento-grid .detail-cell-pkg {
-  grid-column: span 2;
+  border-radius: 8px;
+  padding: 4px 8px;
+  display: inline-flex;
   flex-direction: row;
   align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.send-bind-bento-grid .detail-cell-email {
+  flex: 1.5 1 160px;
+}
+.send-bind-bento-grid .detail-cell-pass {
+  flex: 1 1 92px;
+}
+.send-bind-bento-grid .detail-cell-pin {
+  flex: 0 1 auto;
+}
+.send-bind-bento-grid .detail-cell-pkg {
+  flex: 1 1 100%;
   justify-content: space-between;
   gap: 8px;
   background: rgba(14, 165, 233, 0.08);
@@ -3317,7 +3329,7 @@ body {
   color: #94a3b8;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 .send-bind-screen-details .detail-row {
@@ -3328,7 +3340,7 @@ body {
 .send-bind-screen-details .detail-val {
   color: #f8fafc;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3340,12 +3352,12 @@ body {
 .send-bind-bento-grid .detail-val.no-pin-val {
   color: #94a3b8;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .send-bind-bento-grid .detail-pkg-val {
   color: #7dd3fc;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   text-align: right;
 }
@@ -6527,16 +6539,63 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 .smart-candidates-container, .smart-candidates-section {
   background: rgba(15, 23, 42, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  padding: 12px;
-  margin-bottom: 12px;
+  border-radius: 12px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
 }
 
 .smart-candidates-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
+}
+
+.smart-candidates-toggle-btn {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 0;
+  cursor: pointer;
+  font-family: inherit;
+  color: inherit;
+}
+
+.smart-candidates-container.is-collapsible .smart-candidates-carousel {
+  display: none;
+}
+
+.smart-candidates-container.is-collapsible.is-expanded .smart-candidates-header {
+  margin-bottom: 6px;
+}
+
+.smart-candidates-container.is-collapsible.is-expanded .smart-candidates-carousel {
+  display: flex;
+}
+
+.smart-candidates-toggle-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+
+.smart-candidates-chevron {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.2s ease;
+}
+
+.smart-candidates-container.is-collapsible.is-expanded .smart-candidates-chevron {
+  transform: rotate(180deg);
 }
 
 .smart-candidates-title-wrap {
@@ -6546,8 +6605,8 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 }
 
 .smart-pulse-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #38bdf8;
   display: inline-block;
@@ -6556,27 +6615,27 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 }
 
 .smart-candidates-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   color: #fff;
   letter-spacing: -0.2px;
 }
 
 .smart-candidates-count-badge {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   color: #94a3b8;
   background: rgba(255, 255, 255, 0.06);
-  padding: 2px 8px;
+  padding: 1.5px 7px;
   border-radius: var(--radius-full);
 }
 
 .smart-candidates-carousel {
   display: flex;
-  gap: 10px;
+  gap: 7px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding: 2px 2px 8px 2px;
+  padding: 2px 1px 4px 1px;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
@@ -6587,19 +6646,19 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 }
 
 .smart-candidate-card {
-  width: 250px;
-  min-width: 250px;
+  width: 210px;
+  min-width: 210px;
   scroll-snap-align: start;
   flex-shrink: 0;
   background: rgba(13, 20, 44, 0.85);
   border: 1.5px solid rgba(255, 255, 255, 0.09);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: 11px;
+  padding: 7px 9px;
   cursor: pointer;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   position: relative;
   user-select: none;
   -webkit-user-select: none;
@@ -6612,41 +6671,52 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 .smart-candidate-card.active {
   border-color: #10b981;
   background: linear-gradient(150deg, rgba(16, 185, 129, 0.18) 0%, rgba(14, 165, 233, 0.12) 100%);
-  box-shadow: 0 8px 24px -4px rgba(16, 185, 129, 0.32), 0 0 1px 1px #10b981;
+  box-shadow: 0 4px 14px -2px rgba(16, 185, 129, 0.3), 0 0 1px 1px #10b981;
 }
 
 .cand-top-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
+}
+
+.cand-slot-inline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .cand-rank-badge {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
-  padding: 2px 7px;
+  padding: 1.5px 5px;
   border-radius: var(--radius-full);
   background: rgba(255, 255, 255, 0.08);
   color: #94a3b8;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  flex-shrink: 0;
 }
 
 .smart-candidate-card.active .cand-rank-badge.best {
   background: linear-gradient(135deg, #059669 0%, #10b981 100%);
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
 }
 
 .cand-check-circle {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 10px;
+  flex-shrink: 0;
   transition: all 0.2s ease;
 }
 
@@ -6656,47 +6726,56 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   color: #ffffff;
 }
 
-.cand-main-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .cand-slot-title {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 800;
   color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cand-slot-id {
+  font-size: 9.5px;
+  opacity: 0.72;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+}
+
+.cand-bottom-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
 }
 
 .cand-email-sub {
-  font-size: 11px;
+  font-size: 10px;
   color: #94a3b8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: 'JetBrains Mono', monospace;
+  min-width: 0;
+  flex: 1;
 }
 
-.cand-meta-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.cand-meta-pill {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 6px;
+.cand-meta-inline {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  flex-shrink: 0;
+}
+
+.cand-meta-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
 }
 
 .cand-sharer-free {
@@ -6715,6 +6794,12 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   background: rgba(56, 189, 248, 0.14);
   border: 1px solid rgba(56, 189, 248, 0.35);
   color: #38bdf8;
+}
+
+.cand-days-pill.is-expired {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
 }
 
 /* ========================================================================== */
@@ -7172,86 +7257,242 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   white-space: nowrap;
 }
 
+.modal-btn-send-payment:disabled,
+.modal-btn-submit-offer:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.modal-btn-send-payment.is-copied,
+.modal-btn-submit-offer.is-copied {
+  background: linear-gradient(135deg, #059669, #10b981) !important;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.5) !important;
+}
+
 .multi-section-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: rgba(30, 41, 59, 0.4);
-  padding: 10px 14px;
+  background: rgba(30, 41, 59, 0.45);
+  padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  gap: 10px;
+  gap: 8px;
 }
 
 .multi-section-title {
   font-size: 12px;
-  font-weight: 700;
-  color: #c084fc;
+  font-weight: 800;
+  color: #e9d5ff;
 }
 
 .multi-section-actions {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .manual-multi-app-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-  max-height: 180px;
-  overflow-y: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
   padding: 2px;
-  scrollbar-width: thin;
 }
 
 .manual-app-chip-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 6px;
+  padding: 6px 8px;
+  background: rgba(20, 30, 56, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.09);
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
+  min-width: 0;
+}
+
+.manual-app-chip-item.no-stock {
+  opacity: 0.62;
 }
 
 .manual-app-chip-item:hover {
-  background: rgba(168, 85, 247, 0.15);
-  border-color: rgba(168, 85, 247, 0.35);
+  background: rgba(168, 85, 247, 0.14);
+  border-color: rgba(168, 85, 247, 0.4);
+  opacity: 1;
+}
+
+.manual-app-chip-item:active {
+  transform: scale(0.97);
 }
 
 .manual-app-chip-item.active {
-  background: rgba(168, 85, 247, 0.22);
+  opacity: 1;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28) 0%, rgba(56, 189, 248, 0.16) 100%);
   border-color: #a855f7;
   color: #ffffff;
-  font-weight: 700;
-  box-shadow: 0 0 10px rgba(168, 85, 247, 0.25);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .modal-app-chk {
-  accent-color: #a855f7;
-  width: 14px;
-  height: 14px;
-  cursor: pointer;
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.multi-chip-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
+}
+
+.multi-chip-logo .app-brand-logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.multi-chip-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.multi-chip-stock {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  line-height: 1.3;
+}
+
+.multi-chip-stock.in {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #34d399;
+}
+
+.multi-chip-stock.out {
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #64748b;
+}
+
+.multi-chip-check {
+  display: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #a855f7;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.manual-app-chip-item.active .multi-chip-check {
+  display: inline-flex;
 }
 
 .prem-btn-mini-pill {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #cbd5e1;
-  border-radius: 6px;
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 10.5px;
   cursor: pointer;
   font-family: inherit;
   font-weight: 700;
   transition: all 0.15s;
 }
 
+.prem-btn-mini-pill.is-emerald {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #34d399;
+}
+
+.prem-btn-mini-pill.is-danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
 .prem-btn-mini-pill:active {
   transform: scale(0.95);
+}
+
+.multi-pkg-section {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.multi-pkg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 7px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.multi-pkg-section-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #38bdf8;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.multi-pkg-total-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+}
+
+.multi-pkg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 230px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.multi-pkg-empty-hint {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.52);
+  text-align: center;
+  padding: 12px 10px;
+  line-height: 1.45;
 }
 
 .scan-depth-pill {
@@ -7312,54 +7553,120 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 
 .modal-pkg-row {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(22, 32, 58, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+}
+
+.modal-pkg-row-head {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  gap: 8px;
+}
+
+.modal-pkg-row-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .modal-pkg-row-app {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 110px;
-  max-width: 140px;
-}
-
-.modal-pkg-row-app .app-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 1;
 }
 
 .modal-pkg-row-app .app-name {
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 800;
   color: #ffffff;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
 }
 
-.modal-pkg-row-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
+.modal-pkg-price {
+  font-size: 12px;
+  font-weight: 800;
+  color: #34d399;
+  white-space: nowrap;
 }
 
-.modal-pkg-price {
-  font-size: 11.5px;
+.modal-pkg-remove-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 10px;
   font-weight: 800;
-  color: #3ecf8e;
-  min-width: 50px;
-  text-align: right;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+
+.modal-pkg-remove-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fff;
+}
+
+.multi-pkg-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.multi-pkg-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  max-width: 100%;
+}
+
+.multi-pkg-pill-btn:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #ffffff;
+}
+
+.multi-pkg-pill-btn.active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(16, 185, 129, 0.22));
+  border-color: #38bdf8;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.22);
+}
+
+.multi-pkg-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.multi-pkg-pill-price {
+  color: #34d399;
+  font-weight: 800;
   flex-shrink: 0;
 }
 
@@ -7447,19 +7754,23 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   }
 
   .manual-multi-app-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: 6px !important;
-    max-height: 155px !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    max-height: none !important;
   }
 
   .manual-app-chip-item {
-    padding: 6px 8px !important;
-    gap: 6px !important;
+    padding: 5px 7px !important;
+    gap: 5px !important;
     border-radius: 8px !important;
   }
 
-  .manual-app-chip-item span {
-    font-size: 11px !important;
+  .multi-chip-name {
+    font-size: 10.5px !important;
+  }
+
+  .multi-pkg-pill-name {
+    max-width: 180px !important;
   }
 
   .modal-pkg-row {
