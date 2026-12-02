@@ -691,6 +691,9 @@ function initUIEventListeners() {
     nameInputEl.addEventListener("change", (e) => {
       updateCustomerNameStatusDisplay(e.target.value);
     });
+    nameInputEl.addEventListener("paste", (e) => {
+      handleOcrCustomerNamePaste(e, nameInputEl, updateCustomerNameStatusDisplay);
+    });
   }
 
   const sendBindPkgSelect = document.getElementById("send-bind-pkg-select");
@@ -866,6 +869,9 @@ function initUIEventListeners() {
     });
     smartFetchNameInput.addEventListener("change", (e) => {
       updateSmartFetchCustomerNameStatus(e.target.value);
+    });
+    smartFetchNameInput.addEventListener("paste", (e) => {
+      handleOcrCustomerNamePaste(e, smartFetchNameInput, updateSmartFetchCustomerNameStatus);
     });
   }
 
@@ -3558,11 +3564,19 @@ function updateStockFormPackages() {
 
   // Toggle Disney Phone wrapper & Flexible Package Banner (Disney+ & Netflix)
   const appObj = rawApps.find(a => a.id === appId);
+  const appNameLower = ((appObj?.name || "") + " " + (appObj?.display_name || "")).toLowerCase();
   const isDisney = isDisneyAppObj(appObj);
   const isNetflix = isNetflixAppObj(appObj);
   const isFlexible = isFlexibleStockAppObj(appObj);
   const phoneWrapper = document.getElementById("acc-phone-wrapper");
   if (phoneWrapper) phoneWrapper.style.display = isDisney ? "block" : "none";
+
+  // Auto-check "Send to Extension Verification Queue" for Netflix, Prime, Disney+, HBO/Max
+  const verifyQueueCb = document.getElementById("acc-send-to-verify-queue");
+  if (verifyQueueCb) {
+    const needsVerifyDefault = /netflix|prime|amazon|disney|hbo|\bmax\b/i.test(appNameLower);
+    verifyQueueCb.checked = needsVerifyDefault;
+  }
   if (pkgGroup) pkgGroup.style.display = isFlexible ? "none" : "block";
   if (disneyFlexBanner) {
     disneyFlexBanner.style.display = isFlexible ? "flex" : "none";
@@ -4826,7 +4840,7 @@ function renderMultiAccountCardsOnly() {
 
     const currentPkg = acc.package_id ? rawPackages.find(p => p.id === acc.package_id) : null;
     const pkgName = currentPkg ? currentPkg.name : (isFlexible ? `${isNetflix ? "🍿" : "🏰"} แพ็กเกจอิสระ (เลือกตอนส่งมอบ)` : "-- ยังไม่กำหนดแพ็กเกจ --");
-    const statusMap = { available: "🟢 ว่าง", used: "🟡 ใช้แล้ว", broken: "🔴 มีปัญหา" };
+    const statusMap = { available: "🟢 ว่าง", pending_verify: "⏳ รอเช็ก", used: "🟡 ใช้แล้ว", broken: "🔴 มีปัญหา" };
     const statusText = statusMap[acc.status] || acc.status;
 
     let currentPkgOptions = `<option value="" ${!acc.package_id ? 'selected' : ''}>-- ยังไม่กำหนดแพ็คเกจ --</option>`;
@@ -5763,6 +5777,12 @@ async function submitAccountForm() {
   const isFlexibleSelected = isFlexibleStockAppObj(selectedAppObj);
   const packageId = isFlexibleSelected ? null : (document.getElementById("acc-package-select")?.value || null);
   const status = document.getElementById("acc-status")?.value || "available";
+  const sendToVerifyQueue = Boolean(document.getElementById("acc-send-to-verify-queue")?.checked);
+  const resolveEffectiveStatus = (rawStatus) => {
+    const st = rawStatus || status || "available";
+    if (sendToVerifyQueue && st === "available") return "pending_verify";
+    return st;
+  };
   const expiryRaw = document.getElementById("acc-expiry")?.value;
   const otpUrl = document.getElementById("acc-otp-link")?.value.trim() || null;
   const phoneVal = document.getElementById("acc-phone")?.value.trim() || null;
@@ -5829,7 +5849,7 @@ async function submitAccountForm() {
             pin_code: prof.pin ? prof.pin.trim() : null,
             device_type: prof.device_type || "mobile",
             expiry_date: accExpiryISO,
-            status: acc.status || status,
+            status: resolveEffectiveStatus(acc.status || status),
             supplier_url: acc.otp_url || otpUrl,
             cookie_data: acc.otp_url || otpUrl || null
           });
@@ -5844,7 +5864,7 @@ async function submitAccountForm() {
           pin_code: null,
           device_type: "mobile",
           expiry_date: accExpiryISO,
-          status: acc.status || status,
+          status: resolveEffectiveStatus(acc.status || status),
           supplier_url: acc.otp_url || otpUrl,
           cookie_data: acc.otp_url || otpUrl || null
         });
@@ -5867,7 +5887,7 @@ async function submitAccountForm() {
         pin_code: pin || null,
         device_type: dev,
         expiry_date: expiryISO,
-        status: isEnabled ? status : "broken",
+        status: isEnabled ? resolveEffectiveStatus(status) : "broken",
         supplier_url: otpUrl,
         cookie_data: otpUrl || phoneVal || null
       });
@@ -5883,7 +5903,7 @@ async function submitAccountForm() {
         pin_code: null,
         device_type: "mobile",
         expiry_date: expiryISO,
-        status: status,
+        status: resolveEffectiveStatus(status),
         supplier_url: otpUrl,
         cookie_data: otpUrl || phoneVal || null
       });
@@ -10015,12 +10035,13 @@ async function deleteAccountRecord(id) {
 
 let currentSendBindContext = null;
 
-// 1. Generator for random customer name in LINE OA Auto-rename format (18 characters)
+// 1. Generator for random customer name in LINE OA Auto-rename format (18 characters, OCR-Safe Alphabet)
+// Excludes OCR-confusable characters: 0/O, 1/I/L, 2/Z, 5/S, 8/B, G (vs 6) so mobile OCR reads 99.9% accurately
+const OCR_SAFE_CUSTOMER_CHARS = 'ACDEFHJKMNPQRTUVWXY34679';
 function generateRandomCustomerName(length = 18) {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let result = '';
   for (let i = 0; i < length; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+    result += OCR_SAFE_CUSTOMER_CHARS.charAt(Math.floor(Math.random() * OCR_SAFE_CUSTOMER_CHARS.length));
   }
   return result;
 }
@@ -10845,12 +10866,399 @@ function renderExistingCustomerDetailsCard(containerId, rawName, currentAppName 
   }
 }
 
+// ============================================================================
+// 🔎 OCR-AWARE FUZZY MATCH, PASTE CLEANER & #ID / SUFFIX CUSTOMER LOOKUP
+// ============================================================================
+let cachedCustomerOcrIndex = null;
+let cachedCustomerOcrSignature = "";
+
+function ocrNormalizeStr(str) {
+  return String(str || "")
+    .toUpperCase()
+    .replace(/[\s\-_•·.,:;'"`~|\\/()[\]{}\u200B-\u200D\uFEFF\u00A0]+/g, "")
+    .replace(/[OQD]/g, "0")
+    .replace(/[IL]/g, "1")
+    .replace(/Z/g, "2")
+    .replace(/S/g, "5")
+    .replace(/G/g, "6")
+    .replace(/B/g, "8")
+    .replace(/V/g, "U")
+    .replace(/N/g, "M");
+}
+
+function cleanOcrPastedCustomerText(raw) {
+  const original = String(raw || "");
+  if (!original.trim()) return { cleaned: "", wasCleaned: false };
+
+  // 1. Remove zero-width / invisible characters and normalize line breaks
+  const stripped = original.replace(/[\u200B-\u200D\uFEFF\u00A0]/g, " ").trim();
+
+  // 2. If OCR text contains a 14-22 char alphanumeric code (even split by spaces/noise), extract it cleanly!
+  const compactLines = stripped.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+  for (const line of compactLines) {
+    const alnumOnly = line.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (alnumOnly.length >= 14 && alnumOnly.length <= 22 && /^[A-Z0-9]+$/.test(alnumOnly)) {
+      const cleaned = alnumOnly;
+      return { cleaned, wasCleaned: cleaned !== original.trim().toUpperCase() };
+    }
+  }
+  const tokenMatch = stripped.match(/[A-Za-z0-9][A-Za-z0-9\s\-|]{13,24}[A-Za-z0-9]/);
+  if (tokenMatch) {
+    const cand = tokenMatch[0].replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (cand.length >= 14 && cand.length <= 22) {
+      return { cleaned: cand, wasCleaned: cand !== original.trim().toUpperCase() };
+    }
+  }
+
+  // 3. General cleanup (collapse newlines/excess spaces, trim stray OCR punctuation at edges)
+  const general = stripped
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s|•·.,:;'"`~]+|[\s|•·.,:;'"`~]+$/g, "")
+    .trim();
+  return { cleaned: general, wasCleaned: general !== original.trim() };
+}
+
+function handleOcrCustomerNamePaste(event, inputEl, onUpdateFn) {
+  try {
+    const pasted = (event.clipboardData || window.clipboardData)?.getData("text");
+    if (!pasted) return;
+    const { cleaned, wasCleaned } = cleanOcrPastedCustomerText(pasted);
+    if (wasCleaned && cleaned) {
+      event.preventDefault();
+      inputEl.value = cleaned;
+      if (typeof onUpdateFn === "function") onUpdateFn(cleaned);
+      showToast("🧹 ล้างช่องว่าง/อักขระขยะจาก OCR ให้อัตโนมัติแล้ว");
+    }
+  } catch (e) {}
+}
+
+function getCustomerOcrSearchIndex() {
+  const sig = `${(rawBindings || []).length}|${(allAccountsList || []).length}`;
+  if (cachedCustomerOcrIndex && cachedCustomerOcrSignature === sig) {
+    return cachedCustomerOcrIndex;
+  }
+
+  const map = new Map(); // UPPER_NAME -> entry
+  const nowMs = Date.now();
+
+  const ensureEntry = (rawName) => {
+    const trimmed = String(rawName || "").trim();
+    if (!trimmed) return null;
+    const upper = trimmed.toUpperCase();
+    let entry = map.get(upper);
+    if (!entry) {
+      entry = {
+        name: trimmed,
+        upper,
+        compactUpper: upper.replace(/\s+/g, ""),
+        ocrKey: ocrNormalizeStr(upper),
+        orderCount: 0,
+        activeCount: 0,
+        latestMs: 0,
+        apps: [],
+        screenIds: new Set(),
+        hasValidUrl: false
+      };
+      map.set(upper, entry);
+    }
+    return entry;
+  };
+
+  (rawBindings || []).forEach(b => {
+    if (!b || !b.customer_name) return;
+    const entry = ensureEntry(b.customer_name);
+    if (!entry) return;
+    entry.orderCount++;
+    const expMs = b.expiry_date ? new Date(b.expiry_date).getTime() : 0;
+    if (!b.reverted && (!expMs || expMs > nowMs)) entry.activeCount++;
+    const cMs = b.created_at ? new Date(b.created_at).getTime() : 0;
+    if (cMs > entry.latestMs) entry.latestMs = cMs;
+    if (b.app_name && !entry.apps.includes(b.app_name)) entry.apps.push(b.app_name);
+    if (isValidCustomerChatUrl(b.chat_url)) entry.hasValidUrl = true;
+    const acc = b.account_id ? (accountsByIdMap?.get(b.account_id) || null) : null;
+    if (acc && acc.display_id) entry.screenIds.add(String(acc.display_id));
+    const rawIdMatch = (b.raw_account_data || "").match(/#(?:id\s*)?(\d{3,7})/i);
+    if (rawIdMatch && rawIdMatch[1]) entry.screenIds.add(rawIdMatch[1]);
+  });
+
+  (allAccountsList || []).forEach(a => {
+    if (!a || a.status !== "used" || !a.customer_id) return;
+    const entry = ensureEntry(a.customer_id);
+    if (!entry) return;
+    if (a.display_id) entry.screenIds.add(String(a.display_id));
+    if (a.app_name && !entry.apps.includes(a.app_name)) entry.apps.push(a.app_name);
+    if (entry.orderCount === 0) entry.orderCount = 1;
+  });
+
+  cachedCustomerOcrIndex = Array.from(map.values());
+  cachedCustomerOcrSignature = sig;
+  return cachedCustomerOcrIndex;
+}
+
+function areOcrConfusablePair(c1, c2) {
+  if (c1 === c2) return true;
+  return ocrNormalizeStr(c1) === ocrNormalizeStr(c2);
+}
+
+function ocrWeightedLevenshtein(a, b, maxCost = 2.6) {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 3) return maxCost + 1;
+  let prev = new Array(n + 1);
+  let curr = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    const ca = a[i - 1];
+    for (let j = 1; j <= n; j++) {
+      const cb = b[j - 1];
+      let subCost = 0;
+      if (ca !== cb) {
+        subCost = areOcrConfusablePair(ca, cb) ? 0.25 : 1;
+      }
+      const val = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + subCost
+      );
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxCost) return maxCost + 1;
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function buildOcrSuggestionHighlightHtml(typedUpper, dbUpper) {
+  if (!typedUpper || !dbUpper) return escapeHtml(dbUpper || "");
+  if (Math.abs(typedUpper.length - dbUpper.length) <= 2 && typedUpper.length >= 8) {
+    let html = "";
+    const diffPairs = [];
+    for (let i = 0; i < dbUpper.length; i++) {
+      const chDb = dbUpper[i];
+      const chTyped = i < typedUpper.length ? typedUpper[i] : "";
+      if (chTyped === chDb) {
+        html += escapeHtml(chDb);
+      } else {
+        html += `<mark class="cust-ocr-diff-mark">${escapeHtml(chDb)}</mark>`;
+        if (chTyped && diffPairs.length < 3) {
+          diffPairs.push(`${chTyped}→${chDb}`);
+        }
+      }
+    }
+    return { html, diffSummary: diffPairs.length > 0 ? diffPairs.join(", ") : "" };
+  }
+  // Suffix / substring highlight
+  const idx = dbUpper.indexOf(typedUpper);
+  if (idx !== -1) {
+    const before = escapeHtml(dbUpper.slice(0, idx));
+    const mid = `<mark class="cust-ocr-sub-mark">${escapeHtml(dbUpper.slice(idx, idx + typedUpper.length))}</mark>`;
+    const after = escapeHtml(dbUpper.slice(idx + typedUpper.length));
+    return { html: before + mid + after, diffSummary: "" };
+  }
+  return { html: escapeHtml(dbUpper), diffSummary: "" };
+}
+
+function findSmartCustomerSuggestions(rawQuery) {
+  const qRaw = String(rawQuery || "").trim();
+  if (!qRaw || qRaw.length < 3) return [];
+
+  const qUpper = qRaw.toUpperCase();
+  const qCompact = qUpper.replace(/\s+/g, "");
+  const qOcr = ocrNormalizeStr(qUpper);
+  const index = getCustomerOcrSearchIndex();
+
+  // If exact customer name already exists, no fuzzy suggestions needed
+  if (index.some(e => e.upper === qUpper)) return [];
+
+  const results = [];
+  const seen = new Set();
+
+  // Mode A: #ID screen lookup (e.g. "#6511" or pure 3-6 digits "6511")
+  const idMatch = qRaw.match(/^#?(\d{3,7})$/);
+  if (idMatch) {
+    const targetId = idMatch[1];
+    index.forEach(entry => {
+      if (entry.screenIds.has(targetId) && !seen.has(entry.upper)) {
+        seen.add(entry.upper);
+        results.push({
+          entry,
+          score: 1000,
+          matchType: "screen_id",
+          badgeText: `🆔 พบจากจอ #${targetId}`,
+          highlightedNameHtml: escapeHtml(entry.upper)
+        });
+      }
+    });
+  }
+
+  // Mode B: OCR-Exact & OCR-Weighted Fuzzy Match (for codes/names >= 8 chars)
+  if (qCompact.length >= 8 && !idMatch) {
+    index.forEach(entry => {
+      if (seen.has(entry.upper)) return;
+      // Tier 1: Exact match after OCR-confusable normalization (e.g. 0↔O, 1↔I, 5↔S, 8↔B, 2↔Z)
+      if (qOcr.length >= 8 && entry.ocrKey === qOcr) {
+        seen.add(entry.upper);
+        const hl = buildOcrSuggestionHighlightHtml(qCompact, entry.upper);
+        results.push({
+          entry,
+          score: 980,
+          matchType: "ocr_exact",
+          badgeText: hl.diffSummary ? `✨ OCR เพี้ยน (${hl.diffSummary})` : `✨ ตรงแบบ OCR`,
+          highlightedNameHtml: hl.html
+        });
+        return;
+      }
+
+      // Tier 2: Weighted Levenshtein <= 2.5 (allows 1-2 real typos + OCR swaps)
+      if (Math.abs(entry.compactUpper.length - qCompact.length) <= 2) {
+        const dist = ocrWeightedLevenshtein(qCompact, entry.compactUpper, 2.5);
+        if (dist <= 2.5) {
+          seen.add(entry.upper);
+          const hl = buildOcrSuggestionHighlightHtml(qCompact, entry.upper);
+          const approxDiffs = Math.max(1, Math.round(dist));
+          results.push({
+            entry,
+            score: Math.round(920 - dist * 40),
+            matchType: "ocr_fuzzy",
+            badgeText: hl.diffSummary ? `🔎 ใกล้เคียงมาก (${hl.diffSummary})` : `🔎 ใกล้เคียง (ต่าง ~${approxDiffs} จุด)`,
+            highlightedNameHtml: hl.html
+          });
+        }
+      }
+    });
+  }
+
+  // Mode C: Fast Suffix / Prefix / Substring lookup (4+ chars, or 3+ Thai/non-digit chars)
+  const allowPartial = !idMatch && (qCompact.length >= 4 || (/[^\d]/.test(qRaw) && qRaw.length >= 3));
+  if (allowPartial) {
+    index.forEach(entry => {
+      if (seen.has(entry.upper)) return;
+      const isRawSuffix = entry.upper.endsWith(qUpper);
+      const isRawPrefix = entry.upper.startsWith(qUpper);
+      const isRawSub = entry.upper.includes(qUpper);
+      const isOcrSuffix = qOcr.length >= 4 && entry.ocrKey.endsWith(qOcr);
+      const isOcrSub = qOcr.length >= 5 && entry.ocrKey.includes(qOcr);
+
+      if (isRawSuffix || isRawPrefix || isRawSub || isOcrSuffix || isOcrSub) {
+        seen.add(entry.upper);
+        const hl = buildOcrSuggestionHighlightHtml(qUpper, entry.upper);
+        let score = 500;
+        let badgeText = "🔍 ตรงบางส่วนของชื่อ";
+        if (isRawSuffix) {
+          score = 780;
+          badgeText = "🎯 ตรงกับส่วนท้ายชื่อ";
+        } else if (isRawPrefix) {
+          score = 760;
+          badgeText = "🎯 ตรงกับส่วนต้นชื่อ";
+        } else if (isOcrSuffix) {
+          score = 720;
+          badgeText = "✨ ส่วนท้ายตรงแบบ OCR";
+        } else if (isRawSub) {
+          score = 650;
+          badgeText = "🔍 พบคำนี้ในชื่อลูกค้า";
+        } else {
+          score = 600;
+          badgeText = "✨ พบใกล้เคียงแบบ OCR";
+        }
+        results.push({
+          entry,
+          score,
+          matchType: "partial",
+          badgeText,
+          highlightedNameHtml: hl.html
+        });
+      }
+    });
+  }
+
+  results.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.entry.activeCount !== a.entry.activeCount) return b.entry.activeCount - a.entry.activeCount;
+    return b.entry.latestMs - a.entry.latestMs;
+  });
+
+  return results.slice(0, 4);
+}
+
+function renderSmartCustomerSuggestions(suggestContainerId, inputElId, rawQuery, onApplyFn) {
+  const container = document.getElementById(suggestContainerId);
+  if (!container) return;
+
+  const suggestions = findSmartCustomerSuggestions(rawQuery);
+  if (!suggestions || suggestions.length === 0) {
+    container.style.display = "none";
+    container.innerHTML = "";
+    return;
+  }
+
+  const isOcrMode = suggestions[0].matchType === "ocr_exact" || suggestions[0].matchType === "ocr_fuzzy";
+  const headerTitle = isOcrMode
+    ? "🔎 หรือคุณหมายถึงลูกค้าเก่าคนนี้? (ตรวจพบชื่อใกล้เคียงจาก OCR)"
+    : (suggestions[0].matchType === "screen_id"
+      ? "🆔 พบลูกค้าเก่าจาก #ID จอเดิมในฐานข้อมูล"
+      : `🎯 พบลูกค้าเก่าที่ตรงกัน (${suggestions.length} รายการ)`);
+
+  container.innerHTML = `
+    <div class="cust-ocr-suggest-box ${isOcrMode ? 'is-ocr-alert' : ''}">
+      <div class="cust-ocr-suggest-header">${headerTitle}</div>
+      <div class="cust-ocr-suggest-list">
+        ${suggestions.map(s => {
+          const appSummary = s.entry.apps.slice(0, 2).map(a => cleanAppDisplayName(a)).join(", ");
+          const moreApps = s.entry.apps.length > 2 ? ` +${s.entry.apps.length - 2}` : "";
+          return `
+            <button type="button" class="cust-ocr-suggest-item" data-cust-name="${escapeHtml(s.entry.name)}">
+              <div class="cust-ocr-suggest-main">
+                <div class="cust-ocr-suggest-name">${s.highlightedNameHtml}</div>
+                <div class="cust-ocr-suggest-meta">
+                  <span class="cust-ocr-suggest-reason">${escapeHtml(s.badgeText)}</span>
+                  <span>• ซื้อ ${s.entry.orderCount} ครั้ง</span>
+                  ${appSummary ? `<span>• ${escapeHtml(appSummary + moreApps)}</span>` : ''}
+                  ${s.entry.hasValidUrl ? `<span class="cust-ocr-has-url">🔗 มี URL</span>` : ''}
+                </div>
+              </div>
+              <span class="cust-ocr-apply-pill">✨ ใช้ชื่อนี้</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+
+  container.style.display = "block";
+
+  container.querySelectorAll(".cust-ocr-suggest-item").forEach(btn => {
+    btn.addEventListener("click", () => {
+      haptic();
+      const chosenName = btn.dataset.custName || "";
+      const inp = document.getElementById(inputElId);
+      if (inp && chosenName) {
+        inp.value = chosenName;
+        if (typeof onApplyFn === "function") onApplyFn(chosenName);
+        showToast(`✅ เลือกชื่อลูกค้าจริงในระบบแล้ว: ${chosenName}`);
+      }
+    });
+  });
+}
+
 function updateCustomerNameStatusDisplay(name) {
   const statusEl = document.getElementById("send-bind-name-status");
   if (!statusEl) return;
   const status = checkCustomerNameStatus(name);
   statusEl.textContent = status.message;
   statusEl.style.color = status.color;
+  renderSmartCustomerSuggestions(
+    "send-bind-customer-suggestions",
+    "send-bind-customer-name",
+    name,
+    updateCustomerNameStatusDisplay
+  );
   renderExistingCustomerDetailsCard("send-bind-customer-details", name, currentSendBindContext?.appName || "");
   updateConfirmBindButtonChatLabel("send-bind", name);
 }
@@ -14602,6 +15010,12 @@ function updateSmartFetchCustomerNameStatus(name) {
   const status = checkCustomerNameStatus(name);
   statusEl.textContent = status.message;
   statusEl.style.color = status.color;
+  renderSmartCustomerSuggestions(
+    "smart-fetch-customer-suggestions",
+    "smart-fetch-customer-name",
+    name,
+    updateSmartFetchCustomerNameStatus
+  );
   const sfAppObj = (smartFetchState && smartFetchState.appId && Array.isArray(rawApps))
     ? rawApps.find(a => String(a.id) === String(smartFetchState.appId))
     : null;

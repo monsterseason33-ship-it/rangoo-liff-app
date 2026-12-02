@@ -10837,3 +10837,137 @@ html, body {
   opacity: 0.7;
   cursor: wait;
 }
+
+/* ============================================================================
+   OCR-Aware Smart Customer Suggestions (Fuzzy Match / Suffix / #ID Lookup)
+   ============================================================================ */
+.cust-ocr-suggest-slot {
+  margin-top: 7px;
+}
+
+.cust-ocr-suggest-box {
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.95) 0%, rgba(19, 32, 62, 0.9) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.5);
+  animation: bossCardEntrance 0.18s ease both;
+}
+
+.cust-ocr-suggest-box.is-ocr-alert {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: linear-gradient(155deg, rgba(35, 25, 12, 0.9) 0%, rgba(15, 23, 42, 0.94) 100%);
+}
+
+.cust-ocr-suggest-header {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  line-height: 1.3;
+}
+
+.cust-ocr-suggest-box.is-ocr-alert .cust-ocr-suggest-header {
+  color: #fde68a;
+}
+
+.cust-ocr-suggest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cust-ocr-suggest-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(2, 6, 23, 0.65);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.cust-ocr-suggest-item:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 165, 233, 0.14);
+  transform: translateY(-1px);
+}
+
+.cust-ocr-suggest-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cust-ocr-suggest-name {
+  font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  font-variant-numeric: slashed-zero;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cust-ocr-diff-mark {
+  background: rgba(245, 158, 11, 0.36);
+  color: #fef3c7;
+  border-bottom: 2px solid #fbbf24;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.cust-ocr-sub-mark {
+  background: rgba(56, 189, 248, 0.3);
+  color: #e0f2fe;
+  border-bottom: 2px solid #38bdf8;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.cust-ocr-suggest-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 9.5px;
+  color: #94a3b8;
+}
+
+.cust-ocr-suggest-reason {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.cust-ocr-has-url {
+  color: #6ee7b7;
+  font-weight: 700;
+}
+
+.cust-ocr-apply-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(14, 165, 233, 0.25));
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

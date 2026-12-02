@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.36">
+  <link rel="stylesheet" href="styles.css?v=2.37">
 </head>
 
 <body>
@@ -287,6 +287,7 @@
               <div class="multi-acc-field-label"><span>🟢 สถานะบัญชี</span></div>
               <select id="batch-master-status" class="prem-select" style="margin-bottom:0; width:100%; font-size:11px;">
                 <option value="available" selected>🟢 ว่าง (Available)</option>
+                <option value="pending_verify">⏳ รอตรวจเช็ก (Pending Verify)</option>
                 <option value="used">🟡 ใช้แล้ว (Used)</option>
                 <option value="broken">🔴 มีปัญหา (Broken)</option>
               </select>
@@ -366,6 +367,7 @@
           <label class="prem-label">🟢 สถานะบัญชี</label>
           <select id="acc-status" class="prem-select">
             <option value="available" selected>ว่าง (Available)</option>
+            <option value="pending_verify">รอตรวจเช็ก (Pending Verify)</option>
             <option value="used">ขายแล้ว (Used)</option>
             <option value="broken">มีปัญหา (Broken)</option>
           </select>
@@ -460,6 +462,15 @@
         </div>
       </div>
       </div>
+
+      <!-- Send to Extension Verification Queue Checkbox -->
+      <label id="acc-pending-verify-wrapper" style="display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin-bottom: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 10px; cursor: pointer;">
+        <input type="checkbox" id="acc-send-to-verify-queue" style="width: 18px; height: 18px; accent-color: #f59e0b; margin-top: 2px; flex-shrink: 0; cursor: pointer;">
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+          <span style="font-size: 12px; font-weight: 700; color: #fbbf24;">📋 ส่งเข้าคิวรอตรวจเช็กบนส่วนขยาย (Pending Verify)</span>
+          <span style="font-size: 10.5px; color: #cbd5e1; line-height: 1.35;">แนะนำสำหรับ Netflix, Prime, Disney+, HBO — เก็บไว้ในคิวรอเช็ก/ตั้งโปรไฟล์บนคอม และแจ้งเตือนกันลืมทุก 30 นาที</span>
+        </div>
+      </label>
 
       <!-- Form Submit Buttons -->
       <div style="display: flex; gap: 8px;">
@@ -900,11 +911,14 @@
         </div>
 
         <input type="text" id="send-bind-customer-name" class="prem-input" 
-               placeholder="พิมพ์ชื่อลูกค้าเก่า หรือคลิกสุ่มชื่อใหม่..." 
+               placeholder="วางชื่อจาก OCR, พิมพ์ 4-6 ตัวท้าย, หรือ #ID จอเดิม..." 
                list="send-bind-customer-datalist"
                autocomplete="off"
-               style="font-family: 'JetBrains Mono', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">
+               style="font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; font-variant-numeric: slashed-zero; font-size: 13.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">
         <datalist id="send-bind-customer-datalist"></datalist>
+
+        <!-- OCR-Aware Smart Customer Suggestions (Fuzzy Match / Suffix / #ID Lookup) -->
+        <div id="send-bind-customer-suggestions" class="cust-ocr-suggest-slot" style="display: none;"></div>
 
         <!-- Quick actions row for customer name -->
         <div class="send-bind-name-actions">
@@ -922,7 +936,7 @@
         <div id="send-bind-customer-details" class="cust-match-card-slot" style="display: none;"></div>
 
         <div style="font-size: 11px; color: #94a3b8; margin-top: 6px; line-height: 1.4;">
-          💡 <b>ลูกค้าเก่า:</b> พิมพ์ชื่อเดิมเพื่อผูกรวมพอร์ทัลเดียวกัน • <b>ลูกค้าใหม่:</b> กด <b>สุ่มชื่อใหม่</b> แล้วคัดลอกไปเปลี่ยนชื่อใน LINE OA
+          💡 <b>ลูกค้าเก่า:</b> วางชื่อจาก OCR (แก้ตัวเพี้ยนให้อัตโนมัติ), พิมพ์ <b>4–6 ตัวท้าย</b>, หรือ <b>#ID จอเดิม</b> • <b>ลูกค้าใหม่:</b> กด <b>สุ่มชื่อใหม่</b> (ตัดตัวอักษรสับสน 0/O, 1/I, 5/S ออกแล้ว)
         </div>
       </div>
 
@@ -1165,10 +1179,11 @@
           <span id="smart-fetch-name-status" style="font-size: 10.5px;"></span>
         </div>
         <input type="text" id="smart-fetch-customer-name" class="prem-input" 
-               placeholder="พิมพ์ชื่อลูกค้า หรือกดสุ่มชื่อ..." 
+               placeholder="วางชื่อจาก OCR, พิมพ์ 4-6 ตัวท้าย, หรือ #ID จอเดิม..." 
                list="send-bind-customer-datalist"
                autocomplete="off"
-               style="font-family: 'JetBrains Mono', -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">
+               style="font-family: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; font-variant-numeric: slashed-zero; font-size: 13.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;">
+        <div id="smart-fetch-customer-suggestions" class="cust-ocr-suggest-slot" style="display: none;"></div>
         
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;">
           <button type="button" id="btn-smart-fetch-random-name" class="prem-btn secondary" style="font-size: 11.5px; padding: 7px 10px; display: flex; align-items: center; justify-content: center; gap: 5px;">
@@ -1603,7 +1618,7 @@
   </div>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=2.78"></script>
+  <script src="app.js?v=2.79"></script>
 </body>
 
 </html>
