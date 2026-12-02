@@ -4632,6 +4632,41 @@ button:hover .ui-ico,
   gap: 8px;
 }
 
+.acc-cred-row .cred-item.cred-item-stacked {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 5px;
+  width: 100%;
+}
+
+.acc-cred-row .cred-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.acc-cred-row .cred-item-header .cred-label {
+  min-width: 0;
+  width: auto;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.acc-cred-row .cred-item.cred-item-stacked .cred-pill-box {
+  width: 100%;
+  box-sizing: border-box;
+  justify-content: space-between;
+  padding: 7px 10px;
+}
+
 .acc-cred-row .cred-item > .cred-label {
   min-width: 64px;
 }
@@ -10241,20 +10276,22 @@ html, body {
 
   /* 6. Account Card Credentials: Full-width email & password readability */
   .acc-cred-row {
-    gap: 8px;
+    gap: 10px;
   }
 
+  .acc-cred-row .cred-item,
   .cred-item {
     flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    align-items: stretch !important;
+    gap: 5px;
   }
 
   .cred-label {
     width: auto !important;
     min-width: 0 !important;
-    font-size: 10.5px;
-    opacity: 0.85;
+    text-align: left;
+    font-size: 11px;
+    opacity: 0.9;
   }
 
   .cred-pill-box {

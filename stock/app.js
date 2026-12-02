@@ -2594,14 +2594,10 @@ function renderStockFeed() {
 
       const cardInnerBodyHtml = `
           <div class="acc-cred-row">
-            <!-- Email row with 1-tap copy capsule & Broken Toggle -->
-            <div class="cred-item">
-              <span class="cred-label">🔹 อีเมล:</span>
-              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1;">
-                <div class="cred-pill-box" data-copy-val="${escapeHtml(acc.email)}" data-copy-label="อีเมล" title="แตะเพื่อคัดลอกอีเมล">
-                  <span class="cred-val">${escapeHtml(acc.email)}</span>
-                  <button type="button" class="btn-mini-copy" data-copy-val="${escapeHtml(acc.email)}" data-copy-label="อีเมล">คัดลอก</button>
-                </div>
+            <!-- Email row with clean header (label left, broken toggle right) + full-width copy capsule -->
+            <div class="cred-item cred-item-stacked">
+              <div class="cred-item-header">
+                <span class="cred-label">🔹 อีเมล</span>
                 <button type="button" 
                         class="action-icon-btn btn-toggle-group-broken ${isAccountBroken ? 'active' : ''}" 
                         title="${isAccountBroken ? 'กำลังแก้ไขปัญหา (แตะเพื่อกู้คืนสถานะ / เปลี่ยนข้อมูล)' : '⚠️ ติดสถานะบัญชีมีปัญหา (ทุกจอในกลุ่ม)'}" 
@@ -2613,11 +2609,17 @@ function renderStockFeed() {
                   <span>${isAccountBroken ? 'มีปัญหา' : 'แจ้งปัญหา'}</span>
                 </button>
               </div>
+              <div class="cred-pill-box" data-copy-val="${escapeHtml(acc.email)}" data-copy-label="อีเมล" title="แตะเพื่อคัดลอกอีเมล">
+                <span class="cred-val">${escapeHtml(acc.email)}</span>
+                <button type="button" class="btn-mini-copy" data-copy-val="${escapeHtml(acc.email)}" data-copy-label="อีเมล">คัดลอก</button>
+              </div>
             </div>
 
-            <!-- Password row with inline toggle + 1-tap copy capsule -->
-            <div class="cred-item">
-              <span class="cred-label">🔑 รหัส:</span>
+            <!-- Password row with clean left-aligned label + full-width copy/edit capsule -->
+            <div class="cred-item cred-item-stacked">
+              <div class="cred-item-header">
+                <span class="cred-label">🔑 รหัสผ่าน</span>
+              </div>
               <div class="cred-pill-box" data-copy-val="${escapeHtml(acc.password)}" data-copy-label="รหัสผ่าน" title="แตะเพื่อคัดลอกรหัสผ่าน">
                 <span class="cred-val pwd" data-real-pwd="${escapeHtml(acc.password)}" data-hidden="${isPasswordHidden ? 'true' : 'false'}">${escapeHtml(pwdText)}</span>
                 <button type="button" class="btn-inline-pwd-toggle" title="ซ่อน/แสดงรหัส">${isPasswordHidden ? '👁️' : '🙈'}</button>
