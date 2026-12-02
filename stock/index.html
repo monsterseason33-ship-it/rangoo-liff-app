@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.41">
+  <link rel="stylesheet" href="styles.css?v=2.45">
 </head>
 
 <body>
@@ -578,6 +578,21 @@
         </button>
       </div>
 
+      <!-- App Filter Chips (Filter Customer Bindings by App) -->
+      <div class="binding-app-filter-wrap">
+        <div class="binding-app-filter-head">
+          <span class="binding-app-filter-label">🎬 กรองตามแอป:</span>
+          <button type="button" id="btn-reset-binding-app-filter" class="binding-app-reset-pill" style="display: none;" title="ล้างตัวกรองแอปเพื่อดูทุกแอป">✕ ดูทุกแอป</button>
+        </div>
+        <div class="binding-app-filter-chips" id="binding-app-filter-chips">
+          <button type="button" class="bind-app-chip active" data-app-key="all">
+            <span>🌐</span>
+            <span>ทุกแอป</span>
+            <span class="bind-app-chip-count">0</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Filter Chips -->
       <div class="binding-filter-chips" id="binding-filter-chips">
         <button type="button" class="bind-filter-chip active" data-filter="all">🌐 ทั้งหมด</button>
@@ -588,6 +603,30 @@
         <button type="button" class="bind-filter-chip" data-filter="expiring">🔵 ใกล้หมด (3 วัน)</button>
         <button type="button" class="bind-filter-chip" data-filter="active">🟢 กำลังใช้งาน</button>
         <button type="button" class="bind-filter-chip" data-filter="reverted">⚪ ดีดคืนแล้ว</button>
+      </div>
+
+      <!-- Expiry Date Filter Bar (Master Account / Customer Expiry + Thai Calendar) -->
+      <div class="binding-date-filter-wrap" id="binding-date-filter-bar">
+        <div class="binding-date-filter-row">
+          <div class="binding-date-target-seg" id="binding-date-target-seg" role="group" aria-label="เลือกประเภทวันหมดอายุที่ต้องการกรอง">
+            <button type="button" class="bind-date-target-btn active" data-date-target="master" title="กรองจากวันหมดอายุของบัญชีหลัก">🔑 บัญชีหลัก</button>
+            <button type="button" class="bind-date-target-btn" data-date-target="customer" title="กรองจากวันหมดอายุของลูกค้า">👤 ลูกค้า</button>
+          </div>
+          <button type="button" id="btn-binding-date-pick" class="bind-date-pick-btn" title="เลือกวันที่หมดอายุที่ต้องการดู (ปฏิทิน พ.ศ.)">
+            <span>📅</span>
+            <span id="binding-date-pick-label">เลือกวันที่หมดอายุ...</span>
+          </button>
+          <button type="button" id="btn-binding-date-clear" class="bind-date-clear-btn" style="display: none;" title="ล้างตัวกรองวันที่">✕</button>
+        </div>
+        <div class="binding-date-presets-row">
+          <div class="binding-date-presets" id="binding-date-presets">
+            <button type="button" class="bind-date-preset-btn" data-date-preset="today">วันนี้</button>
+            <button type="button" class="bind-date-preset-btn" data-date-preset="tomorrow">พรุ่งนี้</button>
+            <button type="button" class="bind-date-preset-btn" data-date-preset="3days">ภายใน 3 วัน</button>
+            <button type="button" class="bind-date-preset-btn" data-date-preset="7days">ภายใน 7 วัน</button>
+          </div>
+          <span id="binding-date-result-pill" class="bind-date-result-pill" style="display: none;"></span>
+        </div>
       </div>
     </div>
 
@@ -1643,8 +1682,15 @@
     </div>
   </div>
 
+  <!-- Floating Scroll-to-Top Button -->
+  <button type="button" id="btn-scroll-to-top" class="scroll-to-top-btn" aria-label="กลับขึ้นด้านบน" title="กลับขึ้นด้านบน">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="18 15 12 9 6 15"></polyline>
+    </svg>
+  </button>
+
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=2.84"></script>
+  <script src="app.js?v=2.88"></script>
 </body>
 
 </html>

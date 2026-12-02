@@ -2415,6 +2415,119 @@ body {
   margin-bottom: 0;
 }
 
+.binding-app-filter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.binding-app-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.binding-app-filter-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.binding-app-reset-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.binding-app-reset-pill:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fff;
+}
+
+.binding-app-filter-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 1px 0 3px 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.binding-app-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.bind-app-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+  font-family: inherit;
+}
+
+.bind-app-chip:hover {
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #ffffff;
+}
+
+.bind-app-chip.is-empty {
+  opacity: 0.48;
+}
+
+.bind-app-chip.active {
+  opacity: 1;
+  background: var(--bind-app-grad, linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(56, 189, 248, 0.18)));
+  border-color: var(--bind-app-color, #a855f7);
+  color: #ffffff;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--bind-app-color, #a855f7) 35%, transparent);
+}
+
+.bind-app-chip .app-brand-logo {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.bind-app-chip-count {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  line-height: 1.3;
+}
+
+.bind-app-chip.active .bind-app-chip-count {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
 .binding-filter-chips {
   display: flex;
   gap: 6px;
@@ -2446,6 +2559,161 @@ body {
   border-color: #a855f7;
   color: #e9d5ff;
   font-weight: 700;
+}
+
+/* Expiry Date Filter Bar (Master Account / Customer Expiry) */
+.binding-date-filter-wrap {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.binding-date-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.binding-date-target-seg {
+  display: inline-flex;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.bind-date-target-btn {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.bind-date-target-btn.active {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(192, 132, 252, 0.5);
+  color: #f3e8ff;
+  box-shadow: 0 2px 8px rgba(168, 85, 247, 0.22);
+}
+
+.bind-date-pick-btn {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.16s ease;
+}
+
+.bind-date-pick-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.bind-date-pick-btn.active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(168, 85, 247, 0.22));
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.24);
+}
+
+.bind-date-clear-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.bind-date-clear-btn:hover {
+  background: rgba(239, 68, 68, 0.3);
+  color: #ffffff;
+}
+
+.binding-date-presets-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.binding-date-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.bind-date-preset-btn {
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.bind-date-preset-btn:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #e0f2fe;
+}
+
+.bind-date-preset-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.bind-date-result-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+  white-space: nowrap;
 }
 
 /* ============================================================================
@@ -3138,10 +3406,44 @@ body {
 /* Troubleshooting Action Bar */
 .binding-troubleshoot-bar {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
   padding-top: 8px;
   border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.binding-action-btn.add-bind {
+  grid-column: span 2;
+  flex-direction: row;
+  gap: 5px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(14, 165, 233, 0.2) 100%);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.16);
+}
+
+.binding-action-btn.add-bind:hover,
+.binding-action-btn.add-bind:active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34) 0%, rgba(14, 165, 233, 0.32) 100%);
+  border-color: #34d399;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+}
+
+.send-bind-coshare-notice {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.36);
+  color: #e9d5ff;
+  font-size: 10.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.35;
 }
 
 .binding-action-btn.edit {
@@ -11621,4 +11923,65 @@ html, body {
 .btn-remove-batch-dups:hover {
   background: rgba(239, 68, 68, 0.35);
   color: #ffffff;
+}
+
+/* ============================================================================
+   ⬆️ Floating Scroll-to-Top Button (Aligned inside 640px App Column)
+   ============================================================================ */
+.scroll-to-top-btn {
+  position: fixed;
+  right: max(14px, calc(50% - 304px));
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  z-index: 44;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.9) 0%, rgba(30, 41, 59, 0.92) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #7dd3fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(56, 189, 248, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(14px) scale(0.88);
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.22s ease, bottom 0.22s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.scroll-to-top-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.scroll-to-top-btn.in-bindings-view {
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+}
+
+.scroll-to-top-btn.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.scroll-to-top-btn:hover {
+  border-color: #38bdf8;
+  color: #ffffff;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.36) 0%, rgba(99, 102, 241, 0.42) 100%);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.6),
+    0 0 24px rgba(56, 189, 248, 0.42);
+  transform: translateY(-2px) scale(1.04);
+}
+
+.scroll-to-top-btn:active {
+  transform: scale(0.93);
 }

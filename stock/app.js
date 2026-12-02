@@ -35,6 +35,10 @@ let searchQuery = "";
 let bindingSearchQuery = "";
 let activeSearchCategory = "all"; // "all" | "id" | "email" | "password" | "pin" | "customer" | "app"
 let bindingFilter = "all"; // "all" | "active" | "expiring" | "expired" | "reverted"
+let bindingAppFilter = "all"; // "all" | canonical app key (e.g. "netflix", "disney", "iqiyi", ...)
+let bindingDateTarget = "master"; // "master" | "customer"
+let bindingDateMode = "none"; // "none" | "exact" | "today" | "tomorrow" | "3days" | "7days"
+let bindingDateExactKey = ""; // "YYYY-MM-DD" in local timezone when bindingDateMode === "exact"
 let isPasswordHidden = false;
 let appGroups = {};
 let targetBindingForSwap = null;
@@ -273,6 +277,27 @@ function initUIEventListeners() {
     });
   }
 
+  // Binding App Filter Chips Event Delegation + Horizontal Drag Scroll
+  const bindAppFilterChips = document.getElementById("binding-app-filter-chips");
+  if (bindAppFilterChips) {
+    bindAppFilterChips.addEventListener("click", (e) => {
+      const chip = e.target.closest(".bind-app-chip");
+      if (chip && chip.dataset.appKey) {
+        haptic();
+        setBindingAppFilter(chip.dataset.appKey);
+      }
+    });
+    enableHorizontalDragScroll(bindAppFilterChips);
+  }
+
+  const resetBindAppBtn = document.getElementById("btn-reset-binding-app-filter");
+  if (resetBindAppBtn) {
+    resetBindAppBtn.addEventListener("click", () => {
+      haptic();
+      setBindingAppFilter("all");
+    });
+  }
+
   // Binding Filter Chips Event Delegation
   const bindFilterChips = document.getElementById("binding-filter-chips");
   if (bindFilterChips) {
@@ -283,6 +308,81 @@ function initUIEventListeners() {
         setBindingFilter(chip.dataset.filter);
       }
     });
+    enableHorizontalDragScroll(bindFilterChips);
+  }
+
+  // Binding Expiry Date Filter Controls (Master Account / Customer Expiry + Thai Calendar)
+  const dateTargetSeg = document.getElementById("binding-date-target-seg");
+  if (dateTargetSeg) {
+    dateTargetSeg.addEventListener("click", (e) => {
+      const btn = e.target.closest(".bind-date-target-btn");
+      if (btn && btn.dataset.dateTarget) {
+        haptic();
+        setBindingDateTarget(btn.dataset.dateTarget);
+      }
+    });
+  }
+
+  const btnBindDatePick = document.getElementById("btn-binding-date-pick");
+  if (btnBindDatePick) {
+    btnBindDatePick.addEventListener("click", () => {
+      haptic();
+      let initial = new Date();
+      if (bindingDateMode === "exact" && bindingDateExactKey) {
+        const parts = bindingDateExactKey.split("-").map(Number);
+        if (parts.length === 3) initial = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 0);
+      }
+      const targetTxt = bindingDateTarget === "master" ? "บัญชีหลัก" : "ลูกค้า";
+      openThaiDatePicker({
+        initialDate: initial,
+        title: `📅 เลือกวันหมดอายุ${targetTxt} (พ.ศ.)`,
+        onConfirm: (_valStr, finalDate) => {
+          if (finalDate && !isNaN(finalDate.getTime())) {
+            setBindingDateFilter("exact", toLocalDateKey(finalDate));
+          }
+        }
+      });
+    });
+  }
+
+  const btnBindDateClear = document.getElementById("btn-binding-date-clear");
+  if (btnBindDateClear) {
+    btnBindDateClear.addEventListener("click", () => {
+      haptic();
+      setBindingDateFilter("none", "");
+    });
+  }
+
+  const bindDatePresets = document.getElementById("binding-date-presets");
+  if (bindDatePresets) {
+    bindDatePresets.addEventListener("click", (e) => {
+      const btn = e.target.closest(".bind-date-preset-btn");
+      if (btn && btn.dataset.datePreset) {
+        haptic();
+        const preset = btn.dataset.datePreset;
+        if (bindingDateMode === preset) {
+          setBindingDateFilter("none", "");
+        } else {
+          setBindingDateFilter(preset, "");
+        }
+      }
+    });
+  }
+
+  // Floating Scroll-to-Top Button
+  const scrollTopBtn = document.getElementById("btn-scroll-to-top");
+  if (scrollTopBtn) {
+    const syncScrollTopVisibility = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      scrollTopBtn.classList.toggle("visible", y >= 260);
+      scrollTopBtn.classList.toggle("in-bindings-view", currentView === "bindings");
+    };
+    window.addEventListener("scroll", syncScrollTopVisibility, { passive: true });
+    scrollTopBtn.addEventListener("click", () => {
+      haptic();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    syncScrollTopVisibility();
   }
 
   // Refresh
@@ -1409,6 +1509,7 @@ async function loadBindingsInBackground(retryCount = 0) {
       hasRenderedBindingsFeed = true;
       bindingsFeedDirty = false;
       updateBindingMetrics();
+    renderBindingAppFilterChips();
       updateTabBadges();
       currentDataFingerprint = computeDataFingerprint(allAccountsList, rawBindings);
     } catch (err) {
@@ -2316,7 +2417,8 @@ function getBindingMatchFlags(b, query) {
   const app = Boolean(
     (b.app_name || "").toLowerCase().includes(query) ||
     (b.package_name || "").toLowerCase().includes(query) ||
-    (b.raw_account_data || "").toLowerCase().includes(query)
+    (b.raw_account_data || "").toLowerCase().includes(query) ||
+    (b._dateSearchStr && b._dateSearchStr.includes(query))
   );
 
   const any = id || email || password || pin || customer || app;
@@ -7027,6 +7129,7 @@ function switchView(viewName) {
       renderSearchFacetsBar("", {});
     }
     updateBindingMetrics();
+    renderBindingAppFilterChips();
   } else {
     if (tabStock) tabStock.classList.add("active");
     if (tabBindings) tabBindings.classList.remove("active");
@@ -7050,6 +7153,11 @@ function switchView(viewName) {
     updateMetrics();
   }
 
+  const scrollTopBtn = document.getElementById("btn-scroll-to-top");
+  if (scrollTopBtn) {
+    scrollTopBtn.classList.toggle("in-bindings-view", viewName === "bindings");
+  }
+
   updateTabBadges();
 }
 
@@ -7068,8 +7176,288 @@ function updateTabBadges(totalScreens = null) {
   if (bindBadge) bindBadge.textContent = `${rawBindings.length.toLocaleString()} สิทธิ์`;
 }
 
+function resolveCanonicalAppKey(primaryName = "", fallbackName = "") {
+  const rawLower = `${primaryName || ""} ${fallbackName || ""}`.toLowerCase();
+  const s = rawLower.replace(/[^a-z0-9]/g, "");
+  if (!s && !rawLower.trim()) return "other";
+  if (s.includes("netflix")) return "netflix";
+  if (s.includes("mono")) return "monomax";
+  if (s.includes("hbo") || s.includes("max")) return "hbo";
+  if (s.includes("bilibili") || s.includes("bili")) return "bilibili";
+  if (s.includes("wetv")) return "wetv";
+  if (s.includes("iqiyi") || /\biq\b/.test(rawLower) || rawLower.includes("อ้ายฉีอี้")) return "iqiyi";
+  if (s.includes("canva")) return "canva";
+  if (s.includes("youku")) return "youku";
+  if (s.includes("oned")) return "oned";
+  if (s.includes("gaga")) return "gagaoolala";
+  if (s.includes("disney") || s.includes("hotstar")) return "disney";
+  if (s.includes("prime") || s.includes("amazon")) return "prime";
+  if (s.includes("viu")) return "viu";
+  if (s.includes("youtube")) return "youtube";
+  if (s.includes("spotify")) return "spotify";
+  return s || rawLower.trim();
+}
+
+function getCanonicalAppDisplayLabel(appKey, fallbackLabel = "") {
+  const dbMatch = (rawApps || []).find(a => resolveCanonicalAppKey(a.display_name, a.name) === appKey);
+  if (dbMatch) return cleanAppDisplayName(dbMatch.display_name || dbMatch.name);
+  const presetLabels = {
+    netflix: "Netflix UHD 4K",
+    disney: "Disney+ Hotstar",
+    wetv: "WeTV VIP",
+    iqiyi: "IQIYI",
+    prime: "Prime Video",
+    hbo: "HBO Go / MAX",
+    viu: "Viu",
+    bilibili: "Bilibili",
+    canva: "Canva Pro",
+    youku: "YOUKU",
+    monomax: "MonoMax",
+    oned: "ONE D",
+    gagaoolala: "GagaOOLala",
+    youtube: "YouTube",
+    spotify: "Spotify",
+    other: "อื่นๆ"
+  };
+  return presetLabels[appKey] || cleanAppDisplayName(fallbackLabel || appKey || "อื่นๆ");
+}
+
+function doesBindingMatchStatusFilter(b, filterKey, now) {
+  const expDate = b.expiry_date ? new Date(b.expiry_date) : null;
+  const diff = expDate ? (expDate.getTime() - now.getTime()) : null;
+
+  if (filterKey === "active") {
+    return !(b._isReverted || (diff !== null && diff <= 0));
+  } else if (filterKey === "expired") {
+    return !(b._isReverted || diff === null || diff > 0 || isCustExpiredMasterActive(b, now));
+  } else if (filterKey === "cust-expired-master-active") {
+    return !b._isReverted && isCustExpiredMasterActive(b, now);
+  } else if (filterKey === "master-expiring-before-cust") {
+    return !b._isReverted && isMasterExpiringBeforeCust(b);
+  } else if (filterKey === "today") {
+    if (b._isReverted || !expDate) return false;
+    const isSameDay = expDate.getFullYear() === now.getFullYear() &&
+      expDate.getMonth() === now.getMonth() &&
+      expDate.getDate() === now.getDate();
+    return isSameDay || (diff > 0 && diff <= 24 * 60 * 60 * 1000);
+  } else if (filterKey === "expiring") {
+    return !(b._isReverted || diff === null || diff <= 0 || diff > 3 * 24 * 60 * 60 * 1000);
+  } else if (filterKey === "reverted") {
+    return Boolean(b._isReverted);
+  }
+  return true;
+}
+
+function toLocalDateKey(dateOrStr) {
+  if (!dateOrStr) return "";
+  const d = typeof dateOrStr === "string" ? new Date(dateOrStr) : dateOrStr;
+  if (!d || isNaN(d.getTime())) return "";
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function buildDateSearchTokens(dateOrStr) {
+  if (!dateOrStr) return "";
+  const d = typeof dateOrStr === "string" ? new Date(dateOrStr) : dateOrStr;
+  if (!d || isNaN(d.getTime())) return "";
+  const shortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const fullMonths = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  const day = d.getDate();
+  const dd = String(day).padStart(2, "0");
+  const monthNum = d.getMonth() + 1;
+  const mm = String(monthNum).padStart(2, "0");
+  const ce = d.getFullYear();
+  const be = ce + 543;
+  const sm = shortMonths[d.getMonth()];
+  const fm = fullMonths[d.getMonth()];
+  return [
+    `${day} ${sm} ${be}`,
+    `${dd} ${sm} ${be}`,
+    `${day} ${fm} ${be}`,
+    `${day}/${monthNum}/${be}`,
+    `${dd}/${mm}/${be}`,
+    `${day}/${monthNum}/${ce}`,
+    `${dd}/${mm}/${ce}`,
+    `${day}/${monthNum}`,
+    `${dd}/${mm}`,
+    `${ce}-${mm}-${dd}`
+  ].join(" ").toLowerCase();
+}
+
+function formatDateKeyThaiShort(dateKey) {
+  if (!dateKey) return "";
+  const parts = String(dateKey).split("-").map(Number);
+  if (parts.length !== 3) return dateKey;
+  return formatDateThaiShort(new Date(parts[0], parts[1] - 1, parts[2]));
+}
+
+function doesBindingMatchDateFilter(b, now = new Date()) {
+  if (bindingDateMode === "none") return true;
+  const key = bindingDateTarget === "master" ? b._masterExpiryKey : b._custExpiryKey;
+  if (!key) return false;
+
+  if (bindingDateMode === "exact") {
+    return key === bindingDateExactKey;
+  }
+
+  const todayKey = toLocalDateKey(now);
+  if (bindingDateMode === "today") {
+    return key === todayKey;
+  }
+  if (bindingDateMode === "tomorrow") {
+    const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return key === toLocalDateKey(tm);
+  }
+  if (bindingDateMode === "3days" || bindingDateMode === "7days") {
+    const span = bindingDateMode === "3days" ? 3 : 7;
+    const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + span);
+    const endKey = toLocalDateKey(endDate);
+    return key >= todayKey && key <= endKey;
+  }
+  return true;
+}
+
+function syncBindingDateFilterUI() {
+  const seg = document.getElementById("binding-date-target-seg");
+  if (seg) {
+    seg.querySelectorAll(".bind-date-target-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.dateTarget === bindingDateTarget);
+    });
+  }
+
+  const presetsEl = document.getElementById("binding-date-presets");
+  if (presetsEl) {
+    presetsEl.querySelectorAll(".bind-date-preset-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.datePreset === bindingDateMode);
+    });
+  }
+
+  const pickBtn = document.getElementById("btn-binding-date-pick");
+  const pickLabel = document.getElementById("binding-date-pick-label");
+  const clearBtn = document.getElementById("btn-binding-date-clear");
+  const isActive = bindingDateMode !== "none";
+
+  if (pickBtn) pickBtn.classList.toggle("active", isActive);
+  if (clearBtn) clearBtn.style.display = isActive ? "inline-flex" : "none";
+
+  if (pickLabel) {
+    if (bindingDateMode === "exact" && bindingDateExactKey) {
+      pickLabel.textContent = formatDateKeyThaiShort(bindingDateExactKey);
+    } else if (bindingDateMode === "today") {
+      pickLabel.textContent = `วันนี้ (${formatDateThaiShort(new Date())})`;
+    } else if (bindingDateMode === "tomorrow") {
+      const tm = new Date();
+      tm.setDate(tm.getDate() + 1);
+      pickLabel.textContent = `พรุ่งนี้ (${formatDateThaiShort(tm)})`;
+    } else if (bindingDateMode === "3days") {
+      pickLabel.textContent = "ภายใน 3 วัน";
+    } else if (bindingDateMode === "7days") {
+      pickLabel.textContent = "ภายใน 7 วัน";
+    } else {
+      pickLabel.textContent = "เลือกวันที่หมดอายุ...";
+    }
+  }
+}
+
+function setBindingDateTarget(target) {
+  bindingDateTarget = target === "customer" ? "customer" : "master";
+  bindingsRenderLimit = 50;
+  syncBindingDateFilterUI();
+  renderBindingAppFilterChips();
+  renderBindingsFeed();
+}
+
+function setBindingDateFilter(mode, exactKey = "") {
+  bindingDateMode = mode || "none";
+  bindingDateExactKey = mode === "exact" ? (exactKey || "") : "";
+  bindingsRenderLimit = 50;
+  syncBindingDateFilterUI();
+  renderBindingAppFilterChips();
+  renderBindingsFeed();
+}
+
+function setBindingAppFilter(appKey) {
+  bindingAppFilter = appKey || "all";
+  bindingsRenderLimit = 50;
+  updateBindingMetrics();
+  renderBindingAppFilterChips();
+  renderBindingsFeed();
+}
+
+function renderBindingAppFilterChips() {
+  const container = document.getElementById("binding-app-filter-chips");
+  const resetBtn = document.getElementById("btn-reset-binding-app-filter");
+  if (!container) return;
+
+  if (resetBtn) {
+    resetBtn.style.display = bindingAppFilter !== "all" ? "inline-flex" : "none";
+  }
+
+  const now = new Date();
+  const appStatsMap = new Map();
+  let statusTotalCount = 0;
+
+  (rawBindings || []).forEach(b => {
+    const key = b._appKey || resolveCanonicalAppKey(b.app_name || "");
+    if (!appStatsMap.has(key)) {
+      appStatsMap.set(key, {
+        key,
+        label: b._appLabel || getCanonicalAppDisplayLabel(key, b.app_name || ""),
+        totalCount: 0,
+        statusCount: 0
+      });
+    }
+    const stat = appStatsMap.get(key);
+    stat.totalCount++;
+    if (doesBindingMatchStatusFilter(b, bindingFilter, now) && doesBindingMatchDateFilter(b, now)) {
+      stat.statusCount++;
+      statusTotalCount++;
+    }
+  });
+
+  // Also ensure any known app from rawApps with 0 bindings isn't cluttering unless it has bindings
+  const appItems = Array.from(appStatsMap.values()).sort((a, b) => {
+    if (b.statusCount !== a.statusCount) return b.statusCount - a.statusCount;
+    if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount;
+    return a.label.localeCompare(b.label, "th");
+  });
+
+  // Reset to "all" if selected key no longer exists in loaded data
+  if (bindingAppFilter !== "all" && !appStatsMap.has(bindingAppFilter)) {
+    bindingAppFilter = "all";
+    if (resetBtn) resetBtn.style.display = "none";
+  }
+
+  let html = `
+    <button type="button" class="bind-app-chip ${bindingAppFilter === 'all' ? 'active' : ''}" data-app-key="all">
+      <span>🌐</span>
+      <span>ทุกแอป</span>
+      <span class="bind-app-chip-count">${statusTotalCount.toLocaleString()}</span>
+    </button>
+  `;
+
+  appItems.forEach(item => {
+    const isActive = bindingAppFilter === item.key;
+    const theme = getAppTheme(item.label, item.key);
+    html += `
+      <button type="button"
+        class="bind-app-chip ${isActive ? 'active' : ''} ${item.statusCount === 0 ? 'is-empty' : ''}"
+        data-app-key="${escapeHtml(item.key)}"
+        style="--bind-app-color: ${theme.color}; --bind-app-grad: ${theme.gradient};"
+        title="กรองสิทธิ์เฉพาะ ${escapeHtml(item.label)} (${item.statusCount.toLocaleString()} รายการในตัวกรองปัจจุบัน / ทั้งหมด ${item.totalCount.toLocaleString()} รายการ)">
+        ${getAppLogoHtml(item.label, "sm", theme)}
+        <span>${escapeHtml(item.label)}</span>
+        <span class="bind-app-chip-count">${item.statusCount.toLocaleString()}</span>
+      </button>
+    `;
+  });
+
+  container.innerHTML = html;
+}
+
 function setBindingFilter(filterKey) {
   bindingFilter = filterKey;
+  bindingsRenderLimit = 50;
 
   // Sync interactive metric cards
   const metricCards = document.querySelectorAll(".interactive-metric");
@@ -7083,6 +7471,7 @@ function setBindingFilter(filterKey) {
     c.classList.toggle("active", c.dataset.filter === filterKey);
   });
 
+  renderBindingAppFilterChips();
   renderBindingsFeed();
 }
 
@@ -7092,14 +7481,43 @@ function updateBindingMetrics() {
   const expEl = document.getElementById("stat-bind-expiring");
   const revEl = document.getElementById("stat-bind-reverted");
 
-  const total = cachedBindingMetrics.total || (rawBindings ? rawBindings.length : 0);
+  let total = 0;
+  let active = 0;
+  let expiring = 0;
+  let reverted = 0;
+
+  if (bindingAppFilter === "all") {
+    total = cachedBindingMetrics.total || (rawBindings ? rawBindings.length : 0);
+    active = cachedBindingMetrics.active || 0;
+    expiring = cachedBindingMetrics.expiring || 0;
+    reverted = cachedBindingMetrics.reverted || 0;
+  } else {
+    (rawBindings || []).forEach(b => {
+      if (b._appKey !== bindingAppFilter) return;
+      total++;
+      if (b._isReverted) {
+        reverted++;
+      } else if (!b._isExpired) {
+        active++;
+        if (b._isExpiringSoon) expiring++;
+      }
+    });
+  }
+
   if (totalEl) totalEl.textContent = total.toLocaleString();
-  if (activeEl) activeEl.textContent = (cachedBindingMetrics.active || 0).toLocaleString();
-  if (expEl) expEl.textContent = (cachedBindingMetrics.expiring || 0).toLocaleString();
-  if (revEl) revEl.textContent = (cachedBindingMetrics.reverted || 0).toLocaleString();
+  if (activeEl) activeEl.textContent = active.toLocaleString();
+  if (expEl) expEl.textContent = expiring.toLocaleString();
+  if (revEl) revEl.textContent = reverted.toLocaleString();
 
   const searchBadge = document.getElementById("binding-search-badge");
-  if (searchBadge) searchBadge.textContent = `⚡ สด • ${total.toLocaleString()} สิทธิ์`;
+  if (searchBadge) {
+    if (bindingAppFilter === "all") {
+      searchBadge.textContent = `⚡ สด • ${total.toLocaleString()} สิทธิ์`;
+    } else {
+      const appLabel = getCanonicalAppDisplayLabel(bindingAppFilter);
+      searchBadge.textContent = `🎬 ${appLabel} • ${total.toLocaleString()} สิทธิ์`;
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -7221,8 +7639,28 @@ function preprocessBindings() {
       details.displayId || ""
     ].join(" ").toLowerCase();
 
-    // Group key for feed clustering & O(1) search relevance fields
+    // Group key for feed clustering & O(1) search/app-filter fields
     const app = (b.app_name || "").trim().toLowerCase();
+    const linkedAppObj = linkedAcc && linkedAcc.app_id
+      ? (rawApps || []).find(a => String(a.id) === String(linkedAcc.app_id))
+      : null;
+    const canonicalAppKey = resolveCanonicalAppKey(
+      b.app_name || (linkedAppObj ? (linkedAppObj.display_name || linkedAppObj.name) : ""),
+      linkedAppObj ? (linkedAppObj.name || linkedAppObj.display_name || "") : ""
+    );
+    b._appKey = canonicalAppKey;
+    b._appLabel = getCanonicalAppDisplayLabel(canonicalAppKey, b.app_name || (linkedAppObj ? (linkedAppObj.display_name || linkedAppObj.name) : ""));
+
+    // Pre-index Customer & Master Account expiry date keys and searchable Thai/numeric date tokens
+    const masterAccForIdx = linkedAcc || getMasterAccountForBinding(b);
+    b._custExpiryKey = toLocalDateKey(b.expiry_date);
+    b._masterExpiryKey = toLocalDateKey(masterAccForIdx && masterAccForIdx.expiry_date);
+    b._masterEmailKey = ((masterAccForIdx && masterAccForIdx.email) || details.email || "").trim().toLowerCase();
+    b._dateSearchStr = [
+      buildDateSearchTokens(b.expiry_date),
+      buildDateSearchTokens(masterAccForIdx && masterAccForIdx.expiry_date)
+    ].filter(Boolean).join(" ");
+
     const accId = b.account_id || "";
     const displayId = details.displayId ? String(details.displayId).trim().toLowerCase() : "";
     const profileName = details.profileName ? String(details.profileName).trim().toLowerCase() : "";
@@ -7331,6 +7769,8 @@ function preprocessBindings() {
       bindingCoSharersMap.set(b.id, Array.from(coSharersMap.values()));
     }
   });
+
+  renderBindingAppFilterChips();
 }
 
 // ----------------------------------------------------------------------------
@@ -7343,12 +7783,19 @@ function pickRandomCustomer() {
     return;
   }
 
+  // Respect active app filter in Tab 2 when picking a random customer
+  const appFilteredBase = bindingAppFilter !== "all"
+    ? rawBindings.filter(b => b._appKey === bindingAppFilter)
+    : rawBindings;
+
   // Prioritize active bindings with non-empty customer_name
-  const activePool = rawBindings.filter(b => !b.reverted && b.customer_name && b.customer_name.trim() !== "");
-  const pool = activePool.length > 0 ? activePool : rawBindings.filter(b => b.customer_name && b.customer_name.trim() !== "");
+  const activePool = appFilteredBase.filter(b => !b.reverted && b.customer_name && b.customer_name.trim() !== "");
+  const pool = activePool.length > 0 ? activePool : appFilteredBase.filter(b => b.customer_name && b.customer_name.trim() !== "");
 
   if (pool.length === 0) {
-    showToast("⚠️ ไม่พบชื่อลูกค้าในรายการผูกสิทธิ์");
+    showToast(bindingAppFilter !== "all"
+      ? `⚠️ ไม่พบชื่อลูกค้าในแอป ${getCanonicalAppDisplayLabel(bindingAppFilter)}`
+      : "⚠️ ไม่พบชื่อลูกค้าในรายการผูกสิทธิ์");
     return;
   }
 
@@ -7751,7 +8198,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       </button>
     </div>
 
-    <!-- Troubleshooting & Management Action Bar -->
+    <!-- Troubleshooting & Management Action Bar (Balanced 4x2 Grid) -->
     <div class="binding-troubleshoot-bar">
       <button type="button" class="binding-action-btn upsell btn-action-upsell" data-binding-id="${b.id}" title="คัดลอกสคริปต์ทักเตือนต่ออายุ (พร้อมเปิดแชท LINE OA)">
         <span>💬</span><span>เตือนต่ออายุ</span>
@@ -7762,14 +8209,17 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       <button type="button" class="binding-action-btn edit btn-action-edit-creds" data-binding-id="${b.id}" title="แก้ไขข้อมูล: สุ่ม PIN, เปลี่ยนรหัสผ่าน, จอ, อุปกรณ์">
         <span>✏️</span><span>แก้ไข</span>
       </button>
-      <button type="button" class="binding-action-btn revert btn-action-revert" data-binding-id="${b.id}" title="ดีดคืนสต็อก / ปลดสิทธิ์ออกจากลูกค้า">
-        <span>↩️</span><span>ดีดคืนคลัง</span>
-      </button>
       <button type="button" class="binding-action-btn extend btn-action-extend" data-binding-id="${b.id}" title="ต่ออายุสิทธิ์ +วัน">
         <span>➕</span><span>ต่ออายุ</span>
       </button>
+      <button type="button" class="binding-action-btn revert btn-action-revert" data-binding-id="${b.id}" title="ดีดคืนสต็อก / ปลดสิทธิ์ออกจากลูกค้า">
+        <span>↩️</span><span>ดีดคืนคลัง</span>
+      </button>
       <button type="button" class="binding-action-btn broken btn-action-broken" data-binding-id="${b.id}" title="ทำเครื่องหมายว่าจอมีปัญหา">
         <span>⚠️</span><span>แจ้งเสีย</span>
+      </button>
+      <button type="button" class="binding-action-btn add-bind btn-action-add-bind" data-binding-id="${b.id}" title="ผูกสิทธิ์ลูกค้าเพิ่มเติมเข้ากับจอ/บัญชีนี้ (แชร์จอเดียวกันโดยไม่ลบสิทธิ์เดิม)">
+        <span>👥</span><span>ผูกสิทธิ์เพิ่ม</span>
       </button>
     </div>
   `;
@@ -7792,28 +8242,19 @@ function renderBindingsFeed() {
   const bindingFacetCounts = { all: 0, id: 0, email: 0, password: 0, pin: 0, customer: 0, app: 0 };
 
   const filtered = rawBindings.filter(b => {
-    // 1. Status Filter (Enhanced Expiry Tracker)
-    const expDate = b.expiry_date ? new Date(b.expiry_date) : null;
-    const diff = expDate ? (expDate.getTime() - now.getTime()) : null;
+    // 0. App Filter
+    if (bindingAppFilter !== "all" && b._appKey !== bindingAppFilter) {
+      return false;
+    }
 
-    if (bindingFilter === "active") {
-      if (b._isReverted || (diff !== null && diff <= 0)) return false;
-    } else if (bindingFilter === "expired") {
-      if (b._isReverted || diff === null || diff > 0 || isCustExpiredMasterActive(b, now)) return false;
-    } else if (bindingFilter === "cust-expired-master-active") {
-      if (b._isReverted || !isCustExpiredMasterActive(b, now)) return false;
-    } else if (bindingFilter === "master-expiring-before-cust") {
-      if (b._isReverted || !isMasterExpiringBeforeCust(b)) return false;
-    } else if (bindingFilter === "today") {
-      if (b._isReverted || !expDate) return false;
-      const isSameDay = expDate.getFullYear() === now.getFullYear() &&
-        expDate.getMonth() === now.getMonth() &&
-        expDate.getDate() === now.getDate();
-      if (!isSameDay && !(diff > 0 && diff <= 24 * 60 * 60 * 1000)) return false;
-    } else if (bindingFilter === "expiring") {
-      if (b._isReverted || diff === null || diff <= 0 || diff > 3 * 24 * 60 * 60 * 1000) return false;
-    } else if (bindingFilter === "reverted") {
-      if (!b._isReverted) return false;
+    // 1. Status Filter (Enhanced Expiry Tracker)
+    if (!doesBindingMatchStatusFilter(b, bindingFilter, now)) {
+      return false;
+    }
+
+    // 1.5 Expiry Date Filter (Master Account / Customer Expiry)
+    if (!doesBindingMatchDateFilter(b, now)) {
+      return false;
     }
 
     // 2. Categorized Query Search (supports ID จอ, อีเมล, รหัสผ่าน, PIN, ลูกค้า, แอป/อื่นๆ)
@@ -7833,6 +8274,23 @@ function renderBindingsFeed() {
 
   if (currentView === "bindings") {
     renderSearchFacetsBar(query, bindingFacetCounts);
+  }
+
+  // Update date filter live result summary pill (bindings + unique master accounts)
+  const dateResultPill = document.getElementById("binding-date-result-pill");
+  if (dateResultPill) {
+    if (bindingDateMode !== "none") {
+      const uniqueMasters = new Set();
+      filtered.forEach(b => {
+        const mk = b._masterEmailKey || (b.account_id ? `acc_${b.account_id}` : `b_${b.id}`);
+        if (mk) uniqueMasters.add(mk);
+      });
+      dateResultPill.style.display = "inline-flex";
+      dateResultPill.textContent = `พบ ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMasters.size.toLocaleString()} บัญชีหลัก`;
+    } else {
+      dateResultPill.style.display = "none";
+      dateResultPill.textContent = "";
+    }
   }
 
   const cleanSearchId = query ? query.replace(/^#/, "").trim() : "";
@@ -7908,15 +8366,37 @@ function renderBindingsFeed() {
   }
 
   if (filtered.length === 0) {
+    const activeAppLbl = bindingAppFilter !== "all" ? getCanonicalAppDisplayLabel(bindingAppFilter) : "";
+    const activeDateLbl = bindingDateMode !== "none"
+      ? `${bindingDateTarget === "master" ? "บัญชีหลักหมดอายุ" : "ลูกค้าหมดอายุ"} ${bindingDateMode === "exact" ? formatDateKeyThaiShort(bindingDateExactKey) : (document.getElementById("binding-date-pick-label")?.textContent || "")}`
+      : "";
     feed.innerHTML = `
       <div class="empty-state" style="padding: 40px 16px;">
         <div class="empty-icon">🔍</div>
-        <div class="empty-title">ไม่พบข้อมูลการผูกสิทธิ์ที่ตรงกับคำค้นหาหรือตัวกรอง</div>
+        <div class="empty-title">ไม่พบข้อมูลการผูกสิทธิ์${activeAppLbl ? ` ของ ${escapeHtml(activeAppLbl)}` : ''}${activeDateLbl ? ` (${escapeHtml(activeDateLbl)})` : ''}</div>
         <div style="font-size: 11px; color: var(--text-dim); margin-top: 6px;">
-          ลองเปลี่ยนตัวกรองด้านบน หรือค้นหาด้วยชื่อลูกค้า, ID จอ เช่น #153, หรืออีเมล
+          ลองเปลี่ยนตัวกรองด้านบน หรือค้นหาด้วยชื่อลูกค้า, ID จอ เช่น #153, อีเมล หรือวันที่ เช่น 5 ธ.ค.
+        </div>
+        <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px;">
+          ${bindingDateMode !== "none" ? `<button type="button" id="btn-empty-reset-bind-date" class="prem-btn prem-btn-secondary" style="width: auto; padding: 6px 14px; font-size: 11.5px;">📅 ล้างตัวกรองวันที่</button>` : ''}
+          ${bindingAppFilter !== "all" ? `<button type="button" id="btn-empty-reset-bind-app" class="prem-btn prem-btn-secondary" style="width: auto; padding: 6px 14px; font-size: 11.5px;">🌐 แสดงสิทธิ์ทุกแอป</button>` : ''}
         </div>
       </div>
     `;
+    const emptyResetDateBtn = feed.querySelector("#btn-empty-reset-bind-date");
+    if (emptyResetDateBtn) {
+      emptyResetDateBtn.addEventListener("click", () => {
+        haptic();
+        setBindingDateFilter("none", "");
+      });
+    }
+    const emptyResetBtn = feed.querySelector("#btn-empty-reset-bind-app");
+    if (emptyResetBtn) {
+      emptyResetBtn.addEventListener("click", () => {
+        haptic();
+        setBindingAppFilter("all");
+      });
+    }
     return;
   }
 
@@ -8193,6 +8673,14 @@ function initTroubleshootingModalListeners() {
       if (editBtn) {
         e.stopPropagation();
         openEditCredsModal(editBtn.dataset.bindingId);
+        return;
+      }
+
+      // 9. Action: Add Additional Customer Binding (Co-Share on this Screen / Account)
+      const addBindBtn = e.target.closest(".btn-action-add-bind");
+      if (addBindBtn) {
+        e.stopPropagation();
+        openAddCoShareBindFromBinding(addBindBtn.dataset.bindingId, addBindBtn);
         return;
       }
     });
@@ -9339,6 +9827,7 @@ async function handleEditBindingExpiry(bindingId) {
         preprocessBindings();
         renderBindingsFeed();
         updateBindingMetrics();
+    renderBindingAppFilterChips();
       } catch (err) {
         console.error("Update binding expiry error:", err);
         showToast("❌ อัปเดตวันหมดอายุไม่สำเร็จ: " + err.message);
@@ -9414,6 +9903,7 @@ async function handleEditMasterExpiry(bindingId, accountId) {
         preprocessBindings();
         renderBindingsFeed();
         updateBindingMetrics();
+    renderBindingAppFilterChips();
       } catch (err) {
         console.error("Update master account expiry error:", err);
         showToast("❌ อัปเดตวันหมดอายุบัญชีหลักไม่สำเร็จ: " + err.message);
@@ -9498,6 +9988,7 @@ async function executeConfirmExtend() {
     preprocessBindings();
     renderBindingsFeed();
     updateBindingMetrics();
+    renderBindingAppFilterChips();
   } catch (err) {
     console.error("Extend error:", err);
     showToast("❌ ต่ออายุไม่สำเร็จ: " + err.message);
@@ -10916,6 +11407,85 @@ function checkCustomerNameStatus(name) {
   return { valid: true, isAutoRename: false, message: '✨ ชื่อลูกค้าใหม่ • พร้อมผูกสิทธิ์', color: '#10b981' };
 }
 
+// 3.9 Open Send & Bind Modal in Co-Share Mode from an Existing Binding Card (Tab 2)
+function openAddCoShareBindFromBinding(bindingId, btnEl = null) {
+  haptic();
+  const b = (rawBindings || []).find(item => String(item.id) === String(bindingId));
+  if (!b) {
+    showToast("❌ ไม่พบข้อมูลสิทธิ์ต้นทาง", "error");
+    return;
+  }
+
+  const linkedAcc = (b.account_id ? accountsByIdMap.get(b.account_id) : null) || getMasterAccountForBinding(b);
+  const details = extractBindingDetails(b, linkedAcc);
+
+  let resolvedAppObj = null;
+  if (linkedAcc && linkedAcc.app_id) {
+    resolvedAppObj = (rawApps || []).find(a => String(a.id) === String(linkedAcc.app_id)) || null;
+  }
+  if (!resolvedAppObj && b.app_name) {
+    const key = resolveCanonicalAppKey(b.app_name);
+    resolvedAppObj = (rawApps || []).find(a => resolveCanonicalAppKey(a.display_name, a.name) === key) || null;
+  }
+
+  const appId = resolvedAppObj ? resolvedAppObj.id : (linkedAcc ? linkedAcc.app_id : "");
+  const appName = resolvedAppObj
+    ? cleanAppDisplayName(resolvedAppObj.display_name || resolvedAppObj.name)
+    : cleanAppDisplayName(b.app_name || (linkedAcc ? linkedAcc.app_name : "App"));
+
+  const email = details.email || (linkedAcc ? linkedAcc.email : "") || "-";
+  const password = details.password || (linkedAcc ? linkedAcc.password : "") || "-";
+  const screenName = details.profileName || (linkedAcc ? linkedAcc.profile_name : "") || "จอ 1";
+  const pinCode = details.pinCode || (linkedAcc ? linkedAcc.pin_code : "") || "";
+  const pinTxt = pinCode ? `🔒 PIN: ${pinCode}` : "🔓 ไม่มี PIN";
+  const screenId = details.displayId || (linkedAcc ? (linkedAcc.display_id || linkedAcc.id) : "");
+  const pkgName = b.package_name || (linkedAcc ? linkedAcc.package_name : "") || "";
+  const deviceType = details.deviceType || b.device_type || (linkedAcc ? linkedAcc.device_type : "มือถือ / PC");
+  const expiryVal = (linkedAcc && linkedAcc.expiry_date) ? linkedAcc.expiry_date : (b.expiry_date || "-");
+
+  // Collect all active customers currently sharing this exact screen
+  const existingSharers = [];
+  const seenCustNames = new Set();
+  const addSharer = (bindObj) => {
+    if (!bindObj || bindObj._isReverted || bindObj.reverted) return;
+    const cname = (bindObj.customer_name || "").trim();
+    if (!cname) return;
+    const k = cname.toLowerCase();
+    if (!seenCustNames.has(k)) {
+      seenCustNames.add(k);
+      existingSharers.push(cname);
+    }
+  };
+  addSharer(b);
+  (rawBindings || []).forEach(other => {
+    if (!other || other._isReverted || other.reverted || other.id === b.id) return;
+    const sameAccId = b.account_id && other.account_id && String(other.account_id) === String(b.account_id);
+    const sameEmailProf = !b.account_id && email !== "-" &&
+      (other._emailLower || "") === email.toLowerCase() &&
+      ((other._details && other._details.profileName) || "").toLowerCase() === screenName.toLowerCase();
+    if (sameAccId || sameEmailProf) addSharer(other);
+  });
+
+  openSendBindModal({
+    accountId: linkedAcc ? linkedAcc.id : (b.account_id || ""),
+    appName,
+    appId,
+    email,
+    password,
+    screenName,
+    pinTxt,
+    pinCode,
+    expiry: expiryVal,
+    screenId: String(screenId || ""),
+    pkgName,
+    deviceType
+  }, btnEl, {
+    isCoShareMode: true,
+    existingSharers,
+    sourceBinding: b
+  });
+}
+
 // 4. Open Send & Bind Modal
 function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   haptic();
@@ -10944,6 +11514,9 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   const pkgName = screenDataset.pkgName || (targetAcc ? targetAcc.package_name : '');
   const deviceType = screenDataset.deviceType || (targetAcc ? targetAcc.device_type : 'มือถือ / PC');
 
+  const isCoShareMode = Boolean(options && options.isCoShareMode);
+  const existingSharers = Array.isArray(options && options.existingSharers) ? options.existingSharers : [];
+
   currentSendBindContext = {
     accountId,
     appName,
@@ -10961,10 +11534,14 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
     isExplicitPkgSelected: false,
     deviceType,
     targetAcc,
-    btnEl
+    btnEl,
+    isCoShareMode,
+    existingSharers
   };
 
   const modal = document.getElementById("modal-send-bind-screen");
+  const modalTitleEl = document.getElementById("send-bind-modal-title");
+  const modalSubtitleEl = document.getElementById("send-bind-modal-subtitle");
   const previewEl = document.getElementById("send-bind-screen-preview");
   const nameInput = document.getElementById("send-bind-customer-name");
   const daysInput = document.getElementById("send-bind-days");
@@ -10978,6 +11555,33 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   const cleanAppName = String(appName || "").replace(/^[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\s]+|[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F\s]+$/g, "").trim() || appName;
   const cleanPinText = String(pinTxt || "ไม่มี PIN").replace(/^[🔒🔓🔢\uFE0F\s]+/, "").trim() || "ไม่มี PIN";
   const hasActualPin = !/ไม่มี\s*PIN/i.test(cleanPinText);
+
+  if (modalTitleEl) {
+    modalTitleEl.textContent = isCoShareMode
+      ? "👥 ผูกสิทธิ์ลูกค้าเพิ่ม (แชร์จอเดียวกัน)"
+      : "🚀 ส่งมอบจอ & ผูกสิทธิ์ลูกค้า";
+  }
+  if (modalSubtitleEl) {
+    if (isCoShareMode) {
+      const sharerSummary = existingSharers.length > 0
+        ? `ปัจจุบันมี ${existingSharers.length} ท่าน (${existingSharers.slice(0, 2).join(", ")}${existingSharers.length > 2 ? ` +${existingSharers.length - 2}` : ""})`
+        : "เพิ่มลูกค้าใหม่ลงบนจอ/บัญชีเดิมโดยไม่ลบสิทธิ์เก่า";
+      modalSubtitleEl.textContent = `ผูกสิทธิ์ลูกค้าเพิ่มเข้าจอ${cleanId ? ` #${cleanId}` : ''} • ${sharerSummary}`;
+    } else {
+      modalSubtitleEl.textContent = "บันทึกการขาย ตัดสต็อกจอ และส่งมอบสิทธิ์ในคลิกเดียว";
+    }
+  }
+
+  const coShareNoticeHtml = isCoShareMode ? `
+    <div class="send-bind-coshare-notice">
+      <span>👥</span>
+      <span>
+        ${existingSharers.length > 0
+          ? `แชร์จอร่วมกับลูกค้าเดิม <b>${existingSharers.length} ท่าน</b> (${escapeHtml(existingSharers.slice(0, 3).join(", "))}${existingSharers.length > 3 ? ` +${existingSharers.length - 3}` : ""}) • การผูกเพิ่มจะไม่ลบสิทธิ์เดิม`
+          : `ผูกสิทธิ์ลูกค้าเพิ่มเติมลงบนบัญชี/จอนี้โดยคงข้อมูลบัญชีหลักเดิมไว้`}
+      </span>
+    </div>
+  ` : "";
 
   previewEl.innerHTML = `
     <div class="send-bind-screen-header">
@@ -11008,6 +11612,7 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
         <span id="send-bind-preview-pkg-name" class="detail-val detail-pkg-val">${escapeHtml(pkgName || 'เลือกแพ็กเกจด้านล่าง')}</span>
       </div>
     </div>
+    ${coShareNoticeHtml}
   `;
 
   // Populate datalist with existing customer names for autocomplete
@@ -11076,7 +11681,9 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   const confirmBtn = document.getElementById("btn-confirm-send-bind");
   if (confirmBtn) {
     confirmBtn.disabled = false;
-    confirmBtn.innerHTML = `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
+    confirmBtn.innerHTML = isCoShareMode
+      ? `<span>👥</span><span>ยืนยันผูกสิทธิ์ลูกค้าเพิ่ม (พร้อมคัดลอกสคริปต์)</span>`
+      : `<span>🚀</span><span>ผูกสิทธิ์ & ตัดสต็อก (พร้อมคัดลอกสคริปต์)</span>`;
   }
 
   // Smart Candidates Recommendation Carousel in Send-Bind Modal (Compact Collapsible, Non-Expired First)
@@ -11108,9 +11715,21 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
     const effectivePool = nonExpiredPool.length > 0 ? nonExpiredPool : candidatePool;
 
     const activePkg = (rawPackages || []).find(p => p.name === pkgName && (!appId || p.app_id === appId)) || pkgName;
-    let availables = effectivePool.filter(a => a.status === "available");
-    let poolForSort = availables.length > 0 ? availables : effectivePool.filter(a => a.status === "used");
-    let sortedCandidates = sortCandidateAccountsForSmartFetch(poolForSort, activePkg, availables.length === 0);
+    let sortedCandidates = [];
+    if (isCoShareMode && email && email !== "-") {
+      // In co-share mode, show sibling screens of THIS SAME master email first, followed by available screens
+      const emailLower = email.trim().toLowerCase();
+      const sameEmailScreens = effectivePool.filter(a => (a.email || "").trim().toLowerCase() === emailLower);
+      const otherAvail = effectivePool.filter(a => (a.email || "").trim().toLowerCase() !== emailLower && a.status === "available");
+      sortedCandidates = [
+        ...sameEmailScreens.sort((x, y) => (parseInt((x.profile_name || "").replace(/\D/g, "")) || 0) - (parseInt((y.profile_name || "").replace(/\D/g, "")) || 0)),
+        ...sortCandidateAccountsForSmartFetch(otherAvail, activePkg, false)
+      ];
+    } else {
+      let availables = effectivePool.filter(a => a.status === "available");
+      let poolForSort = availables.length > 0 ? availables : effectivePool.filter(a => a.status === "used");
+      sortedCandidates = sortCandidateAccountsForSmartFetch(poolForSort, activePkg, availables.length === 0);
+    }
 
     if (sortedCandidates.length > 1) {
       candContainer.style.display = "block";
@@ -11123,6 +11742,10 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
       }
       if (candCountBadge) candCountBadge.textContent = `${sortedCandidates.length} จอ`;
       renderSmartCandidatesCarousel(candCarousel, sortedCandidates, accountId, (chosenAcc) => {
+        // Compute active sharers for chosenAcc if staying in co-share mode
+        const nextSharers = (rawBindings || [])
+          .filter(ob => !ob._isReverted && !ob.reverted && ob.account_id && String(ob.account_id) === String(chosenAcc.id) && ob.customer_name)
+          .map(ob => ob.customer_name.trim());
         openSendBindModal({
           accountId: chosenAcc.id,
           appName: chosenAcc.app_name || appName,
@@ -11136,7 +11759,11 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
           screenId: chosenAcc.display_id || chosenAcc.id,
           pkgName: chosenAcc.package_name || pkgName,
           deviceType: chosenAcc.device_type || deviceType
-        }, null, { keepCandidatesOpen: true });
+        }, null, {
+          keepCandidatesOpen: true,
+          isCoShareMode: isCoShareMode || nextSharers.length > 0,
+          existingSharers: nextSharers
+        });
       });
     } else {
       candContainer.style.display = "none";
@@ -12664,6 +13291,25 @@ async function executeConfirmSendBind() {
     showToast("⚠️ โปรดระบุชื่อลูกค้าก่อนผูกสิทธิ์ (พิมพ์ชื่อลูกค้าเก่า หรือกดสุ่มชื่อใหม่)", "warning");
     nameInput.focus();
     return;
+  }
+
+  // Duplicate customer on the exact same screen guard
+  const alreadyBoundSameScreen = (rawBindings || []).find(ob => {
+    if (!ob || ob._isReverted || ob.reverted) return false;
+    if ((ob.customer_name || "").trim().toUpperCase() !== customerName) return false;
+    if (currentSendBindContext.accountId && ob.account_id && String(ob.account_id) === String(currentSendBindContext.accountId)) {
+      return true;
+    }
+    return false;
+  });
+  if (alreadyBoundSameScreen) {
+    const okSame = confirm(
+      `⚠️ แจ้งเตือนชื่อลูกค้าซ้ำบนจอเดิม!\n\nคุณ ${customerName} มีสิทธิ์กำลังใช้งานอยู่บนจอ ${currentSendBindContext.screenName || ''} (${currentSendBindContext.email}) นี้อยู่แล้ว\n\nต้องการยืนยันผูกสิทธิ์ซ้ำอีกครั้งหรือไม่?`
+    );
+    if (!okSame) {
+      showToast("🛡️ ยกเลิกการผูกสิทธิ์ซ้ำแล้ว");
+      return;
+    }
   }
 
   const days = parseInt(document.getElementById("send-bind-days").value, 10) || 30;
