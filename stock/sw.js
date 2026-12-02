@@ -1,4 +1,4 @@
-const CACHE_NAME = 'boss-stock-mobile-v52';
+const CACHE_NAME = 'boss-stock-mobile-v53';
 const ASSETS = [
   './',
   './index.html',

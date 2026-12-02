@@ -3756,6 +3756,9 @@ function renderScreensInputs(count) {
   }
 
   updateAccScreensCompactSummary();
+  if (typeof checkSingleAccountDuplicate === "function") {
+    checkSingleAccountDuplicate();
+  }
 }
 
 function updateAccScreensCompactSummary() {
@@ -4370,7 +4373,10 @@ function handleQuickPaste() {
     }
 
     flashParserSuccess(input);
-    showToast("✨ ดึงข้อมูล Master Disney+ เรียบร้อย!");
+    const dupDisney = checkSingleAccountDuplicate({ showToastOnDup: true });
+    if (!dupDisney || !dupDisney.hasDuplicate) {
+      showToast("✨ ดึงข้อมูล Master Disney+ เรียบร้อย!");
+    }
     return;
   }
 
@@ -4468,7 +4474,12 @@ function handleQuickPaste() {
 
   if (single.emailOrPhone || single.password) {
     flashParserSuccess(input);
-    showToast("🟢 แยกข้อมูลบัญชีและรหัสผ่านอัตโนมัติสำเร็จ!");
+    const dupRes = checkSingleAccountDuplicate({ showToastOnDup: true });
+    if (!dupRes || !dupRes.hasDuplicate || dupRes.status === "add_screens") {
+      showToast("🟢 แยกข้อมูลบัญชีและรหัสผ่านอัตโนมัติสำเร็จ!");
+    }
+  } else {
+    checkSingleAccountDuplicate();
   }
 }
 
@@ -4759,11 +4770,17 @@ function renderMultiAccountEditor() {
       if (document.getElementById("acc-email")) document.getElementById("acc-email").value = parsedBatchAccounts[0].email || "";
       if (document.getElementById("acc-password")) document.getElementById("acc-password").value = parsedBatchAccounts[0].password || "";
     }
+    if (typeof checkSingleAccountDuplicate === "function") {
+      checkSingleAccountDuplicate();
+    }
     return;
   }
 
   multiWrapper.style.display = "flex";
   singleWrapper.style.display = "none";
+  if (typeof checkSingleAccountDuplicate === "function") {
+    checkSingleAccountDuplicate();
+  }
 
   if (batchInfo) {
     batchInfo.style.display = "block";
@@ -4869,6 +4886,11 @@ function renderMultiAccountCardsOnly() {
   const isDisney = isDisneyAppObj(selectedApp);
   const isFlexible = isFlexibleStockAppObj(selectedApp);
 
+  const dbSourceList = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
+  const seenEmailsInBatch = new Set();
+  let batchDupInDbCount = 0;
+  let batchDupSelfCount = 0;
+
   parsedBatchAccounts.forEach((acc, idx) => {
     if (isFlexible) {
       acc.package_id = "";
@@ -4886,10 +4908,15 @@ function renderMultiAccountCardsOnly() {
     }
 
     const accEmailTrimmed = (acc.email || "").trim().toLowerCase();
-    const existingDbAcc = accEmailTrimmed && rawAccounts && Array.isArray(rawAccounts)
-      ? rawAccounts.find(a => (a.email || "").trim().toLowerCase() === accEmailTrimmed)
-      : null;
+    const existingDbMatches = accEmailTrimmed
+      ? dbSourceList.filter(a => (a.email || "").trim().toLowerCase() === accEmailTrimmed)
+      : [];
+    const existingDbAcc = existingDbMatches.find(a => !currentAppId || String(a.app_id) === String(currentAppId)) || existingDbMatches[0] || null;
     const isAlreadyInDb = !!existingDbAcc;
+    const isDupInBatch = Boolean(accEmailTrimmed && seenEmailsInBatch.has(accEmailTrimmed));
+    if (accEmailTrimmed) seenEmailsInBatch.add(accEmailTrimmed);
+    if (isAlreadyInDb) batchDupInDbCount++;
+    else if (isDupInBatch) batchDupSelfCount++;
 
     const currentPkg = acc.package_id ? rawPackages.find(p => p.id === acc.package_id) : null;
     const pkgName = currentPkg ? currentPkg.name : (isFlexible ? `${isNetflix ? "🍿" : "🏰"} แพ็กเกจอิสระ (เลือกตอนส่งมอบ)` : "-- ยังไม่กำหนดแพ็กเกจ --");
@@ -4902,20 +4929,27 @@ function renderMultiAccountCardsOnly() {
     });
 
     const isBatchMode = multiAccountEditMode === "batch" && !acc._individualUnlocked;
+    const isFlaggedDup = isAlreadyInDb || isDupInBatch;
 
     const row = document.createElement("div");
     row.className = "multi-acc-row";
-    if (isAlreadyInDb) {
-      row.style.background = "rgba(245, 158, 11, 0.04)";
-      row.style.borderColor = "rgba(245, 158, 11, 0.35)";
+    if (isFlaggedDup) {
+      row.style.background = isAlreadyInDb ? "rgba(239, 68, 68, 0.06)" : "rgba(245, 158, 11, 0.05)";
+      row.style.borderColor = isAlreadyInDb ? "rgba(239, 68, 68, 0.42)" : "rgba(245, 158, 11, 0.4)";
     }
+
+    const existingAppObj = existingDbAcc ? rawApps.find(a => String(a.id) === String(existingDbAcc.app_id)) : null;
+    const existingAppLabel = existingAppObj ? cleanAppDisplayName(existingAppObj.display_name || existingAppObj.name) : "";
+    const dupBadgeLabel = isAlreadyInDb
+      ? `⚠️ มีในคลังแล้ว (${existingDbMatches.length} จอ${existingAppLabel ? ' • ' + existingAppLabel : ''})`
+      : (isDupInBatch ? `⚠️ ซ้ำกันในชุดนี้` : '✨ บัญชีใหม่');
 
     row.innerHTML = `
       <div class="multi-acc-row-header">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span class="multi-acc-index-label">📦 บัญชีที่ ${idx + 1}</span>
-          <span class="multi-acc-inventory-badge ${isAlreadyInDb ? 'in-db' : 'new'}">
-            ${isAlreadyInDb ? `🔒 มีในคลังแล้ว${existingDbAcc.id ? ' (#' + String(existingDbAcc.id).slice(-4) + ')' : ''}` : '✨ บัญชีใหม่'}
+          <span class="multi-acc-inventory-badge ${isFlaggedDup ? 'in-db' : 'new'}">
+            ${escapeHtml(dupBadgeLabel)}
           </span>
           ${multiAccountEditMode === 'individual' ? `
             <button type="button" class="btn-card-copy-all" data-idx="${idx}" title="⚡ นำค่าแพ็กเกจ, วันหมดอายุ และจอของบัญชีนี้ไปใช้กับทุกบัญชี">
@@ -5199,6 +5233,57 @@ function renderMultiAccountCardsOnly() {
 
     container.appendChild(row);
   });
+
+  // Update batch duplicate warning summary banner above editor
+  const batchInfoEl = document.getElementById("acc-quick-paste-batch-info");
+  if (batchInfoEl && parsedBatchAccounts.length > 0) {
+    const totalDup = batchDupInDbCount + batchDupSelfCount;
+    if (totalDup > 0) {
+      const parts = [];
+      if (batchDupInDbCount > 0) parts.push(`ซ้ำกับคลัง ${batchDupInDbCount} บัญชี`);
+      if (batchDupSelfCount > 0) parts.push(`ซ้ำกันเองในชุด ${batchDupSelfCount} บัญชี`);
+      batchInfoEl.style.display = "block";
+      batchInfoEl.style.background = "rgba(239, 68, 68, 0.14)";
+      batchInfoEl.style.borderColor = "rgba(239, 68, 68, 0.45)";
+      batchInfoEl.style.color = "#fecaca";
+      batchInfoEl.innerHTML = `
+        <div class="batch-dup-summary-bar">
+          <span>⚠️ แจ้งเตือนบัญชีซ้ำ: พบ ${escapeHtml(parts.join(" • "))} จากทั้งหมด ${parsedBatchAccounts.length} บัญชี</span>
+          <button type="button" id="btn-remove-batch-duplicates" class="btn-remove-batch-dups">🗑️ ลบรายการซ้ำออก (${totalDup})</button>
+        </div>
+      `;
+      const removeDupsBtn = batchInfoEl.querySelector("#btn-remove-batch-duplicates");
+      if (removeDupsBtn) {
+        removeDupsBtn.addEventListener("click", () => {
+          haptic();
+          const seen = new Set();
+          const kept = [];
+          parsedBatchAccounts.forEach(item => {
+            const em = (item.email || "").trim().toLowerCase();
+            const inDb = em && dbSourceList.some(a => (a.email || "").trim().toLowerCase() === em);
+            if (inDb || (em && seen.has(em))) return;
+            if (em) seen.add(em);
+            kept.push(item);
+          });
+          parsedBatchAccounts = kept;
+          if (kept.length === 0) {
+            const emEl = document.getElementById("acc-email");
+            const pwEl = document.getElementById("acc-password");
+            if (emEl) emEl.value = "";
+            if (pwEl) pwEl.value = "";
+          }
+          renderMultiAccountEditor();
+          showToast(`🧹 ลบรายการซ้ำออก ${totalDup} บัญชี เหลือบัญชีใหม่ ${kept.length} บัญชี`);
+        });
+      }
+    } else {
+      batchInfoEl.style.display = "block";
+      batchInfoEl.style.background = "rgba(16, 185, 129, 0.12)";
+      batchInfoEl.style.borderColor = "rgba(16, 185, 129, 0.3)";
+      batchInfoEl.style.color = "#34d399";
+      batchInfoEl.textContent = `✨ ตรวจพบ ${parsedBatchAccounts.length} บัญชีใหม่ (ไม่มีบัญชีซ้ำในคลัง)`;
+    }
+  }
 }
 
 function renderCardProfilesWebapp(containerEl, acc, cardIdx, isNetflix) {
@@ -5332,6 +5417,16 @@ async function saveSingleBatchAccount(idx, btnEl) {
   if (!currentAppId) {
     showToast("❌ กรุณาเลือกแอปพลิเคชันก่อน!", "error");
     return;
+  }
+
+  const dupInfo = findExistingAccountsByEmail(acc.email, currentAppId);
+  if (dupInfo.allMatches.length > 0) {
+    const summary = summarizeExistingAccountStatuses(dupInfo.allMatches);
+    const okDup = confirm(`⚠️ แจ้งเตือนบัญชีซ้ำ!\n\nอีเมล: ${acc.email.trim()}\nพบอยู่ในคลังแล้ว ${dupInfo.allMatches.length} จอ (${summary.summaryText})\n\nต้องการยืนยันบันทึกซ้ำลงคลังหรือไม่?`);
+    if (!okDup) {
+      showToast("🛡️ ยกเลิกการบันทึกบัญชีซ้ำแล้ว");
+      return;
+    }
   }
 
   if (btnEl) {
@@ -5817,6 +5912,489 @@ function parseDisneyMasterAccountText(rawText) {
 }
 
 // ----------------------------------------------------------------------------
+// ⚠️ Live Duplicate Account Detection & Quick Resolution (Add Stock Form)
+// ----------------------------------------------------------------------------
+function getNextScreenNumberForAccounts(accList = []) {
+  const usedNums = new Set();
+  (accList || []).forEach(a => {
+    const m = String(a.profile_name || "").match(/\d+/);
+    if (m) usedNums.add(parseInt(m[0], 10));
+  });
+  let next = 1;
+  while (usedNums.has(next)) next++;
+  return next;
+}
+
+function findExistingAccountsByEmail(email, targetAppId = null) {
+  const emailLower = (email || "").trim().toLowerCase();
+  if (!emailLower) {
+    return { allMatches: [], sameAppMatches: [], otherAppMatches: [] };
+  }
+  const source = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
+  const allMatches = source.filter(a => (a.email || "").trim().toLowerCase() === emailLower);
+  const sameAppMatches = targetAppId
+    ? allMatches.filter(a => String(a.app_id) === String(targetAppId))
+    : allMatches;
+  const otherAppMatches = targetAppId
+    ? allMatches.filter(a => String(a.app_id) !== String(targetAppId))
+    : [];
+  return { allMatches, sameAppMatches, otherAppMatches };
+}
+
+function summarizeExistingAccountStatuses(accList = []) {
+  const counts = { available: 0, used: 0, pending_verify: 0, broken: 0 };
+  (accList || []).forEach(a => {
+    const st = a.status || "available";
+    if (st === "available") counts.available++;
+    else if (st === "used") counts.used++;
+    else if (st === "pending_verify") counts.pending_verify++;
+    else if (st === "broken") counts.broken++;
+  });
+  const textParts = [];
+  const chips = [];
+  if (counts.available > 0) {
+    textParts.push(`ว่าง ${counts.available}`);
+    chips.push(`<span class="acc-dup-meta-chip st-avail">🟢 ว่าง ${counts.available}</span>`);
+  }
+  if (counts.used > 0) {
+    textParts.push(`ขายแล้ว ${counts.used}`);
+    chips.push(`<span class="acc-dup-meta-chip st-used">🟡 ขายแล้ว ${counts.used}</span>`);
+  }
+  if (counts.pending_verify > 0) {
+    textParts.push(`รอเช็ก ${counts.pending_verify}`);
+    chips.push(`<span class="acc-dup-meta-chip st-verify">⏳ รอเช็ก ${counts.pending_verify}</span>`);
+  }
+  if (counts.broken > 0) {
+    textParts.push(`มีปัญหา ${counts.broken}`);
+    chips.push(`<span class="acc-dup-meta-chip st-broken">🔴 มีปัญหา ${counts.broken}</span>`);
+  }
+  return { counts, summaryText: textParts.join(" • ") || `${accList.length} จอ`, chips };
+}
+
+function checkSingleAccountDuplicate(options = {}) {
+  const emailInput = document.getElementById("acc-email");
+  const dupWarning = document.getElementById("acc-email-dup-warning");
+  const dupIcon = document.getElementById("acc-email-dup-icon");
+  const dupTitle = document.getElementById("acc-email-dup-title");
+  const dupBadge = document.getElementById("acc-email-dup-badge");
+  const dupDetail = document.getElementById("acc-email-dup-detail");
+  const dupMeta = document.getElementById("acc-email-dup-meta");
+  const dupActions = document.getElementById("acc-email-dup-actions");
+  const btnViewExisting = document.getElementById("btn-dup-view-existing");
+  const btnAddProf = document.getElementById("btn-quick-add-dup-profile");
+  const btnAddProfText = document.getElementById("btn-quick-add-dup-profile-text");
+  const btnUpdatePw = document.getElementById("btn-quick-update-dup-password");
+  const btnUpdatePwText = document.getElementById("btn-quick-update-dup-pw-text");
+  const submitBtn = document.getElementById("btn-submit-account");
+
+  const clearAlert = () => {
+    if (dupWarning) {
+      dupWarning.style.display = "none";
+      dupWarning.classList.remove("is-warning", "is-info", "dup-shake");
+    }
+    if (dupActions) dupActions.style.display = "none";
+    if (emailInput) emailInput.classList.remove("is-dup-danger", "is-dup-warning", "is-dup-info");
+    if (submitBtn && !submitBtn.disabled) {
+      submitBtn.classList.remove("is-dup-warn");
+      submitBtn.textContent = "💾 บันทึกสต็อกเข้าคลัง";
+    }
+  };
+
+  if (!emailInput || !dupWarning) {
+    return { hasDuplicate: false, status: "ok" };
+  }
+
+  // If in multi-batch mode, single-account alert stays hidden
+  if (parsedBatchAccounts && parsedBatchAccounts.length > 1) {
+    clearAlert();
+    return { hasDuplicate: false, status: "batch" };
+  }
+
+  const email = (emailInput.value || "").trim();
+  if (!email) {
+    clearAlert();
+    return { hasDuplicate: false, status: "ok" };
+  }
+
+  const targetAppId = document.getElementById("acc-app-select")?.value || null;
+  const targetAppObj = targetAppId ? rawApps.find(a => String(a.id) === String(targetAppId)) : null;
+  const isNetflixApp = isNetflixAppObj(targetAppObj);
+
+  const { allMatches, sameAppMatches, otherAppMatches } = findExistingAccountsByEmail(email, targetAppId);
+  if (allMatches.length === 0) {
+    clearAlert();
+    return { hasDuplicate: false, status: "ok" };
+  }
+
+  const primaryMatches = sameAppMatches.length > 0 ? sameAppMatches : allMatches;
+  const baseAcc = primaryMatches[0];
+  const matchedAppObj = rawApps.find(a => String(a.id) === String(baseAcc.app_id)) || targetAppObj;
+  const matchedAppName = matchedAppObj ? cleanAppDisplayName(matchedAppObj.display_name || matchedAppObj.name) : "คลังสต็อก";
+  const displayIdInfo = baseAcc.display_id ? `#${baseAcc.display_id}` : "";
+  const statusInfo = summarizeExistingAccountStatuses(primaryMatches);
+  const expiryInfo = getStockExpiryInfo(baseAcc.expiry_date);
+
+  const metaChips = [...statusInfo.chips];
+  if (expiryInfo.isValid) {
+    metaChips.push(`<span class="acc-dup-meta-chip">📅 ${escapeHtml(expiryInfo.dateText)} (${escapeHtml(expiryInfo.shortLabel)})</span>`);
+  }
+  if (baseAcc.password) {
+    metaChips.push(`<span class="acc-dup-meta-chip st-pwd">🔑 เดิม: ${escapeHtml(baseAcc.password)}</span>`);
+  }
+
+  // Collect enabled screen profile names in the form
+  const profileInputs = document.querySelectorAll(".acc-profile-input");
+  const checkboxes = document.querySelectorAll(".acc-screen-enable-checkbox");
+  const newProfiles = [];
+  for (let i = 0; i < profileInputs.length; i++) {
+    const isChecked = checkboxes[i] ? checkboxes[i].checked : true;
+    if (isChecked) {
+      newProfiles.push((profileInputs[i].value || "").trim() || `จอ ${i + 1}`);
+    }
+  }
+  const normProf = s => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const existingProfileNames = sameAppMatches.map(a => (a.profile_name || "").trim());
+
+  let status = "conflict";
+  let alertVariant = "danger"; // "danger" | "warning" | "info"
+  let icon = "⚠️";
+  let title = "อีเมลนี้มีอยู่ในคลังแล้ว!";
+  let badgeText = `${matchedAppName} • ${primaryMatches.length} จอ`;
+  let detail = "";
+  let canAddProfile = false;
+  let canUpdatePassword = true;
+
+  if (sameAppMatches.length > 0) {
+    if (isNetflixApp && sameAppMatches.length >= 5) {
+      status = "conflict";
+      title = "บัญชีนี้มีอยู่ในคลังแล้ว (โควตาเต็ม 5/5 จอ)";
+      detail = `พบ [${matchedAppName}] ${displayIdInfo} มีครบ 5 โปรไฟล์ในระบบแล้ว ไม่ควรบันทึกซ้ำ`;
+      canAddProfile = false;
+    } else if (isNetflixApp && (sameAppMatches.length + newProfiles.length) > 5) {
+      const maxCanAdd = Math.max(0, 5 - sameAppMatches.length);
+      status = "conflict";
+      title = `อีเมลนี้มีในคลังแล้ว (รวมเกิน 5 จอ)`;
+      detail = `พบ [${matchedAppName}] ${displayIdInfo} มีเดิม ${sameAppMatches.length} จอ + ที่กำลังจะเพิ่ม ${newProfiles.length} จอ (เพิ่มได้อีกสูงสุด ${maxCanAdd} จอ)`;
+      canAddProfile = maxCanAdd > 0;
+    } else {
+      const conflictingProfile = newProfiles.find(name => name && existingProfileNames.some(ex => normProf(ex) === normProf(name)));
+      const seenForm = new Set();
+      let dupInForm = null;
+      for (const p of newProfiles) {
+        const np = normProf(p);
+        if (np && seenForm.has(np)) {
+          dupInForm = p;
+          break;
+        }
+        if (np) seenForm.add(np);
+      }
+
+      if (conflictingProfile || newProfiles.length === 0) {
+        status = "conflict";
+        title = "อีเมลนี้มีอยู่ในคลังแล้ว!";
+        detail = `พบ [${matchedAppName}] ${displayIdInfo} มีอยู่แล้ว ${sameAppMatches.length} จอ${conflictingProfile ? ` (โปรไฟล์ "${conflictingProfile}" ซ้ำกับจอเดิม)` : ""}`;
+        canAddProfile = !(isNetflixApp && sameAppMatches.length >= 5);
+      } else if (dupInForm) {
+        status = "conflict";
+        title = "ชื่อโปรไฟล์ซ้ำกันในแบบฟอร์ม";
+        detail = `พบชื่อโปรไฟล์ "${dupInForm}" ซ้ำกันเองในฟอร์ม และบัญชีนี้มีอยู่แล้ว ${sameAppMatches.length} จอ`;
+        canAddProfile = !(isNetflixApp && sameAppMatches.length >= 5);
+      } else {
+        status = "add_screens";
+        alertVariant = "info";
+        icon = "✨";
+        title = `พบบัญชีเดิมในคลัง (${sameAppMatches.length} จอ) — พร้อมเพิ่มจอใหม่`;
+        detail = `สามารถเพิ่ม ${newProfiles.join(", ")} ต่อใน [${matchedAppName}] ${displayIdInfo} ได้โดยไม่ซ้ำโปรไฟล์เดิม`;
+        canAddProfile = false;
+        canUpdatePassword = false;
+      }
+    }
+  } else {
+    // Exists in another app
+    status = "cross_app";
+    alertVariant = "warning";
+    icon = "⚠️";
+    title = `พบอีเมลนี้ในแอปอื่นแล้ว (${matchedAppName})`;
+    badgeText = `${matchedAppName} • ${otherAppMatches.length} จอ`;
+    detail = `อีเมลนี้มีอยู่ในคลังของ [${matchedAppName}] ${displayIdInfo} จำนวน ${otherAppMatches.length} จอ กรุณาตรวจสอบก่อนบันทึกเพื่อป้องกันการลงซ้ำ`;
+    canAddProfile = false;
+    canUpdatePassword = false;
+  }
+
+  // Render alert UI
+  dupWarning.style.display = "flex";
+  dupWarning.classList.remove("is-warning", "is-info");
+  if (alertVariant === "warning") dupWarning.classList.add("is-warning");
+  else if (alertVariant === "info") dupWarning.classList.add("is-info");
+
+  if (dupIcon) dupIcon.textContent = icon;
+  if (dupTitle) dupTitle.textContent = title;
+  if (dupBadge) dupBadge.textContent = badgeText;
+  if (dupDetail) dupDetail.textContent = detail;
+  if (dupMeta) dupMeta.innerHTML = metaChips.join("");
+
+  emailInput.classList.remove("is-dup-danger", "is-dup-warning", "is-dup-info");
+  emailInput.classList.add(alertVariant === "info" ? "is-dup-info" : (alertVariant === "warning" ? "is-dup-warning" : "is-dup-danger"));
+
+  if (dupActions) {
+    const showAnyAction = status === "conflict" || status === "cross_app";
+    dupActions.style.display = showAnyAction ? "flex" : "none";
+    if (btnViewExisting) btnViewExisting.style.display = showAnyAction ? "inline-flex" : "none";
+    if (btnAddProf) {
+      btnAddProf.style.display = canAddProfile ? "inline-flex" : "none";
+      if (canAddProfile && btnAddProfText) {
+        const nextNum = getNextScreenNumberForAccounts(sameAppMatches);
+        btnAddProfText.textContent = `เพิ่มต่ออีก 1 จอ (จอ ${nextNum})`;
+      }
+    }
+    if (btnUpdatePw) {
+      btnUpdatePw.style.display = canUpdatePassword ? "inline-flex" : "none";
+      if (canUpdatePassword && btnUpdatePwText) {
+        btnUpdatePwText.textContent = `อัปเดตรหัสผ่านทับ ${primaryMatches.length} จอ`;
+      }
+    }
+  }
+
+  if (submitBtn && !submitBtn.disabled) {
+    if (status === "conflict" || status === "cross_app") {
+      submitBtn.classList.add("is-dup-warn");
+      submitBtn.textContent = "⚠️ บันทึกซ้ำลงคลัง (พบอีเมลซ้ำ)";
+    } else {
+      submitBtn.classList.remove("is-dup-warn");
+      submitBtn.textContent = "💾 บันทึกสต็อกเข้าคลัง";
+    }
+  }
+
+  if (options.showToastOnDup && (status === "conflict" || status === "cross_app")) {
+    showToast(`⚠️ แจ้งเตือนบัญชีซ้ำ! ${email} มีอยู่ในคลังแล้ว (${matchedAppName} • ${primaryMatches.length} จอ)`);
+  }
+
+  return {
+    hasDuplicate: status === "conflict" || status === "cross_app",
+    status,
+    title,
+    detail,
+    email,
+    appName: matchedAppName,
+    statusSummary: statusInfo.summaryText,
+    allMatches,
+    sameAppMatches,
+    otherAppMatches
+  };
+}
+
+function viewExistingDuplicateAccountInStock() {
+  haptic();
+  const email = (document.getElementById("acc-email")?.value || "").trim();
+  if (!email) return;
+
+  const targetAppId = document.getElementById("acc-app-select")?.value || null;
+  const { allMatches, sameAppMatches } = findExistingAccountsByEmail(email, targetAppId);
+  const targetMatches = sameAppMatches.length > 0 ? sameAppMatches : allMatches;
+
+  toggleStockForm(false);
+  if (currentView !== "stock") switchView("stock");
+
+  const hasAvailable = targetMatches.some(a => a.status === "available");
+  const hasBroken = targetMatches.some(a => a.status === "broken");
+  if (hasAvailable) {
+    setStockStatusFilter("available");
+  } else if (hasBroken && targetMatches.every(a => a.status === "broken")) {
+    setStockStatusFilter("broken");
+  } else {
+    setStockStatusFilter("all");
+  }
+
+  selectChip("all");
+
+  const searchInput = document.getElementById("search-input");
+  const searchClear = document.getElementById("search-clear");
+  if (searchInput) {
+    searchInput.value = email;
+    searchQuery = email;
+    if (searchClear) searchClear.style.display = "block";
+  }
+  renderStockFeed();
+
+  setTimeout(() => {
+    const feedEl = document.getElementById("stock-feed");
+    if (!feedEl) return;
+    const cards = Array.from(feedEl.querySelectorAll(".account-card[data-account-email]"));
+    const matchCard = cards.find(c => (c.dataset.accountEmail || "").toLowerCase() === email.toLowerCase());
+    if (matchCard) {
+      smoothScrollWindowToElement(matchCard, 14, 480);
+      matchCard.classList.remove("newly-added-card-highlight");
+      void matchCard.offsetWidth;
+      matchCard.classList.add("newly-added-card-highlight");
+      setTimeout(() => matchCard.classList.remove("newly-added-card-highlight"), 2800);
+    }
+  }, 220);
+
+  showToast(`🔍 แสดงบัญชีเดิม: ${email}`);
+}
+
+async function quickUpdateDuplicateAccountPassword() {
+  haptic();
+  const email = (document.getElementById("acc-email")?.value || "").trim();
+  const password = (document.getElementById("acc-password")?.value || "").trim();
+  if (!email) {
+    showToast("❌ ไม่พบอีเมลที่จะอัปเดต");
+    return;
+  }
+  if (!password) {
+    showToast("⚠️ กรุณากรอกหรือสุ่มรหัสผ่านใหม่ก่อนอัปเดต!");
+    document.getElementById("acc-password")?.focus();
+    return;
+  }
+
+  const targetAppId = document.getElementById("acc-app-select")?.value || null;
+  const { allMatches, sameAppMatches } = findExistingAccountsByEmail(email, targetAppId);
+  const matchingAccounts = sameAppMatches.length > 0 ? sameAppMatches : allMatches;
+  if (matchingAccounts.length === 0) {
+    showToast("❌ ไม่พบบัญชีนี้ในฐานข้อมูล");
+    return;
+  }
+
+  const matchedIds = new Set(matchingAccounts.map(a => String(a.id)));
+  const activeBindings = (rawBindings || []).filter(b => !b.reverted && !b._isReverted && b.account_id && matchedIds.has(String(b.account_id)));
+  const matchedAppObj = rawApps.find(a => String(a.id) === String(matchingAccounts[0].app_id));
+  const appName = matchedAppObj ? cleanAppDisplayName(matchedAppObj.display_name || matchedAppObj.name) : "แอป";
+
+  let confirmMsg = `ยืนยันอัปเดตรหัสผ่านใหม่ "${password}" ให้บัญชี ${email} [${appName}] ทั้งหมด ${matchingAccounts.length} จอใช่หรือไม่?`;
+  if (activeBindings.length > 0) {
+    const names = activeBindings.map(b => b.customer_name).filter(Boolean).slice(0, 3).join(", ");
+    const more = activeBindings.length > 3 ? ` และอีก ${activeBindings.length - 3} ท่าน` : "";
+    confirmMsg = `⚠️ อีเมลนี้มีลูกค้าใช้งานอยู่ ${activeBindings.length} ท่าน (${names}${more})\n\nยืนยันอัปเดตรหัสผ่านใหม่ "${password}" ทับทั้ง ${matchingAccounts.length} จอใน [${appName}] และซิงค์ข้อมูลบิลลูกค้าทั้งหมดใช่หรือไม่?`;
+  }
+  if (!confirm(confirmMsg)) return;
+
+  const btn = document.getElementById("btn-quick-update-dup-password");
+  const prevHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span>⏳ กำลังอัปเดต ${matchingAccounts.length} จอ...</span>`;
+  }
+
+  try {
+    await Promise.all(matchingAccounts.map(acc => patchDatabase("accounts", acc.id, { password })));
+
+    if (activeBindings.length > 0) {
+      await Promise.all(activeBindings.map(bind => {
+        const acc = matchingAccounts.find(a => String(a.id) === String(bind.account_id));
+        let newRaw = `อีเมล: ${email}\nรหัสผ่าน: ${password}`;
+        if (acc && acc.profile_name) newRaw += `\nโปรไฟล์: ${acc.profile_name}`;
+        if (acc && acc.pin_code) newRaw += `\nรหัส PIN: ${acc.pin_code}`;
+        const borrowMatch = (bind.raw_account_data || "").match(/\[(?:ยืมจอ|ยีมฌอ)มาจาก:\s*([^\]]+)\]/);
+        if (borrowMatch) newRaw += `\n[ยืมจอมาจาก: ${borrowMatch[1]}]`;
+        return patchDatabase("customer_bindings", bind.id, { raw_account_data: newRaw });
+      }));
+    }
+
+    showToast(`🟢 อัปเดตรหัสผ่านใหม่ให้ ${matchingAccounts.length} จอเรียบร้อยแล้ว!`);
+    toggleStockForm(false);
+    resetStockForm();
+    await loadData(true);
+  } catch (err) {
+    console.error("Quick update dup password error:", err);
+    showToast("❌ อัปเดตรหัสผ่านไม่สำเร็จ: " + (err.message || err));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = prevHtml;
+    }
+  }
+}
+
+async function quickAddDuplicateProfile() {
+  haptic();
+  const email = (document.getElementById("acc-email")?.value || "").trim();
+  if (!email) {
+    showToast("❌ ไม่พบอีเมล!");
+    return;
+  }
+
+  const targetAppId = document.getElementById("acc-app-select")?.value || null;
+  const { allMatches, sameAppMatches } = findExistingAccountsByEmail(email, targetAppId);
+  const targetMatches = sameAppMatches.length > 0 ? sameAppMatches : allMatches;
+  if (targetMatches.length === 0) {
+    showToast("❌ ไม่พบบัญชีเดิมในฐานข้อมูล");
+    return;
+  }
+
+  const baseAcc = targetMatches[0];
+  const appId = baseAcc.app_id || targetAppId;
+  const selectedAppObj = rawApps.find(a => String(a.id) === String(appId));
+  const appName = selectedAppObj ? cleanAppDisplayName(selectedAppObj.display_name || selectedAppObj.name) : "แอป";
+
+  if (isNetflixAppObj(selectedAppObj) && targetMatches.length >= 5) {
+    showToast("❌ บัญชี Netflix นี้มีครบ 5 จอแล้ว ไม่สามารถเพิ่มได้อีก");
+    return;
+  }
+
+  const formPw = (document.getElementById("acc-password")?.value || "").trim();
+  const effectivePassword = baseAcc.password || formPw;
+  if (!effectivePassword) {
+    showToast("⚠️ กรุณาระบุรหัสผ่านก่อนเพิ่มโปรไฟล์");
+    document.getElementById("acc-password")?.focus();
+    return;
+  }
+
+  const nextNum = getNextScreenNumberForAccounts(targetMatches);
+  const nextProfileName = `จอ ${nextNum}`;
+  const isFlexibleSelected = isFlexibleStockAppObj(selectedAppObj);
+  const formPkgId = document.getElementById("acc-package-select")?.value || null;
+  const targetPkgId = isFlexibleSelected ? null : (baseAcc.package_id || formPkgId || null);
+  const formExpiryRaw = document.getElementById("acc-expiry")?.value;
+  const targetExpiry = baseAcc.expiry_date || (formExpiryRaw ? new Date(formExpiryRaw).toISOString() : null);
+  const rawStatus = document.getElementById("acc-status")?.value || "available";
+  const sendToVerifyQueue = Boolean(document.getElementById("acc-send-to-verify-queue")?.checked);
+  const effectiveStatus = (sendToVerifyQueue && rawStatus === "available") ? "pending_verify" : rawStatus;
+  const otpUrl = document.getElementById("acc-otp-link")?.value.trim() || baseAcc.supplier_url || null;
+  const defaultDevice = (isNetflixAppObj(selectedAppObj) && nextNum >= 5) ? "tv" : "mobile";
+
+  if (!confirm(`➕ ยืนยันเพิ่ม "${nextProfileName}" ต่อจากบัญชีเดิม?\n\nแอป: ${appName}\nอีเมล: ${email}\nรหัสผ่าน: ${effectivePassword}`)) {
+    return;
+  }
+
+  const btn = document.getElementById("btn-quick-add-dup-profile");
+  const prevHtml = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span>⏳ กำลังเพิ่ม ${nextProfileName}...</span>`;
+  }
+
+  try {
+    await insertDatabase("accounts", [{
+      app_id: appId,
+      package_id: targetPkgId,
+      email: email,
+      password: effectivePassword,
+      profile_name: nextProfileName,
+      pin_code: null,
+      device_type: defaultDevice,
+      expiry_date: targetExpiry,
+      status: effectiveStatus,
+      supplier_url: otpUrl,
+      cookie_data: otpUrl || baseAcc.cookie_data || null
+    }]);
+
+    showToast(`🟢 เพิ่ม "${nextProfileName}" ให้บัญชี ${email} เรียบร้อยแล้ว! ✨`);
+    toggleStockForm(false);
+    resetStockForm();
+    await loadData(true);
+    if (appId) selectChip(appId);
+  } catch (err) {
+    console.error("Quick add dup profile error:", err);
+    showToast("❌ เพิ่มโปรไฟล์ไม่สำเร็จ: " + (err.message || err));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = prevHtml;
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
 // 💾 Save / Submit Stock Form
 // ----------------------------------------------------------------------------
 async function submitAccountForm() {
@@ -5846,6 +6424,8 @@ async function submitAccountForm() {
   }
 
   const isMultiBatch = parsedBatchAccounts && parsedBatchAccounts.length > 1;
+  let batchAccountsToSave = parsedBatchAccounts;
+  let skippedBatchDupCount = 0;
 
   if (isMultiBatch) {
     let allFilled = true;
@@ -5859,6 +6439,45 @@ async function submitAccountForm() {
       showToast("❌ กรุณากรอกอีเมลและรหัสผ่านให้ครบทุกบัญชีก่อนบันทึก!", "error");
       return;
     }
+
+    // Check duplicates in DB & within the same batch before saving
+    const seenEmails = new Set();
+    const newOnly = [];
+    const dupEmails = [];
+    parsedBatchAccounts.forEach(acc => {
+      const em = (acc.email || "").trim().toLowerCase();
+      const existsInDb = findExistingAccountsByEmail(em, appId).allMatches.length > 0;
+      if (existsInDb || (em && seenEmails.has(em))) {
+        dupEmails.push(acc.email.trim());
+      } else {
+        if (em) seenEmails.add(em);
+        newOnly.push(acc);
+      }
+    });
+
+    if (dupEmails.length > 0) {
+      const sampleList = dupEmails.slice(0, 4).join("\n• ");
+      const moreTxt = dupEmails.length > 4 ? `\n...และอีก ${dupEmails.length - 4} บัญชี` : "";
+      if (newOnly.length === 0) {
+        const forceAll = confirm(
+          `⚠️ แจ้งเตือนบัญชีซ้ำทั้งหมด!\n\nทุกบัญชีในชุดนี้ (${dupEmails.length} บัญชี) มีอยู่ในคลังแล้ว:\n• ${sampleList}${moreTxt}\n\nกด "ยกเลิก" เพื่อไม่บันทึกซ้ำ หรือกด "ตกลง" หากต้องการบังคับบันทึกซ้ำทั้งหมด`
+        );
+        if (!forceAll) {
+          showToast("🛡️ ยกเลิกการบันทึกบัญชีซ้ำแล้ว");
+          return;
+        }
+      } else {
+        const skipAndSave = confirm(
+          `⚠️ แจ้งเตือนพบบัญชีซ้ำ ${dupEmails.length} บัญชี:\n• ${sampleList}${moreTxt}\n\nกด "ตกลง" เพื่อข้ามบัญชีซ้ำ และบันทึกเฉพาะบัญชีใหม่ ${newOnly.length} บัญชี`
+        );
+        if (!skipAndSave) {
+          showToast("🛡️ ยกเลิกการบันทึกแล้ว");
+          return;
+        }
+        batchAccountsToSave = newOnly;
+        skippedBatchDupCount = dupEmails.length;
+      }
+    }
   } else {
     if (!email) {
       showToast("❌ กรุณากรอกอีเมลหรือบัญชีผู้ใช้!");
@@ -5869,6 +6488,25 @@ async function submitAccountForm() {
       showToast("❌ กรุณากรอกรหัสผ่าน!");
       passwordInput?.focus();
       return;
+    }
+
+    // Single-account duplicate safeguard
+    const dupCheck = checkSingleAccountDuplicate();
+    if (dupCheck.hasDuplicate) {
+      const dupBox = document.getElementById("acc-email-dup-warning");
+      if (dupBox) {
+        dupBox.classList.remove("dup-shake");
+        void dupBox.offsetWidth;
+        dupBox.classList.add("dup-shake");
+        smoothScrollWindowToElement(dupBox, 20, 320);
+      }
+      const confirmDup = confirm(
+        `⚠️ แจ้งเตือนบัญชีซ้ำ!\n\nอีเมล: ${email}\n${dupCheck.title}\n${dupCheck.detail}\nสถานะเดิม: ${dupCheck.statusSummary}\n\nต้องการยืนยันบันทึกซ้ำลงคลังต่อไปหรือไม่? (แนะนำให้กด "ยกเลิก" แล้วใช้ปุ่มจัดการด้านใต้ช่องอีเมล)`
+      );
+      if (!confirmDup) {
+        showToast("🛡️ ยกเลิกการบันทึกบัญชีซ้ำแล้ว");
+        return;
+      }
     }
   }
 
@@ -5887,8 +6525,8 @@ async function submitAccountForm() {
   const records = [];
 
   if (isMultiBatch) {
-    // Save multiple accounts from parsedBatchAccounts
-    parsedBatchAccounts.forEach(acc => {
+    // Save multiple accounts from batchAccountsToSave (duplicates skipped when confirmed)
+    batchAccountsToSave.forEach(acc => {
       const accExpiryISO = acc.expiry_date ? new Date(acc.expiry_date).toISOString() : expiryISO;
       const accPkgId = isFlexibleSelected ? null : ((acc.package_id && acc.package_id !== "") ? acc.package_id : null);
       if (acc.profiles && acc.profiles.length > 0) {
@@ -5993,10 +6631,11 @@ async function submitAccountForm() {
     }
 
     const savedEmails = isMultiBatch
-      ? parsedBatchAccounts.map(a => (a.email || "").trim().toLowerCase()).filter(Boolean)
+      ? batchAccountsToSave.map(a => (a.email || "").trim().toLowerCase()).filter(Boolean)
       : [email.trim().toLowerCase()].filter(Boolean);
 
-    showToast(`🟢 เพิ่มสต็อกสำเร็จ ${isMultiBatch ? `(${parsedBatchAccounts.length} บัญชี, รวม ${records.length} จอ)` : `(สร้าง ${records.length} หน้าจอ)`}! ✨`);
+    const skippedMsg = skippedBatchDupCount > 0 ? ` • ข้ามบัญชีซ้ำ ${skippedBatchDupCount} บัญชี` : "";
+    showToast(`🟢 เพิ่มสต็อกสำเร็จ ${isMultiBatch ? `(${batchAccountsToSave.length} บัญชี, รวม ${records.length} จอ${skippedMsg})` : `(สร้าง ${records.length} หน้าจอ)`}! ✨`);
     toggleStockForm(false);
     resetStockForm();
     await loadData(true);
@@ -6063,6 +6702,7 @@ function resetStockForm() {
   const screensContainer = document.getElementById("acc-screens-container");
   if (screensContainer) delete screensContainer.dataset.lastAppId;
   updateStockFormPackages();
+  checkSingleAccountDuplicate();
 }
 
 function initStockFormEventListeners() {
@@ -6081,6 +6721,7 @@ function initStockFormEventListeners() {
     appSelect.addEventListener("change", () => {
       syncAccAppCustomSelect();
       updateStockFormPackages();
+      checkSingleAccountDuplicate();
       if (parsedBatchAccounts && parsedBatchAccounts.length > 0) {
         const newAppObj = rawApps.find(a => a.id === appSelect.value);
         const isDisneyNew = isDisneyAppObj(newAppObj);
@@ -6191,6 +6832,36 @@ function initStockFormEventListeners() {
       setDefaultExpiry(days);
       showToast(`⚡ คำนวณวันหมดอายุอัตโนมัติ: +${days} วัน เรียบร้อยแล้ว`);
     });
+  }
+
+  // Live Duplicate Email Check & Quick Actions (Single Account Mode)
+  const accEmailInput = document.getElementById("acc-email");
+  if (accEmailInput) {
+    accEmailInput.addEventListener("input", () => checkSingleAccountDuplicate());
+    accEmailInput.addEventListener("change", () => checkSingleAccountDuplicate());
+    accEmailInput.addEventListener("paste", () => setTimeout(() => checkSingleAccountDuplicate({ showToastOnDup: true }), 40));
+  }
+  const accPasswordInput = document.getElementById("acc-password");
+  if (accPasswordInput) {
+    accPasswordInput.addEventListener("input", () => checkSingleAccountDuplicate());
+    accPasswordInput.addEventListener("change", () => checkSingleAccountDuplicate());
+  }
+  const accScreensContainerEl = document.getElementById("acc-screens-container");
+  if (accScreensContainerEl) {
+    accScreensContainerEl.addEventListener("input", () => checkSingleAccountDuplicate());
+    accScreensContainerEl.addEventListener("change", () => checkSingleAccountDuplicate());
+  }
+  const btnDupViewExisting = document.getElementById("btn-dup-view-existing");
+  if (btnDupViewExisting) {
+    btnDupViewExisting.addEventListener("click", viewExistingDuplicateAccountInStock);
+  }
+  const btnQuickUpdateDupPw = document.getElementById("btn-quick-update-dup-password");
+  if (btnQuickUpdateDupPw) {
+    btnQuickUpdateDupPw.addEventListener("click", quickUpdateDuplicateAccountPassword);
+  }
+  const btnQuickAddDupProf = document.getElementById("btn-quick-add-dup-profile");
+  if (btnQuickAddDupProf) {
+    btnQuickAddDupProf.addEventListener("click", quickAddDuplicateProfile);
   }
 
   // Random password button
