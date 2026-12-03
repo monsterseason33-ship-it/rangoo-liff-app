@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.45">
+  <link rel="stylesheet" href="styles.css?v=2.47">
 </head>
 
 <body>
@@ -148,6 +148,11 @@
         <button type="button" id="btn-open-smart-fetch-modal" class="pill-tool-btn smart-fetch-glow-btn" title="⚡ ดึงรหัสอัจฉริยะ (คัดกรองจอว่าง / แชร์จอที่ดีที่สุดตามโหลดสต็อกจริง)">
           <span class="btn-icon">⚡</span>
           <span>ดึงรหัสอัจฉริยะ</span>
+        </button>
+        <button type="button" id="btn-open-restock-request-modal" class="pill-tool-btn pill-btn-restock" title="📥 ส่งคำขอเพิ่มบัญชีไปยังหน้าเจ้าของร้าน (/amin)">
+          <span>📥</span>
+          <span>ขอเพิ่มบัญชี</span>
+          <span id="stock-restock-pending-badge" class="restock-pill-badge" style="display: none;">0</span>
         </button>
         <button type="button" id="btn-open-disney-wizard" class="pill-tool-btn pill-btn-disney" title="เปิดวิซาร์ดช่วยผูกรหัส Disney+">
           <span>🏰</span>
@@ -1682,6 +1687,90 @@
     </div>
   </div>
 
+  <!-- ===================================================================== -->
+  <!-- 📥 MODAL: ขอเพิ่มบัญชีส่งตรงเจ้าของร้าน (/amin)                       -->
+  <!-- ===================================================================== -->
+  <div id="modal-restock-request" class="modal-overlay">
+    <div class="modal-sheet restock-modal-sheet">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title">📥 ขอเพิ่มบัญชี (ส่งหน้าเจ้าของร้าน)</div>
+          <div class="restock-modal-sub">ส่งคำขอเข้าระบบกลางที่ /amin ไม่ปนในแชท LINE</div>
+        </div>
+        <button type="button" class="modal-close-btn" id="btn-close-restock-modal">✕</button>
+      </div>
+
+      <div class="restock-modal-tabs">
+        <button type="button" class="restock-tab-btn active" data-restock-tab="new">📤 ส่งคำขอใหม่</button>
+        <button type="button" class="restock-tab-btn" data-restock-tab="list">
+          📋 สถานะคำขอ
+          <span id="restock-modal-tab-count" class="restock-tab-cnt">0</span>
+        </button>
+      </div>
+
+      <!-- Pane 1: Submit New Restock Request -->
+      <div id="restock-pane-new" class="restock-pane active">
+        <div class="prem-form-group" style="margin-bottom: 10px;">
+          <label class="prem-label">🎬 เลือกแอปพลิเคชันที่ต้องการขอเพิ่ม</label>
+          <select id="restock-app-select" class="prem-select"></select>
+        </div>
+
+        <div class="prem-form-group" style="margin-bottom: 10px;">
+          <label class="prem-label">📦 แพ็กเกจ (ไม่บังคับ)</label>
+          <select id="restock-pkg-select" class="prem-select">
+            <option value="">-- ไม่ระบุแพ็กเกจ / ทั่วไป --</option>
+          </select>
+        </div>
+
+        <div class="prem-form-group" style="margin-bottom: 10px;">
+          <label class="prem-label">🔢 จำนวนบัญชีที่ขอเพิ่ม</label>
+          <div class="restock-qty-row">
+            <button type="button" class="restock-qty-btn active" data-qty="1">+1</button>
+            <button type="button" class="restock-qty-btn" data-qty="2">+2</button>
+            <button type="button" class="restock-qty-btn" data-qty="3">+3</button>
+            <button type="button" class="restock-qty-btn" data-qty="5">+5</button>
+            <button type="button" class="restock-qty-btn" data-qty="10">+10</button>
+            <input type="number" id="restock-qty-input" class="prem-input restock-qty-input" min="1" max="100" value="1">
+          </div>
+        </div>
+
+        <div class="prem-form-group" style="margin-bottom: 10px;">
+          <label class="prem-label">⚡ ระดับความเร่งด่วน</label>
+          <div class="restock-urgency-row" id="restock-urgency-row">
+            <button type="button" class="restock-urg-btn active" data-urgency="normal">📦 ปกติ</button>
+            <button type="button" class="restock-urg-btn" data-urgency="high">⚡ เร่งด่วน</button>
+            <button type="button" class="restock-urg-btn" data-urgency="urgent">🔥 ด่วนมาก</button>
+          </div>
+        </div>
+
+        <div class="prem-form-group" style="margin-bottom: 10px;">
+          <label class="prem-label">👤 ชื่อแอดมินผู้ส่งคำขอ (จำค่าไว้อัตโนมัติ)</label>
+          <input type="text" id="restock-admin-name" class="prem-input" style="margin-bottom: 0;" placeholder="เช่น แอดมิน A, แอดมินบอส">
+        </div>
+
+        <div class="prem-form-group" style="margin-bottom: 12px;">
+          <label class="prem-label">📝 หมายเหตุถึงเจ้าของร้าน (ไม่บังคับ)</label>
+          <textarea id="restock-note-input" class="prem-input" rows="2" style="margin-bottom: 0; resize: none;" placeholder="เช่น ลูกค้าทักมาเยอะ ใกล้หมดสต็อกแล้ว"></textarea>
+        </div>
+
+        <button type="button" id="btn-submit-restock-request" class="prem-btn prem-btn-primary restock-submit-btn">
+          📤 ส่งคำขอเพิ่มบัญชีให้เจ้าของร้าน
+        </button>
+      </div>
+
+      <!-- Pane 2: Live Status of Team Restock Requests -->
+      <div id="restock-pane-list" class="restock-pane">
+        <div class="restock-list-toolbar">
+          <span class="restock-list-hint">อัปเดตสดจากหน้าเจ้าของร้าน (/amin)</span>
+          <button type="button" id="btn-refresh-restock-list" class="restock-refresh-btn">🔄 รีเฟรช</button>
+        </div>
+        <div id="restock-status-list" class="restock-status-list">
+          <div class="restock-empty">กำลังโหลดรายการคำขอ...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Floating Scroll-to-Top Button -->
   <button type="button" id="btn-scroll-to-top" class="scroll-to-top-btn" aria-label="กลับขึ้นด้านบน" title="กลับขึ้นด้านบน">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1690,7 +1779,7 @@
   </button>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=2.89"></script>
+  <script src="app.js?v=2.93"></script>
 </body>
 
 </html>

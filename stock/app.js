@@ -5681,9 +5681,14 @@ function parseMultiAccountText(text) {
     let gatePin = null;
     let inboxPin = null;
 
-    const urlMatch = str.match(/(https?:\/\/[^\s\n\r"'>]+)/i);
+    const urlMatch = str.match(/(https?:\/\/(?:code\.varinzxify\.com|abeslife\.com|[\w.-]+\.[a-z]{2,})(?:\/[^\s\n\r"'<>]*)?)/i);
     if (urlMatch) {
-      otpUrl = urlMatch[1].replace(/[\/,\s]+$/, "").trim();
+      otpUrl = urlMatch[1].replace(/[),.;!]+$/, "").replace(/[\/,\s]+$/, "").trim();
+    } else {
+      const bareMatch = str.match(/\b((?:code\.varinzxify\.com|abeslife\.com|www\.[\w.-]+\.[a-z]{2,})(?:\/[^\s\n\r"'<>]*)?)/i);
+      if (bareMatch) {
+        otpUrl = `https://${bareMatch[1].replace(/[),.;!]+$/, "").replace(/[\/,\s]+$/, "").trim()}`;
+      }
     }
 
     const gateMatch = str.match(/(?:กรอกรหัส|รหัส\s*gate|gate\s*pin|security\s*(?:pin|otp)|รหัสยืนยัน|รหัสเข้าเว็บ|รหัสผ่านเกต|รหัส\s*เข้า)\s*[:\s\t\-=]*\s*(\d{4,6})/i) ||
@@ -5783,6 +5788,15 @@ function parseMultiAccountText(text) {
         if (!a.password || a.password === "-") a.password = sharedPw;
       });
     }
+    // If OTP URL appears on a shared/separate line in the pasted block, apply it to accounts missing one
+    const globalOtpDetails = extractOtpDetails(text);
+    if (globalOtpDetails.otpUrl) {
+      clusteredAccounts.forEach(a => {
+        if (!a.otp_url) a.otp_url = globalOtpDetails.otpUrl;
+        if (!a.gate_pin && globalOtpDetails.gatePin) a.gate_pin = globalOtpDetails.gatePin;
+        if (!a.inbox_pin && globalOtpDetails.inboxPin) a.inbox_pin = globalOtpDetails.inboxPin;
+      });
+    }
     return clusteredAccounts;
   }
 
@@ -5803,10 +5817,15 @@ function parseRawAccountText(cleanText) {
   const rawText = cleanText.replace(/\u00A0/g, ' ').trim();
   const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
-  // 1. Extract OTP link if present
-  const otpMatch = rawText.match(/(https?:\/\/(?:code\.varinzxify\.com|abeslife\.com|[\w.-]+\.[\w.-]+)\/[^\s\n\r]*)/i);
+  // 1. Extract OTP link if present (supports with or without trailing slash, plus bare known OTP portals)
+  const otpMatch = rawText.match(/(https?:\/\/(?:code\.varinzxify\.com|abeslife\.com|[\w.-]+\.[a-z]{2,})(?:\/[^\s\n\r"'<>]*)?)/i);
   if (otpMatch) {
-    otpUrl = otpMatch[1].trim();
+    otpUrl = otpMatch[1].replace(/[),.;!]+$/, "").trim();
+  } else {
+    const bareOtpMatch = rawText.match(/\b((?:code\.varinzxify\.com|abeslife\.com|www\.[\w.-]+\.[a-z]{2,})(?:\/[^\s\n\r"'<>]*)?)/i);
+    if (bareOtpMatch) {
+      otpUrl = `https://${bareOtpMatch[1].replace(/[),.;!]+$/, "").trim()}`;
+    }
   }
 
   // 2. Extract Netflix profile / screen / pin
@@ -7583,8 +7602,8 @@ function extractBindingDetails(b, linkedAccount) {
   // OTP Link
   let otpUrl = (b && b.supplier_url) ? b.supplier_url : (linkedAccount ? linkedAccount.supplier_url : null);
   if (!otpUrl && raw) {
-    const m = raw.match(/(https?:\/\/(?:code\.varinzxify\.com|abeslife\.com|[\w.-]+\.[\w.-]+)\/[^\s\n\r]*)/i);
-    if (m) otpUrl = m[1].trim();
+    const m = raw.match(/(https?:\/\/(?:code\.varinzxify\.com|abeslife\.com|[\w.-]+\.[a-z]{2,})(?:\/[^\s\n\r"'<>]*)?)/i);
+    if (m) otpUrl = m[1].replace(/[),.;!]+$/, "").trim();
   }
 
   const details = { email, password, profileName, pinCode, displayId, deviceType, otpUrl };
@@ -9466,6 +9485,7 @@ function buildSwapHandoverText(b, newAcc) {
   const studioClaim = renderStudioTemplateIfCustomized("claim", appObj ? appObj.id : newAcc.app_id, {
     app_name: appName.toUpperCase(),
     package_name: pkgName || "แพ็กเกจพรีเมียม",
+    package_id: newAcc.package_id || "",
     display_id: cleanId || "-",
     customer_name: b.customer_name || "ลูกค้า",
     email: newAcc.email || "-",
@@ -10705,6 +10725,7 @@ async function copyBindingHandoverScript(bindingId, btnElement = null) {
   const studioDelivery = renderStudioTemplateIfCustomized("delivery", appObj ? appObj.id : (linkedAcc ? linkedAcc.app_id : null), {
     app_name: appName.toUpperCase(),
     package_name: b.package_name || "แพ็กเกจพรีเมียม",
+    package_id: (linkedAcc && linkedAcc.package_id) || "",
     display_id: cleanId || "-",
     customer_name: b.customer_name || "ลูกค้า",
     email: details.email || "-",
@@ -10789,6 +10810,7 @@ function getRenewalReminderScript(b) {
   const studioRenewal = renderStudioTemplateIfCustomized("renewal", renewalAppObj ? renewalAppObj.id : (linkedAcc ? linkedAcc.app_id : null), {
     app_name: (b.app_name || "").toUpperCase(),
     package_name: b.package_name || "แพ็กเกจพรีเมียม",
+    package_id: (linkedAcc && linkedAcc.package_id) || "",
     display_id: (details.displayId || "-").toString().replace(/^#/, ""),
     customer_name: b.customer_name || "ลูกค้า",
     email: details.email || "-",
@@ -13261,6 +13283,7 @@ function buildUnifiedHandoverText(customerName, context, days, expiryDateObj, de
   const studioDelivery = renderStudioTemplateIfCustomized("delivery", appObj ? appObj.id : context.appId, {
     app_name: (context.appName || "").toUpperCase(),
     package_name: context.pkgName || `แพ็กเกจ ${days} วัน`,
+    package_id: (context.selectedPkgId && context.selectedPkgId !== "__CUSTOM__") ? context.selectedPkgId : ((context.targetAcc && context.targetAcc.package_id) || ""),
     display_id: cleanId || "-",
     customer_name: customerName || "ลูกค้า",
     email: context.email || "-",
@@ -17926,12 +17949,96 @@ async function saveScriptStudioTemplatesToD1(map) {
   }
 }
 
+const STUDIO_PKG_CONDITION_MODES = [
+  { key: "all", icon: "📦", label: "ทุกแพ็กเกจ", shortLabel: "ทุกแพ็กเกจ", hint: "แสดงบล็อกนี้กับทุกประเภทแพ็กเกจ" },
+  { key: "shared", icon: "👥", label: "เฉพาะแบบหาร / แชร์จอ", shortLabel: "เฉพาะแบบหาร", hint: "จับอัตโนมัติ: แพ็กเกจหาร, แชร์จอ, 1 จอ, จอส่วนตัว, จอชน / จอไม่ชน (ไม่รวมบัญชีส่วนตัว/ยกแอค)" },
+  { key: "private", icon: "👑", label: "เฉพาะบัญชีส่วนตัว / ยกบัญชี", shortLabel: "เฉพาะบัญชีส่วนตัว", hint: "จับอัตโนมัติจากคำว่า บัญชีส่วนตัว, แอคส่วนตัว, ยกแอค, ยกบัญชี, ยกบ้าน, เมลลูกค้า, เหมา, ส่วนตัว (แยกจาก จอส่วนตัว)" },
+  { key: "conflict", icon: "⚡", label: "เฉพาะแบบมีจอชน", shortLabel: "เฉพาะมีจอชน", hint: "จับอัตโนมัติจากคำว่า จอชน, รอคิว, ชนบ้าง (ไม่รวม จอไม่ชน)" },
+  { key: "no_conflict", icon: "🛡️", label: "เฉพาะแบบจอไม่ชน", shortLabel: "เฉพาะจอไม่ชน", hint: "จับอัตโนมัติจากคำว่า ไม่ชน, จอส่วนตัว, โปรไฟล์ส่วนตัว, ดูได้ยาวๆ" },
+  { key: "specific", icon: "🎯", label: "เจาะจงแพ็กเกจ / คีย์เวิร์ด", shortLabel: "เจาะจงแพ็กเกจ", hint: "แสดงเฉพาะแพ็กเกจที่ติ๊กเลือก หรือแพ็กเกจที่มีคีย์เวิร์ดตรงตามที่ระบุ" }
+];
+
+const STUDIO_PREVIEW_PKG_PRESETS = [
+  { value: "__PRESET__:shared_conflict", label: "👥 แบบหาร (มีจอชน) — ตัวอย่าง", name: "90 วัน (หาร 4 มีโอกาสจอชน) 🔥" },
+  { value: "__PRESET__:shared_noconflict", label: "🛡️ แบบหาร (จอไม่ชน) — ตัวอย่าง", name: "30 วัน (หาร จอไม่ชน ดูได้ยาวๆ)" },
+  { value: "__PRESET__:private", label: "👑 บัญชีส่วนตัว / ยกบัญชี — ตัวอย่าง", name: "บัญชีส่วนตัว 30 วัน (ยกบัญชี ดูได้หลายอุปกรณ์)" }
+];
+
+function classifyStudioPackage(pkgName = "", pkgObj = null) {
+  const rawName = String(pkgName || (pkgObj && pkgObj.name) || "").trim();
+  const lower = rawName.toLowerCase();
+
+  // Explicit private / full account terms (always private even if other words appear)
+  const hasExplicitPrivateAcc = /บัญชีส่วนตัว|แอคส่วนตัว|แอคเคา[ท์ต]ส่วนตัว|ยกแอค|ยกบัญชี|ยกบ้าน|ยกเมล|ทั้งบัญชี|ทั้งแอค|ทั้งบ้าน|เหมาบ้าน|เหมาจอ|เหมาบัญชี|เหมาแอค|เมลลูกค้า|เมลตัวเอง|เมลส่วนตัว|private\s*acc|full\s*acc|whole\s*acc/i.test(lower);
+
+  // Shared screen/profile markers so "จอส่วนตัว" / "โปรไฟล์ส่วนตัว" is NOT misclassified as a full private account
+  const hasSharedScreenMarker = /หาร|แชร์|จอชน|จอส่วนตัว|โปรไฟล์ส่วนตัว|โปรไฟล์แยก|แบ่งจอ|1\s*จอ|share/i.test(lower);
+
+  // Generic private/family keywords when not marked as shared single-screen
+  const hasGenericPrivate = /(ส่วนตัว|private|แฟมิลี่|family|ครอบครัว)/i.test(lower) && !hasSharedScreenMarker;
+
+  const isPrivate = hasExplicitPrivateAcc || hasGenericPrivate;
+  const isShared = !isPrivate;
+
+  const isNoConflict = /ไม่ชน|จอส่วนตัว|โปรไฟล์ส่วนตัว|ดูได้ยาว|ดูยาว|ไม่สะดุด|ลื่นไหล/i.test(lower);
+  const isConflict = !isNoConflict && /จอชน|รอคิว|มีโอกาสชน|ชนบ้าง/i.test(lower);
+
+  return {
+    name: rawName,
+    id: pkgObj && pkgObj.id ? String(pkgObj.id) : "",
+    isPrivate,
+    isShared,
+    isConflict,
+    isNoConflict
+  };
+}
+
 function isStudioBlockVisibleForApp(block, appId) {
   if (!block || block.enabled === false) return false;
   if (!Array.isArray(block.targetApps) || block.targetApps.length === 0) return true;
   if (!appId) return true;
   const isMatched = block.targetApps.some(id => String(id) === String(appId));
   return block.targetAppsMode === "exclude" ? !isMatched : isMatched;
+}
+
+function isStudioBlockVisibleForPackage(block, pkgCtx = null) {
+  if (!block) return false;
+  const mode = block.targetPkgMode || "all";
+  if (mode === "all") return true;
+
+  const pkgName = typeof pkgCtx === "string" ? pkgCtx : (pkgCtx && pkgCtx.name ? String(pkgCtx.name) : "");
+  const pkgId = (pkgCtx && typeof pkgCtx === "object" && pkgCtx.id) ? String(pkgCtx.id) : "";
+  if (!pkgName && !pkgId) return true;
+
+  const cls = classifyStudioPackage(pkgName, typeof pkgCtx === "object" ? pkgCtx : null);
+
+  if (mode === "shared") return cls.isShared;
+  if (mode === "private") return cls.isPrivate;
+  if (mode === "conflict") return cls.isConflict;
+  if (mode === "no_conflict") return cls.isNoConflict;
+  if (mode === "specific") {
+    const ids = Array.isArray(block.targetPkgIds) ? block.targetPkgIds.map(String).filter(Boolean) : [];
+    const keywords = String(block.targetPkgKeywords || "")
+      .split(/[,|\n]+/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (ids.length === 0 && keywords.length === 0) return true;
+
+    const idMatch = Boolean(pkgId && ids.includes(pkgId));
+    const nameLower = cls.name.toLowerCase();
+    const idNameMatch = !idMatch && ids.length > 0 && nameLower && Array.isArray(rawPackages) && ids.some(tid => {
+      const pObj = rawPackages.find(p => String(p.id) === tid);
+      return pObj && (pObj.name || "").trim().toLowerCase() === nameLower;
+    });
+    const kwMatch = Boolean(keywords.length > 0 && nameLower && keywords.some(kw => nameLower.includes(kw)));
+    return Boolean(idMatch || idNameMatch || kwMatch);
+  }
+  return true;
+}
+
+function isStudioBlockVisible(block, appId, pkgCtx = null) {
+  if (!isStudioBlockVisibleForApp(block, appId)) return false;
+  return isStudioBlockVisibleForPackage(block, pkgCtx);
 }
 
 function resolveStudioBlockContent(rawContent, vars, appObj = null) {
@@ -17966,7 +18073,11 @@ function renderStudioTemplateIfCustomized(tabKey, appId, vars) {
   if (!blocks) return null;
 
   const appObj = appId ? (rawApps || []).find(a => String(a.id) === String(appId)) : null;
-  const enabledBlocks = blocks.filter(b => isStudioBlockVisibleForApp(b, appId) && (b.content || "").trim().length > 0);
+  const pkgCtx = tabKey === "sales" ? null : {
+    id: (vars && vars.package_id) ? String(vars.package_id) : "",
+    name: (vars && vars.package_name) ? String(vars.package_name) : ""
+  };
+  const enabledBlocks = blocks.filter(b => isStudioBlockVisible(b, appId, pkgCtx) && (b.content || "").trim().length > 0);
   if (enabledBlocks.length === 0) return null;
 
   return enabledBlocks
@@ -18170,9 +18281,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   let activeTab = SCRIPT_STUDIO_TABS.some(t => t.key === initialTab) ? initialTab : "delivery";
   let activeScopeAppId = initialAppId || (activeAppFilter !== "all" ? activeAppFilter : "global");
   let previewTestAppId = (activeScopeAppId !== "global") ? activeScopeAppId : ((rawApps && rawApps[0]) ? rawApps[0].id : "");
+  let previewTestPkgValue = "";
   let openAppsDrawerBlockId = null;
+  let openPkgDrawerBlockId = null;
   let quickEditBlockId = null;
   let quickEditAppsOpen = false;
+  let quickEditPkgOpen = false;
   let previewDataMode = "sample"; // "sample" | "real"
   let mobilePane = "preview"; // "preview" (WYSIWYG default!) | "editor"
   let focusedBlockId = null;
@@ -18268,6 +18382,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             </div>
           </div>
 
+          <div class="studio-preview-pkg-bar" id="studio-preview-pkg-bar">
+            <span class="studio-preview-pkg-label">📦 พรีวิวแพ็กเกจ:</span>
+            <select id="studio-preview-pkg-select" class="studio-app-select studio-preview-pkg-select" title="สลับแพ็กเกจเพื่อทดสอบเงื่อนไขสคริปต์แบบ Real-time (แบบหาร / บัญชีส่วนตัว / แพ็กเกจจริง)"></select>
+            <span id="studio-preview-pkg-type-pill" class="studio-preview-pkg-type-pill"></span>
+          </div>
+
           <div class="studio-line-phone">
             <div class="studio-line-topbar">
               <span>◀ ลูกค้า (LINE OA)</span>
@@ -18309,6 +18429,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   if (scopeSelect) scopeSelect.value = activeScopeAppId;
   const previewAppSelect = overlay.querySelector("#studio-preview-app-select");
   if (previewAppSelect && previewTestAppId) previewAppSelect.value = previewTestAppId;
+  const previewPkgBar = overlay.querySelector("#studio-preview-pkg-bar");
+  const previewPkgSelect = overlay.querySelector("#studio-preview-pkg-select");
+  const previewPkgTypePill = overlay.querySelector("#studio-preview-pkg-type-pill");
 
   const blocksListEl = overlay.querySelector("#studio-blocks-list");
   const pkgsContainerEl = overlay.querySelector("#studio-packages-container");
@@ -18333,6 +18456,81 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     return (rawApps && rawApps[0]) || null;
   };
 
+  const getAppPackagesSorted = (appObj) => {
+    if (!appObj || !Array.isArray(rawPackages)) return [];
+    return rawPackages
+      .filter(p => String(p.app_id) === String(appObj.id))
+      .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+  };
+
+  const getPreviewPackageContext = () => {
+    if (activeTab === "sales") return null;
+    if (previewTestPkgValue && previewTestPkgValue.startsWith("__PRESET__:")) {
+      const preset = STUDIO_PREVIEW_PKG_PRESETS.find(p => p.value === previewTestPkgValue);
+      if (preset) return { id: "", name: preset.name, isPreset: true };
+    }
+    const appObj = getSelectedAppObj();
+    const appPkgs = getAppPackagesSorted(appObj);
+    if (previewTestPkgValue) {
+      const matched = appPkgs.find(p => String(p.id) === String(previewTestPkgValue));
+      if (matched) return { id: String(matched.id), name: matched.name || "", pkgObj: matched, isPreset: false };
+    }
+    if (appPkgs.length > 0) {
+      return { id: String(appPkgs[0].id), name: appPkgs[0].name || "", pkgObj: appPkgs[0], isPreset: false };
+    }
+    return { id: "", name: STUDIO_PREVIEW_PKG_PRESETS[0].name, isPreset: true };
+  };
+
+  const syncPreviewPkgSelect = () => {
+    if (!previewPkgBar || !previewPkgSelect) return;
+    if (activeTab === "sales") {
+      previewPkgBar.style.display = "none";
+      return;
+    }
+    previewPkgBar.style.display = "flex";
+    const appObj = getSelectedAppObj();
+    const appPkgs = getAppPackagesSorted(appObj);
+
+    const validValues = new Set(STUDIO_PREVIEW_PKG_PRESETS.map(p => p.value));
+    appPkgs.forEach(p => validValues.add(String(p.id)));
+
+    if (!previewTestPkgValue || !validValues.has(String(previewTestPkgValue))) {
+      previewTestPkgValue = appPkgs.length > 0 ? String(appPkgs[0].id) : STUDIO_PREVIEW_PKG_PRESETS[0].value;
+    }
+
+    let optHtml = "";
+    if (appPkgs.length > 0) {
+      optHtml += `<optgroup label="📦 แพ็กเกจจริง (${escapeHtml(appObj ? (appObj.display_name || appObj.name) : "")})">`;
+      appPkgs.forEach(p => {
+        const cls = classifyStudioPackage(p.name, p);
+        const typeIcon = cls.isPrivate ? "👑" : "👥";
+        const priceTxt = (p.price !== undefined && p.price !== null) ? ` (${p.price}฿)` : "";
+        optHtml += `<option value="${escapeHtml(p.id)}">${typeIcon} ${escapeHtml(p.name)}${priceTxt}</option>`;
+      });
+      optHtml += `</optgroup>`;
+    }
+    optHtml += `<optgroup label="🧪 ทดสอบตามประเภทแพ็กเกจ">`;
+    STUDIO_PREVIEW_PKG_PRESETS.forEach(pr => {
+      optHtml += `<option value="${escapeHtml(pr.value)}">${escapeHtml(pr.label)}</option>`;
+    });
+    optHtml += `</optgroup>`;
+
+    previewPkgSelect.innerHTML = optHtml;
+    previewPkgSelect.value = previewTestPkgValue;
+
+    if (previewPkgTypePill) {
+      const ctx = getPreviewPackageContext();
+      const cls = classifyStudioPackage(ctx ? ctx.name : "");
+      if (cls.isPrivate) {
+        previewPkgTypePill.className = "studio-preview-pkg-type-pill is-private";
+        previewPkgTypePill.textContent = "👑 บัญชีส่วนตัว";
+      } else {
+        previewPkgTypePill.className = "studio-preview-pkg-type-pill is-shared";
+        previewPkgTypePill.textContent = cls.isConflict ? "👥 แบบหาร • จอชน" : (cls.isNoConflict ? "👥 แบบหาร • ไม่ชน" : "👥 แบบหาร");
+      }
+    }
+  };
+
   const buildPackagesListText = (appObj) => {
     if (!appObj) return "• แพ็กเกจ 30 วัน — 99 บาท\n• แพ็กเกจ 90 วัน — 279 บาท";
     const appPkgs = (rawPackages || [])
@@ -18349,27 +18547,33 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const getPreviewVariables = () => {
     const appObj = getSelectedAppObj();
     const appName = appObj ? (appObj.display_name || appObj.name) : "Netflix UHD 4K";
-    const appPkgs = appObj ? (rawPackages || []).filter(p => String(p.app_id) === String(appObj.id)) : [];
-    const firstPkg = appPkgs[0];
+    const appPkgs = getAppPackagesSorted(appObj);
+    const previewPkgCtx = getPreviewPackageContext();
+    const resolvedPkgName = (previewPkgCtx && previewPkgCtx.name) ? previewPkgCtx.name : (appPkgs[0] ? appPkgs[0].name : "หาร 30 วัน (จอส่วนตัว)");
+    const resolvedPkgId = (previewPkgCtx && previewPkgCtx.id) ? previewPkgCtx.id : "";
 
     if (previewDataMode === "real") {
       const sourceAccs = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
-      const realAcc = sourceAccs.find(a => !appObj || String(a.app_id) === String(appObj.id)) || sourceAccs[0];
-      if (realAcc) {
-        const expStr = realAcc.expiry_date ? formatDateThai(new Date(realAcc.expiry_date)) : "25 ธ.ค. 2569";
-        const linkedPkg = (rawPackages || []).find(p => String(p.id) === String(realAcc.package_id));
+      const appAccs = sourceAccs.filter(a => !appObj || String(a.app_id) === String(appObj.id));
+      const matchedRealAcc = (resolvedPkgId ? appAccs.find(a => String(a.package_id) === String(resolvedPkgId)) : null)
+        || (resolvedPkgName ? appAccs.find(a => (a.package_name || "").trim().toLowerCase() === resolvedPkgName.trim().toLowerCase()) : null)
+        || appAccs[0]
+        || sourceAccs[0];
+      if (matchedRealAcc) {
+        const expStr = matchedRealAcc.expiry_date ? formatDateThai(new Date(matchedRealAcc.expiry_date)) : "25 ธ.ค. 2569";
         return {
-          app_name: (realAcc.app_name || appName).toUpperCase(),
-          package_name: linkedPkg ? linkedPkg.name : (realAcc.package_name || firstPkg?.name || "แพ็กเกจพรีเมียม"),
-          display_id: String(realAcc.display_id || "6465"),
+          app_name: (matchedRealAcc.app_name || appName).toUpperCase(),
+          package_name: resolvedPkgName,
+          package_id: resolvedPkgId,
+          display_id: String(matchedRealAcc.display_id || "6465"),
           customer_name: "คุณสมชาย (ตัวอย่าง)",
-          email: realAcc.email || "demo@example.com",
-          password: realAcc.password || "Pass1234",
-          profile: realAcc.profile_name || "จอ 1",
-          pin: realAcc.pin_code || "1111",
-          device: "มือถือ / แท็บเล็ต / ทีวี",
+          email: matchedRealAcc.email || "demo@example.com",
+          password: matchedRealAcc.password || "Pass1234",
+          profile: matchedRealAcc.profile_name || "จอ 1",
+          pin: matchedRealAcc.pin_code || "1111",
+          device: "ทุกอุปกรณ์",
           expiry_date: expStr,
-          otp_link: realAcc.cookie_data || "https://code.varinzxify.com/",
+          otp_link: matchedRealAcc.cookie_data || "https://code.varinzxify.com/",
           packages_list: buildPackagesListText(appObj)
         };
       }
@@ -18377,14 +18581,15 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
     return {
       app_name: appName.toUpperCase(),
-      package_name: firstPkg ? firstPkg.name : "หาร 30 วัน (จอส่วนตัว)",
+      package_name: resolvedPkgName,
+      package_id: resolvedPkgId,
       display_id: "6465",
       customer_name: "คุณลูกค้า VIP",
       email: "premium.vip@example.com",
       password: "Boss@2026",
       profile: "จอ 1",
       pin: "1111",
-      device: "มือถือ / iPad / TV",
+      device: "ทุกอุปกรณ์",
       expiry_date: "26 ธ.ค. 2569",
       otp_link: "https://code.varinzxify.com/",
       packages_list: buildPackagesListText(appObj)
@@ -18396,14 +18601,20 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   };
 
   const renderPreview = () => {
+    syncPreviewPkgSelect();
     const blocks = getActiveBlocks();
     const vars = getPreviewVariables();
     const appObj = getSelectedAppObj();
+    const previewPkgCtx = getPreviewPackageContext();
     if (previewAppBadge) {
       const autoFlags = [];
       if (appObj) {
         if (appObj.show_profile === false || appObj.show_profile === 0 || appObj.show_profile === "0") autoFlags.push("ซ่อนโปรไฟล์");
         if (appObj.show_pin === false || appObj.show_pin === 0 || appObj.show_pin === "0") autoFlags.push("ซ่อน PIN");
+      }
+      if (previewPkgCtx && activeTab !== "sales") {
+        const cls = classifyStudioPackage(previewPkgCtx.name);
+        autoFlags.push(cls.isPrivate ? "👑 ส่วนตัว" : "👥 แบบหาร");
       }
       const autoNote = autoFlags.length > 0 ? ` • ${autoFlags.join("/")}` : "";
       previewAppBadge.textContent = activeScopeAppId === "global"
@@ -18412,8 +18623,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     }
 
     const previewAppId = appObj ? appObj.id : null;
-    const enabledBlocks = blocks.filter(b => isStudioBlockVisibleForApp(b, previewAppId));
-    const hiddenBlocks = blocks.filter(b => !isStudioBlockVisibleForApp(b, previewAppId));
+    const enabledBlocks = blocks.filter(b => isStudioBlockVisible(b, previewAppId, previewPkgCtx));
+    const hiddenBlocks = blocks.filter(b => !isStudioBlockVisible(b, previewAppId, previewPkgCtx));
 
     if (enabledBlocks.length === 0) {
       bubbleEl.innerHTML = `<span style="opacity: 0.65;">(ยังไม่มีบล็อกที่แสดงในแอปนี้ — แตะด้านล่างเพื่อเพิ่มหรือเปิดบล็อก)</span>`;
@@ -18478,7 +18689,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const getPlainRenderedScript = () => {
     const appObj = getSelectedAppObj();
     const previewAppId = appObj ? appObj.id : null;
-    const blocks = getActiveBlocks().filter(b => isStudioBlockVisibleForApp(b, previewAppId));
+    const previewPkgCtx = getPreviewPackageContext();
+    const blocks = getActiveBlocks().filter(b => isStudioBlockVisible(b, previewAppId, previewPkgCtx));
     const vars = getPreviewVariables();
     return blocks.map(b => resolveTemplateText(b.content, vars, appObj)).filter(Boolean).join("\n\n").trim();
   };
@@ -18715,15 +18927,137 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     return { isFiltered: true, isExcluded: false, text: `🎯 เฉพาะ ${names.length} แอป: ${previewNames}` };
   };
 
+  const formatBlockPkgSummary = (blk) => {
+    const mode = blk.targetPkgMode || "all";
+    if (mode === "shared") return { isFiltered: true, variantClass: "is-pkg-shared", text: "👥 เฉพาะแบบหาร" };
+    if (mode === "private") return { isFiltered: true, variantClass: "is-pkg-private", text: "👑 เฉพาะบัญชีส่วนตัว" };
+    if (mode === "conflict") return { isFiltered: true, variantClass: "is-pkg-conflict", text: "⚡ เฉพาะมีจอชน" };
+    if (mode === "no_conflict") return { isFiltered: true, variantClass: "is-pkg-noconflict", text: "🛡️ เฉพาะจอไม่ชน" };
+    if (mode === "specific") {
+      const ids = Array.isArray(blk.targetPkgIds) ? blk.targetPkgIds.filter(Boolean) : [];
+      const kws = String(blk.targetPkgKeywords || "").split(/[,|\n]+/).map(s => s.trim()).filter(Boolean);
+      const parts = [];
+      if (ids.length > 0) parts.push(`${ids.length} แพ็กเกจ`);
+      if (kws.length > 0) parts.push(`คำ: ${kws.slice(0, 2).join(", ")}${kws.length > 2 ? ` +${kws.length - 2}` : ""}`);
+      return {
+        isFiltered: true,
+        variantClass: "is-pkg-specific",
+        text: parts.length > 0 ? `🎯 ${parts.join(" • ")}` : "🎯 เจาะจงแพ็กเกจ (ยังไม่ระบุ)"
+      };
+    }
+    return { isFiltered: false, variantClass: "", text: "📦 ทุกแพ็กเกจ" };
+  };
+
+  const buildBlockPkgDrawerHtml = (blk, scopePrefix = "card") => {
+    const mode = blk.targetPkgMode || "all";
+    const activeModeMeta = STUDIO_PKG_CONDITION_MODES.find(m => m.key === mode) || STUDIO_PKG_CONDITION_MODES[0];
+    const selectedPkgIds = new Set((Array.isArray(blk.targetPkgIds) ? blk.targetPkgIds : []).map(String));
+    const appObj = getSelectedAppObj();
+    const appPkgs = getAppPackagesSorted(appObj);
+    const extraSelectedPkgs = (Array.isArray(rawPackages) ? rawPackages : []).filter(
+      p => selectedPkgIds.has(String(p.id)) && !appPkgs.some(ap => String(ap.id) === String(p.id))
+    );
+    const displayPkgs = [...appPkgs, ...extraSelectedPkgs];
+
+    return `
+      <div class="studio-pkg-mode-chips">
+        ${STUDIO_PKG_CONDITION_MODES.map(m => `
+          <button type="button" class="studio-pkg-mode-chip ${m.key === mode ? 'active' : ''} mode-${m.key}" data-${scopePrefix}-pkg-mode="${m.key}">
+            <span>${m.icon}</span><span>${escapeHtml(m.label)}</span>
+          </button>
+        `).join("")}
+      </div>
+      <div class="studio-pkg-mode-hint">💡 ${escapeHtml(activeModeMeta.hint)}</div>
+      ${mode === "specific" ? `
+        <div class="studio-pkg-specific-box">
+          <div class="studio-pkg-specific-sub">ติ๊กเลือกแพ็กเกจของ ${escapeHtml(appObj ? (appObj.display_name || appObj.name) : "แอปนี้")} (หรือใช้คำค้นหาด้านล่าง):</div>
+          <div class="studio-block-apps-chips">
+            ${displayPkgs.length === 0
+              ? `<span style="font-size: 10.5px; color: #94a3b8;">(แอปนี้ยังไม่มีแพ็กเกจใน D1 — ระบุคีย์เวิร์ดด้านล่างแทนได้)</span>`
+              : displayPkgs.map(p => {
+                  const isSel = selectedPkgIds.has(String(p.id));
+                  const cls = classifyStudioPackage(p.name, p);
+                  const priceTxt = (p.price !== undefined && p.price !== null) ? ` • ${p.price}฿` : "";
+                  return `
+                    <button type="button" class="studio-app-target-chip studio-pkg-target-chip ${isSel ? 'selected' : ''}" data-${scopePrefix}-pkg-id="${escapeHtml(p.id)}">
+                      <span>${isSel ? '✓' : (cls.isPrivate ? '👑' : '👥')}</span>
+                      <span>${escapeHtml(p.name)}${priceTxt}</span>
+                    </button>
+                  `;
+                }).join("")}
+          </div>
+          <input type="text" class="studio-pkg-kw-input" data-${scopePrefix}-pkg-kw="1" value="${escapeHtml(blk.targetPkgKeywords || "")}" placeholder="🔎 หรือพิมพ์คีย์เวิร์ดในชื่อแพ็กเกจ (คั่นด้วย , เช่น ยกแอค, ส่วนตัว, 4 จอ)">
+        </div>
+      ` : ""}
+    `;
+  };
+
+  const duplicateStudioBlock = (blocks, idx, openInSheet = false) => {
+    const src = blocks[idx];
+    if (!src) return;
+    haptic();
+    const cloned = JSON.parse(JSON.stringify(src));
+    cloned.id = `blk_copy_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    cloned.enabled = true;
+
+    const srcMode = src.targetPkgMode || "all";
+    const baseTitle = String(src.title || `บล็อก ${idx + 1}`)
+      .replace(/\s*\((แบบหาร|บัญชีส่วนตัว|มีจอชน|จอไม่ชน|สำเนา)\)\s*$/g, "")
+      .trim();
+
+    let toastDetail = "ปรับข้อความและเงื่อนไขได้เลย";
+    if (activeTab !== "sales" && srcMode === "shared") {
+      cloned.targetPkgMode = "private";
+      cloned.title = `${baseTitle} (บัญชีส่วนตัว)`;
+      toastDetail = "สลับเงื่อนไขเป็น 👑 บัญชีส่วนตัว ให้อัตโนมัติ";
+    } else if (activeTab !== "sales" && srcMode === "private") {
+      cloned.targetPkgMode = "shared";
+      cloned.title = `${baseTitle} (แบบหาร)`;
+      toastDetail = "สลับเงื่อนไขเป็น 👥 แบบหาร ให้อัตโนมัติ";
+    } else if (activeTab !== "sales" && srcMode === "conflict") {
+      cloned.targetPkgMode = "no_conflict";
+      cloned.title = `${baseTitle} (จอไม่ชน)`;
+      toastDetail = "สลับเงื่อนไขเป็น 🛡️ จอไม่ชน ให้อัตโนมัติ";
+    } else if (activeTab !== "sales" && srcMode === "no_conflict") {
+      cloned.targetPkgMode = "conflict";
+      cloned.title = `${baseTitle} (มีจอชน)`;
+      toastDetail = "สลับเงื่อนไขเป็น ⚡ มีจอชน ให้อัตโนมัติ";
+    } else {
+      cloned.title = `${baseTitle} (สำเนา)`;
+    }
+
+    blocks.splice(idx + 1, 0, cloned);
+    focusedBlockId = cloned.id;
+    openAppsDrawerBlockId = null;
+    openPkgDrawerBlockId = activeTab !== "sales" ? cloned.id : null;
+    renderBlocksEditor();
+    renderPreview();
+
+    if (openInSheet) {
+      quickEditAppsOpen = false;
+      quickEditPkgOpen = activeTab !== "sales";
+      openQuickEditSheet(cloned.id);
+    } else {
+      const clonedCard = blocksListEl.querySelector(`[data-block-id="${CSS.escape(cloned.id)}"]`);
+      if (clonedCard) clonedCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    showToast(`📋 ทำซ้ำ "${cloned.title}" แล้ว — ${toastDetail}`);
+  };
+
   const renderBlocksEditor = () => {
     const blocks = getActiveBlocks();
     const previewAppObj = getSelectedAppObj();
     const previewAppId = previewAppObj ? previewAppObj.id : null;
+    const previewPkgCtx = getPreviewPackageContext();
+    const showPkgControls = activeTab !== "sales";
 
     blocksListEl.innerHTML = blocks.map((blk, idx) => {
       const appSummary = formatBlockAppsSummary(blk);
+      const pkgSummary = formatBlockPkgSummary(blk);
       const isDrawerOpen = openAppsDrawerBlockId === blk.id;
-      const isHiddenInPreview = blk.enabled !== false && !isStudioBlockVisibleForApp(blk, previewAppId);
+      const isPkgDrawerOpen = showPkgControls && openPkgDrawerBlockId === blk.id;
+      const hiddenByApp = blk.enabled !== false && !isStudioBlockVisibleForApp(blk, previewAppId);
+      const hiddenByPkg = blk.enabled !== false && showPkgControls && !hiddenByApp && !isStudioBlockVisibleForPackage(blk, previewPkgCtx);
       const selectedSet = new Set((Array.isArray(blk.targetApps) ? blk.targetApps : []).map(String));
       const isAllSelected = selectedSet.size === 0;
       const isExcludeMode = blk.targetAppsMode === "exclude";
@@ -18737,17 +19071,30 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
               <input type="checkbox" class="studio-block-toggle" ${blk.enabled !== false ? 'checked' : ''}>
               <span class="studio-toggle-slider"></span>
             </label>
+            <button type="button" class="studio-icon-mini-btn studio-dup-block" title="ทำซ้ำบล็อกนี้ (คัดลอกมาแยกเงื่อนไขแบบหาร / บัญชีส่วนตัวได้ทันที)">📋</button>
             <button type="button" class="studio-icon-mini-btn studio-move-up" title="เลื่อนขึ้น" ${idx === 0 ? 'disabled style="opacity:0.35;"' : ''}>⬆️</button>
             <button type="button" class="studio-icon-mini-btn studio-move-down" title="เลื่อนลง" ${idx === blocks.length - 1 ? 'disabled style="opacity:0.35;"' : ''}>⬇️</button>
             <button type="button" class="studio-icon-mini-btn danger studio-del-block" title="ลบบล็อกนี้">🗑️</button>
           </div>
         </div>
         <div class="studio-block-apps-bar">
-          <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" title="คลิกเพื่อเลือกว่าบล็อกนี้จะแสดงหรือซ่อนในแอปอะไรบ้าง">
-            <span>${escapeHtml(appSummary.text)}</span>
-            <span style="opacity: 0.75;">${isDrawerOpen ? '▴' : '▾'}</span>
-          </button>
-          ${isHiddenInPreview ? `<span class="studio-block-hidden-pill" title="บล็อกนี้ถูกซ่อนในแอปที่กำลังพรีวิวอยู่">🙈 ซ่อนใน ${escapeHtml(previewAppObj ? (previewAppObj.display_name || previewAppObj.name) : 'แอปนี้')}</span>` : ''}
+          <div class="studio-block-filter-triggers">
+            <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" title="คลิกเพื่อเลือกว่าบล็อกนี้จะแสดงหรือซ่อนในแอปอะไรบ้าง">
+              <span>${escapeHtml(appSummary.text)}</span>
+              <span style="opacity: 0.75;">${isDrawerOpen ? '▴' : '▾'}</span>
+            </button>
+            ${showPkgControls ? `
+              <button type="button" class="studio-block-pkg-trigger ${pkgSummary.variantClass}" title="คลิกเพื่อตั้งเงื่อนไขแสดงบล็อกนี้ตามประเภทแพ็กเกจ (แบบหาร / บัญชีส่วนตัว / เจาะจง)">
+                <span class="studio-pkg-trigger-text">${escapeHtml(pkgSummary.text)}</span>
+                <span style="opacity: 0.75;">${isPkgDrawerOpen ? '▴' : '▾'}</span>
+              </button>
+            ` : ''}
+          </div>
+          ${hiddenByApp
+            ? `<span class="studio-block-hidden-pill" title="บล็อกนี้ถูกซ่อนในแอปที่กำลังพรีวิวอยู่">🙈 ซ่อนใน ${escapeHtml(previewAppObj ? (previewAppObj.display_name || previewAppObj.name) : 'แอปนี้')}</span>`
+            : (hiddenByPkg
+              ? `<span class="studio-block-hidden-pill is-pkg-hidden" title="ไม่ตรงกับแพ็กเกจที่กำลังพรีวิว (${escapeHtml(previewPkgCtx ? previewPkgCtx.name : '')})">🙈 ซ่อนในแพ็กเกจนี้</span>`
+              : '')}
         </div>
         <div class="studio-block-apps-drawer ${isDrawerOpen ? 'is-open' : ''}">
           <div class="studio-apps-mode-row">
@@ -18770,6 +19117,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             }).join("")}
           </div>
         </div>
+        ${showPkgControls ? `
+          <div class="studio-block-pkg-drawer ${isPkgDrawerOpen ? 'is-open' : ''}">
+            ${buildBlockPkgDrawerHtml(blk, "card")}
+          </div>
+        ` : ''}
         <div class="studio-rich-editor-wrap">
           <div class="studio-rich-editor" contenteditable="true" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-placeholder="พิมพ์ข้อความสคริปต์ในส่วนนี้ หรือแตะป้ายตัวแปรด้านบน...">${renderTemplateToRichHtml(blk.content || "")}</div>
           <div class="studio-block-mini-bar">
@@ -18885,7 +19237,61 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         appsTrigger.addEventListener("click", () => {
           haptic();
           openAppsDrawerBlockId = (openAppsDrawerBlockId === blk.id) ? null : blk.id;
+          if (openAppsDrawerBlockId === blk.id) openPkgDrawerBlockId = null;
           renderBlocksEditor();
+        });
+      }
+
+      // Per-block Package Condition Drawer & Controls
+      const pkgTrigger = card.querySelector(".studio-block-pkg-trigger");
+      if (pkgTrigger) {
+        pkgTrigger.addEventListener("click", () => {
+          haptic();
+          openPkgDrawerBlockId = (openPkgDrawerBlockId === blk.id) ? null : blk.id;
+          if (openPkgDrawerBlockId === blk.id) openAppsDrawerBlockId = null;
+          renderBlocksEditor();
+        });
+      }
+
+      card.querySelectorAll("[data-card-pkg-mode]").forEach(mBtn => {
+        mBtn.addEventListener("click", () => {
+          haptic();
+          const nextMode = mBtn.dataset.cardPkgMode || "all";
+          blk.targetPkgMode = nextMode === "all" ? undefined : nextMode;
+          renderBlocksEditor();
+          renderPreview();
+        });
+      });
+
+      card.querySelectorAll("[data-card-pkg-id]").forEach(pChip => {
+        pChip.addEventListener("click", () => {
+          haptic();
+          const pid = String(pChip.dataset.cardPkgId || "");
+          const list = Array.isArray(blk.targetPkgIds) ? [...blk.targetPkgIds].map(String) : [];
+          const eIdx = list.indexOf(pid);
+          if (eIdx >= 0) list.splice(eIdx, 1);
+          else list.push(pid);
+          blk.targetPkgIds = list.length > 0 ? list : undefined;
+          renderBlocksEditor();
+          renderPreview();
+        });
+      });
+
+      const cardPkgKwInput = card.querySelector("[data-card-pkg-kw]");
+      if (cardPkgKwInput) {
+        cardPkgKwInput.addEventListener("input", () => {
+          blk.targetPkgKeywords = cardPkgKwInput.value;
+          const summary = formatBlockPkgSummary(blk);
+          const textSpan = card.querySelector(".studio-pkg-trigger-text");
+          if (textSpan) textSpan.textContent = summary.text;
+          renderPreview();
+        });
+      }
+
+      const dupBtn = card.querySelector(".studio-dup-block");
+      if (dupBtn) {
+        dupBtn.addEventListener("click", () => {
+          duplicateStudioBlock(blocks, idx, false);
         });
       }
 
@@ -19034,6 +19440,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const closeQuickEditSheet = () => {
     quickEditBlockId = null;
     quickEditAppsOpen = false;
+    quickEditPkgOpen = false;
     if (quickEditSheetEl) {
       quickEditSheetEl.classList.remove("is-open");
       quickEditSheetEl.innerHTML = "";
@@ -19054,6 +19461,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     focusedBlockId = blk.id;
 
     const appSummary = formatBlockAppsSummary(blk);
+    const pkgSummary = formatBlockPkgSummary(blk);
+    const showPkgControls = activeTab !== "sales";
     const selectedSet = new Set((Array.isArray(blk.targetApps) ? blk.targetApps : []).map(String));
     const isAllSelected = selectedSet.size === 0;
     const isExcludeMode = blk.targetAppsMode === "exclude";
@@ -19067,6 +19476,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             <input type="checkbox" id="studio-sheet-toggle" ${blk.enabled !== false ? 'checked' : ''}>
             <span class="studio-toggle-slider"></span>
           </label>
+          <button type="button" class="studio-icon-mini-btn" id="studio-sheet-dup" title="ทำซ้ำบล็อกนี้">📋</button>
           <button type="button" class="studio-icon-mini-btn" id="studio-sheet-up" title="เลื่อนขึ้น" ${idx === 0 ? 'disabled style="opacity:0.35;"' : ''}>⬆️</button>
           <button type="button" class="studio-icon-mini-btn" id="studio-sheet-down" title="เลื่อนลง" ${idx === blocks.length - 1 ? 'disabled style="opacity:0.35;"' : ''}>⬇️</button>
           <button type="button" class="studio-icon-mini-btn danger" id="studio-sheet-del" title="ลบบล็อกนี้">🗑️</button>
@@ -19075,10 +19485,18 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       </div>
 
       <div class="studio-block-apps-bar" style="margin-bottom: 2px;">
-        <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" id="studio-sheet-apps-trigger">
-          <span>${escapeHtml(appSummary.text)}</span>
-          <span style="opacity:0.75;">${quickEditAppsOpen ? '▴' : '▾'}</span>
-        </button>
+        <div class="studio-block-filter-triggers">
+          <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" id="studio-sheet-apps-trigger">
+            <span>${escapeHtml(appSummary.text)}</span>
+            <span style="opacity:0.75;">${quickEditAppsOpen ? '▴' : '▾'}</span>
+          </button>
+          ${showPkgControls ? `
+            <button type="button" class="studio-block-pkg-trigger ${pkgSummary.variantClass}" id="studio-sheet-pkg-trigger">
+              <span class="studio-pkg-trigger-text">${escapeHtml(pkgSummary.text)}</span>
+              <span style="opacity:0.75;">${quickEditPkgOpen ? '▴' : '▾'}</span>
+            </button>
+          ` : ''}
+        </div>
       </div>
       <div class="studio-block-apps-drawer ${quickEditAppsOpen ? 'is-open' : ''}" id="studio-sheet-apps-drawer" style="margin-bottom: 2px;">
         <div class="studio-apps-mode-row">
@@ -19101,6 +19519,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           }).join("")}
         </div>
       </div>
+      ${showPkgControls ? `
+        <div class="studio-block-pkg-drawer ${quickEditPkgOpen ? 'is-open' : ''}" id="studio-sheet-pkg-drawer" style="margin-bottom: 2px;">
+          ${buildBlockPkgDrawerHtml(blk, "sheet")}
+        </div>
+      ` : ''}
 
       <div class="studio-sheet-vars-scroll" id="studio-sheet-vars">
         ${SCRIPT_STUDIO_VARIABLES.map(v => `
@@ -19176,6 +19599,10 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       closeQuickEditSheet();
     });
 
+    quickEditSheetEl.querySelector("#studio-sheet-dup").addEventListener("click", () => {
+      duplicateStudioBlock(blocks, idx, true);
+    });
+
     quickEditSheetEl.querySelector("#studio-sheet-up").addEventListener("click", () => {
       if (idx <= 0) return;
       haptic();
@@ -19202,8 +19629,55 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     quickEditSheetEl.querySelector("#studio-sheet-apps-trigger").addEventListener("click", () => {
       haptic();
       quickEditAppsOpen = !quickEditAppsOpen;
+      if (quickEditAppsOpen) quickEditPkgOpen = false;
       openQuickEditSheet(blk.id);
     });
+
+    const sheetPkgTrigger = quickEditSheetEl.querySelector("#studio-sheet-pkg-trigger");
+    if (sheetPkgTrigger) {
+      sheetPkgTrigger.addEventListener("click", () => {
+        haptic();
+        quickEditPkgOpen = !quickEditPkgOpen;
+        if (quickEditPkgOpen) quickEditAppsOpen = false;
+        openQuickEditSheet(blk.id);
+      });
+    }
+
+    quickEditSheetEl.querySelectorAll("[data-sheet-pkg-mode]").forEach(mBtn => {
+      mBtn.addEventListener("click", () => {
+        haptic();
+        const nextMode = mBtn.dataset.sheetPkgMode || "all";
+        blk.targetPkgMode = nextMode === "all" ? undefined : nextMode;
+        renderBlocksEditor();
+        openQuickEditSheet(blk.id);
+      });
+    });
+
+    quickEditSheetEl.querySelectorAll("[data-sheet-pkg-id]").forEach(pChip => {
+      pChip.addEventListener("click", () => {
+        haptic();
+        const pid = String(pChip.dataset.sheetPkgId || "");
+        const list = Array.isArray(blk.targetPkgIds) ? [...blk.targetPkgIds].map(String) : [];
+        const eIdx = list.indexOf(pid);
+        if (eIdx >= 0) list.splice(eIdx, 1);
+        else list.push(pid);
+        blk.targetPkgIds = list.length > 0 ? list : undefined;
+        renderBlocksEditor();
+        openQuickEditSheet(blk.id);
+      });
+    });
+
+    const sheetPkgKwInput = quickEditSheetEl.querySelector("[data-sheet-pkg-kw]");
+    if (sheetPkgKwInput) {
+      sheetPkgKwInput.addEventListener("input", () => {
+        blk.targetPkgKeywords = sheetPkgKwInput.value;
+        const summary = formatBlockPkgSummary(blk);
+        const textSpan = quickEditSheetEl.querySelector("#studio-sheet-pkg-trigger .studio-pkg-trigger-text");
+        if (textSpan) textSpan.textContent = summary.text;
+        renderBlocksEditor();
+        renderPreview();
+      });
+    }
 
     quickEditSheetEl.querySelectorAll("[data-sheet-apps-mode]").forEach(mBtn => {
       mBtn.addEventListener("click", () => {
@@ -19297,6 +19771,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   const renderAllStudio = () => {
     closeQuickEditSheet();
+    syncPreviewPkgSelect();
     renderPackagesEditor();
     renderBlocksEditor();
     renderPreview();
@@ -19310,6 +19785,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       haptic();
       activeTab = btn.dataset.studioTab;
       focusedBlockId = null;
+      openAppsDrawerBlockId = null;
+      openPkgDrawerBlockId = null;
       lastFocusedEditor = null;
       lastSavedRange = null;
       overlay.querySelectorAll(".studio-tab-btn").forEach(b => b.classList.toggle("active", b === btn));
@@ -19326,7 +19803,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         previewTestAppId = activeScopeAppId;
         if (previewAppSelect) previewAppSelect.value = previewTestAppId;
       }
+      if (!previewTestPkgValue.startsWith("__PRESET__:")) {
+        previewTestPkgValue = "";
+      }
       focusedBlockId = null;
+      openAppsDrawerBlockId = null;
+      openPkgDrawerBlockId = null;
       lastFocusedEditor = null;
       lastSavedRange = null;
       renderAllStudio();
@@ -19338,7 +19820,21 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     previewAppSelect.addEventListener("change", () => {
       haptic();
       previewTestAppId = previewAppSelect.value;
+      if (!previewTestPkgValue.startsWith("__PRESET__:")) {
+        previewTestPkgValue = "";
+      }
+      syncPreviewPkgSelect();
       renderPackagesEditor();
+      renderBlocksEditor();
+      renderPreview();
+    });
+  }
+
+  // Preview Test Package Switch (lets you test shared vs private vs specific packages live!)
+  if (previewPkgSelect) {
+    previewPkgSelect.addEventListener("change", () => {
+      haptic();
+      previewTestPkgValue = previewPkgSelect.value || "";
       renderBlocksEditor();
       renderPreview();
     });
@@ -19453,4 +19949,403 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   });
 
   renderAllStudio();
+}
+
+// ============================================================================
+// 📥 OWNER HUB RESTOCK REQUEST MODULE (Synced Live to /amin Owner Dashboard)
+// ============================================================================
+const STOCK_OWNER_REQ_FALLBACK_TITLE = "__SYSTEM_OWNER_REQUEST__";
+const STOCK_OWNER_REQ_FALLBACK_PREFIX = "__boss_owner_req_";
+const STOCK_ADMIN_NAME_KEY = "boss_stock_restock_admin_name_v1";
+
+let stockRestockStorageMode = null; // null | "table" | "fallback"
+let stockRestockUrgency = "normal";
+let stockRestockRequestsCache = [];
+
+function stockRestockHeaders() {
+  return {
+    "apikey": currentShop.key,
+    "Authorization": `Bearer ${currentShop.key}`,
+    "Content-Type": "application/json",
+    "Cache-Control": "no-cache"
+  };
+}
+
+function normalizeStockRestockRow(raw, storageType) {
+  if (!raw) return null;
+  if (storageType === "fallback") {
+    try {
+      const data = typeof raw.message === "string" ? JSON.parse(raw.message) : raw.message;
+      if (!data || typeof data !== "object") return null;
+      return { ...data, id: data.id || raw.id, _rowId: raw.id, _storage: "fallback" };
+    } catch (e) {
+      return null;
+    }
+  }
+  return { ...raw, _rowId: raw.id, _storage: "table" };
+}
+
+async function fetchStockRestockRequests() {
+  const merged = new Map();
+  if (!currentShop || !currentShop.url) return [];
+
+  if (stockRestockStorageMode !== "fallback") {
+    try {
+      const res = await fetch(
+        `${currentShop.url}/rest/v1/owner_requests?order=created_at.desc&limit=200&cache=false`,
+        { headers: stockRestockHeaders() }
+      );
+      if (res.ok) {
+        stockRestockStorageMode = "table";
+        const rows = await res.json();
+        (Array.isArray(rows) ? rows : []).forEach(r => {
+          const norm = normalizeStockRestockRow(r, "table");
+          if (norm && norm.request_type !== "issue") merged.set(norm.id, norm);
+        });
+      } else {
+        stockRestockStorageMode = "fallback";
+      }
+    } catch (e) {
+      stockRestockStorageMode = "fallback";
+    }
+  }
+
+  try {
+    const fbRes = await fetch(
+      `${currentShop.url}/rest/v1/quick_replies?title=eq.${encodeURIComponent(STOCK_OWNER_REQ_FALLBACK_TITLE)}&order=created_at.desc&cache=false`,
+      { headers: stockRestockHeaders() }
+    );
+    if (fbRes.ok) {
+      const rows = await fbRes.json();
+      (Array.isArray(rows) ? rows : []).forEach(r => {
+        const norm = normalizeStockRestockRow(r, "fallback");
+        if (norm && norm.request_type !== "issue" && !merged.has(norm.id)) {
+          merged.set(norm.id, norm);
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("[Restock] Fetch fallback skipped:", e);
+  }
+
+  stockRestockRequestsCache = Array.from(merged.values()).sort((a, b) =>
+    new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  );
+  updateStockRestockBadges();
+  return stockRestockRequestsCache;
+}
+
+async function createStockRestockRequest(payload) {
+  const nowIso = new Date().toISOString();
+  const uid = (crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const record = {
+    id: `req_${uid}`,
+    request_type: "restock",
+    app_id: payload.app_id || "",
+    app_name: payload.app_name || "ไม่ระบุแอป",
+    package_id: payload.package_id || "",
+    package_name: payload.package_name || "",
+    quantity: Math.max(1, parseInt(payload.quantity, 10) || 1),
+    urgency: payload.urgency || "normal",
+    status: "pending",
+    note: (payload.note || "").trim(),
+    requested_by: (payload.requested_by || "แอดมิน").trim() || "แอดมิน",
+    source: "stock_webapp",
+    owner_note: "",
+    created_at: nowIso,
+    updated_at: nowIso,
+    fulfilled_at: null
+  };
+
+  if (stockRestockStorageMode === "table") {
+    const res = await fetch(`${currentShop.url}/rest/v1/owner_requests`, {
+      method: "POST",
+      headers: stockRestockHeaders(),
+      body: JSON.stringify(record)
+    });
+    if (res.ok) return record;
+  }
+
+  const rowId = `${STOCK_OWNER_REQ_FALLBACK_PREFIX}${uid}`;
+  record.id = rowId;
+  const fbRes = await fetch(`${currentShop.url}/rest/v1/quick_replies`, {
+    method: "POST",
+    headers: stockRestockHeaders(),
+    body: JSON.stringify({
+      id: rowId,
+      title: STOCK_OWNER_REQ_FALLBACK_TITLE,
+      message: JSON.stringify(record)
+    })
+  });
+  if (!fbRes.ok) throw new Error(`HTTP ${fbRes.status}`);
+  return record;
+}
+
+async function deleteStockRestockRequest(reqObj) {
+  const url = reqObj._storage === "table"
+    ? `${currentShop.url}/rest/v1/owner_requests?id=eq.${encodeURIComponent(reqObj.id)}`
+    : `${currentShop.url}/rest/v1/quick_replies?id=eq.${encodeURIComponent(reqObj._rowId || reqObj.id)}`;
+  const res = await fetch(url, { method: "DELETE", headers: stockRestockHeaders() });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+function updateStockRestockBadges() {
+  const activeCount = stockRestockRequestsCache.filter(
+    r => r.status === "pending" || r.status === "processing"
+  ).length;
+  const pillBadge = document.getElementById("stock-restock-pending-badge");
+  if (pillBadge) {
+    pillBadge.textContent = String(activeCount);
+    pillBadge.style.display = activeCount > 0 ? "inline-flex" : "none";
+  }
+  const tabBadge = document.getElementById("restock-modal-tab-count");
+  if (tabBadge) tabBadge.textContent = String(activeCount);
+}
+
+function populateStockRestockAppDropdown() {
+  const appSel = document.getElementById("restock-app-select");
+  if (!appSel) return;
+
+  // Compute ready accounts per app (excluding broken & <24h)
+  const now = new Date();
+  const MS_24H = 24 * 60 * 60 * 1000;
+  const brokenSet = new Set(
+    (allAccountsList || []).filter(a => a && a.status === "broken" && a.email).map(a => a.email.trim().toLowerCase())
+  );
+  const readyMap = new Map();
+  (allAccountsList || []).forEach(a => {
+    if (!a || a.status !== "available") return;
+    const em = (a.email || "").trim().toLowerCase();
+    if (em && brokenSet.has(em)) return;
+    if (a.expiry_date) {
+      const exp = new Date(a.expiry_date);
+      if (!isNaN(exp.getTime()) && (exp.getTime() - now.getTime()) <= MS_24H) return;
+    }
+    if (!readyMap.has(a.app_id)) readyMap.set(a.app_id, { emails: new Set(), screens: 0 });
+    const entry = readyMap.get(a.app_id);
+    entry.emails.add(em || a.id);
+    entry.screens += 1;
+  });
+
+  const apps = Array.isArray(rawApps) ? rawApps : [];
+  appSel.innerHTML = `<option value="">-- เลือกแอปพลิเคชัน --</option>` + apps.map(a => {
+    const label = a.display_name || a.name;
+    const info = readyMap.get(a.id);
+    const accCnt = info ? info.emails.size : 0;
+    const scrCnt = info ? info.screens : 0;
+    return `<option value="${escapeHtml(a.id)}">${escapeHtml(label)} (พร้อมขาย ${accCnt} บัญชี / ${scrCnt} จอ)</option>`;
+  }).join("");
+
+  if (activeAppFilter && activeAppFilter !== "all" && apps.some(a => String(a.id) === String(activeAppFilter))) {
+    appSel.value = activeAppFilter;
+  }
+  populateStockRestockPkgDropdown();
+}
+
+function populateStockRestockPkgDropdown() {
+  const appId = document.getElementById("restock-app-select")?.value || "";
+  const pkgSel = document.getElementById("restock-pkg-select");
+  if (!pkgSel) return;
+  const pkgs = (Array.isArray(rawPackages) ? rawPackages : []).filter(p => String(p.app_id) === String(appId));
+  pkgSel.innerHTML = `<option value="">-- ไม่ระบุแพ็กเกจ / ทั่วไป --</option>` + pkgs.map(p =>
+    `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.price ? ` (${p.price}฿)` : ""}</option>`
+  ).join("");
+}
+
+function renderStockRestockStatusList() {
+  const listEl = document.getElementById("restock-status-list");
+  if (!listEl) return;
+
+  if (!stockRestockRequestsCache.length) {
+    listEl.innerHTML = `<div class="restock-empty">📭 ยังไม่มีประวัติคำขอเพิ่มบัญชีในระบบ</div>`;
+    return;
+  }
+
+  const statusText = {
+    pending: "🟡 รอเจ้าของร้านเติม",
+    processing: "🔵 เจ้าของร้านกำลังจัดหา",
+    fulfilled: "🟢 เติมเข้าคลังแล้ว"
+  };
+  const urgIcon = { urgent: "🔥 ด่วนมาก", high: "⚡ เร่งด่วน", normal: "📦 ปกติ" };
+
+  listEl.innerHTML = stockRestockRequestsCache.slice(0, 40).map(r => {
+    const dt = r.created_at ? new Date(r.created_at) : null;
+    const timeStr = (dt && !isNaN(dt.getTime()))
+      ? `${dt.getDate()}/${dt.getMonth() + 1} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")} น.`
+      : "-";
+    const canCancel = r.status === "pending";
+    return `
+      <div class="restock-status-card ${escapeHtml(r.status)}">
+        <div class="restock-sc-top">
+          <div class="restock-sc-app">
+            <span>${escapeHtml(r.app_name)}</span>
+            <span class="restock-sc-qty">+${r.quantity || 1} บัญชี</span>
+          </div>
+          <span class="restock-sc-badge ${escapeHtml(r.status)}">${statusText[r.status] || r.status}</span>
+        </div>
+        ${r.package_name ? `<div style="font-size:11px; color:#7dd3fc;">📦 ${escapeHtml(r.package_name)}</div>` : ""}
+        ${r.note ? `<div style="font-size:11.5px; color:#cbd5e1;">📝 ${escapeHtml(r.note)}</div>` : ""}
+        ${r.owner_note ? `<div class="restock-sc-owner-note">👑 เจ้าของร้าน: ${escapeHtml(r.owner_note)}</div>` : ""}
+        <div class="restock-sc-meta">
+          <span>${urgIcon[r.urgency] || "📦 ปกติ"} • 👤 ${escapeHtml(r.requested_by || "แอดมิน")} • 🕒 ${timeStr}</span>
+          ${canCancel ? `<button type="button" class="restock-sc-cancel" data-cancel-req-id="${escapeHtml(r.id)}">ยกเลิก</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function switchStockRestockTab(tabName) {
+  document.querySelectorAll("#modal-restock-request .restock-tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.restockTab === tabName);
+  });
+  document.getElementById("restock-pane-new")?.classList.toggle("active", tabName === "new");
+  document.getElementById("restock-pane-list")?.classList.toggle("active", tabName === "list");
+  if (tabName === "list") {
+    renderStockRestockStatusList();
+    fetchStockRestockRequests().then(renderStockRestockStatusList);
+  }
+}
+
+function openStockRestockModal(defaultTab = "new") {
+  haptic();
+  const overlay = document.getElementById("modal-restock-request");
+  if (!overlay) return;
+  populateStockRestockAppDropdown();
+  const savedAdmin = localStorage.getItem(STOCK_ADMIN_NAME_KEY) || "";
+  const adminInput = document.getElementById("restock-admin-name");
+  if (adminInput && !adminInput.value && savedAdmin) adminInput.value = savedAdmin;
+
+  document.getElementById("restock-qty-input").value = "1";
+  document.getElementById("restock-note-input").value = "";
+  stockRestockUrgency = "normal";
+  document.querySelectorAll("#modal-restock-request .restock-qty-btn").forEach(b => b.classList.toggle("active", b.dataset.qty === "1"));
+  document.querySelectorAll("#restock-urgency-row .restock-urg-btn").forEach(b => b.classList.toggle("active", b.dataset.urgency === "normal"));
+
+  switchStockRestockTab(defaultTab);
+  overlay.classList.add("active");
+  fetchStockRestockRequests().then(renderStockRestockStatusList);
+}
+
+function closeStockRestockModal() {
+  document.getElementById("modal-restock-request")?.classList.remove("active");
+}
+
+function initStockRestockFeature() {
+  const openBtn = document.getElementById("btn-open-restock-request-modal");
+  if (openBtn) openBtn.addEventListener("click", () => openStockRestockModal("new"));
+
+  const closeBtn = document.getElementById("btn-close-restock-modal");
+  if (closeBtn) closeBtn.addEventListener("click", closeStockRestockModal);
+
+  const overlay = document.getElementById("modal-restock-request");
+  if (overlay) {
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) closeStockRestockModal();
+    });
+  }
+
+  document.querySelectorAll("#modal-restock-request .restock-tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => switchStockRestockTab(btn.dataset.restockTab));
+  });
+
+  document.getElementById("restock-app-select")?.addEventListener("change", populateStockRestockPkgDropdown);
+
+  document.querySelectorAll("#modal-restock-request .restock-qty-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      haptic();
+      const input = document.getElementById("restock-qty-input");
+      if (input) input.value = btn.dataset.qty;
+      document.querySelectorAll("#modal-restock-request .restock-qty-btn").forEach(b => b.classList.toggle("active", b === btn));
+    });
+  });
+
+  document.querySelectorAll("#restock-urgency-row .restock-urg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      haptic();
+      stockRestockUrgency = btn.dataset.urgency;
+      document.querySelectorAll("#restock-urgency-row .restock-urg-btn").forEach(b => b.classList.toggle("active", b === btn));
+    });
+  });
+
+  document.getElementById("btn-refresh-restock-list")?.addEventListener("click", async () => {
+    haptic();
+    await fetchStockRestockRequests();
+    renderStockRestockStatusList();
+    showToast("🔄 อัปเดตสถานะคำขอแล้ว");
+  });
+
+  document.getElementById("restock-status-list")?.addEventListener("click", async (e) => {
+    const cancelBtn = e.target.closest("[data-cancel-req-id]");
+    if (!cancelBtn) return;
+    const reqObj = stockRestockRequestsCache.find(r => r.id === cancelBtn.dataset.cancelReqId);
+    if (!reqObj) return;
+    if (!confirm(`ยกเลิกคำขอ "${reqObj.app_name} (+${reqObj.quantity} บัญชี)" ใช่หรือไม่?`)) return;
+    try {
+      await deleteStockRestockRequest(reqObj);
+      await fetchStockRestockRequests();
+      renderStockRestockStatusList();
+      showToast("🗑️ ยกเลิกคำขอเรียบร้อยแล้ว");
+    } catch (err) {
+      showToast("❌ ยกเลิกไม่สำเร็จ: " + (err.message || err));
+    }
+  });
+
+  document.getElementById("btn-submit-restock-request")?.addEventListener("click", async () => {
+    const appId = document.getElementById("restock-app-select")?.value || "";
+    const appObj = (rawApps || []).find(a => String(a.id) === String(appId));
+    if (!appObj) {
+      showToast("⚠️ กรุณาเลือกแอปพลิเคชันที่ต้องการขอเพิ่ม");
+      return;
+    }
+    const pkgId = document.getElementById("restock-pkg-select")?.value || "";
+    const pkgObj = pkgId ? (rawPackages || []).find(p => String(p.id) === String(pkgId)) : null;
+    const qty = Math.max(1, parseInt(document.getElementById("restock-qty-input")?.value || "1", 10));
+    const adminName = (document.getElementById("restock-admin-name")?.value || "").trim() || "แอดมิน";
+    const note = (document.getElementById("restock-note-input")?.value || "").trim();
+
+    localStorage.setItem(STOCK_ADMIN_NAME_KEY, adminName);
+
+    const submitBtn = document.getElementById("btn-submit-restock-request");
+    const origText = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "⏳ กำลังส่งคำขอให้เจ้าของร้าน...";
+
+    try {
+      await createStockRestockRequest({
+        app_id: appObj.id,
+        app_name: appObj.display_name || appObj.name,
+        package_id: pkgObj ? pkgObj.id : "",
+        package_name: pkgObj ? pkgObj.name : "",
+        quantity: qty,
+        urgency: stockRestockUrgency,
+        requested_by: adminName,
+        note
+      });
+      haptic();
+      showToast(`✅ ส่งคำขอ ${appObj.display_name || appObj.name} (+${qty} บัญชี) ไปหน้าเจ้าของร้านแล้ว!`);
+      await fetchStockRestockRequests();
+      switchStockRestockTab("list");
+    } catch (err) {
+      showToast("❌ ส่งคำขอไม่สำเร็จ: " + (err.message || err));
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = origText;
+    }
+  });
+
+  // Initial badge fetch + light refresh every 45s
+  setTimeout(() => fetchStockRestockRequests().catch(() => {}), 1500);
+  setInterval(() => {
+    if (!document.hidden) fetchStockRestockRequests().catch(() => {});
+  }, 45000);
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initStockRestockFeature);
+} else {
+  initStockRestockFeature();
 }
