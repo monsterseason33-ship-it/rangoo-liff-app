@@ -67,6 +67,20 @@ const state = {
 // ============================================================================
 // Brand Theme & Official Logo Mapping (Reuses /stock/logos/*.jpg)
 // ============================================================================
+function ico(name, tone = "", size = 15, extraClass = "") {
+  if (window.OwnerIcons && typeof window.OwnerIcons.svg === "function") {
+    return window.OwnerIcons.svg(name, { size, tone, className: extraClass });
+  }
+  return "";
+}
+
+function orb(tone = "emerald") {
+  if (window.OwnerIcons && typeof window.OwnerIcons.orb === "function") {
+    return window.OwnerIcons.orb(tone);
+  }
+  return "";
+}
+
 function getAppTheme(appOrName) {
   const primary = typeof appOrName === "object" && appOrName !== null
     ? (appOrName.display_name || appOrName.name || "")
@@ -76,24 +90,24 @@ function getAppTheme(appOrName) {
     : "";
   const norm = `${primary} ${secondary}`.toLowerCase().trim();
 
-  if (norm.includes("netflix")) return { color: "#e50914", logo: "/stock/logos/netflix.jpg", icon: "🍿" };
-  if (norm.includes("prime") || norm.includes("amazon")) return { color: "#00a8e1", logo: "/stock/logos/prime.jpg", icon: "📦" };
-  if (norm.includes("disney") || norm.includes("hotstar")) return { color: "#00d2ff", logo: "/stock/logos/disney.jpg", icon: "🏰" };
-  if (norm.includes("youtube")) return { color: "#ff0000", logo: "/stock/logos/youtube.jpg", icon: "▶️" };
-  if (norm.includes("viu")) return { color: "#ffbc00", logo: "/stock/logos/viu.jpg", icon: "💛" };
-  if (norm.includes("wetv") || norm.includes("we tv")) return { color: "#ff8200", logo: "/stock/logos/wetv.jpg", icon: "🧡" };
-  if (norm.includes("bilibili") || norm.includes("bili")) return { color: "#00a1d6", logo: "/stock/logos/bilibili.jpg", icon: "📺" };
-  if (norm.includes("iqiyi") || /\biq\b/.test(norm) || norm.includes("อ้ายฉีอี้")) return { color: "#00c234", logo: "/stock/logos/iqiyi.jpg", icon: "🥝" };
-  if (norm.includes("hbo") || (norm.includes("max") && !norm.includes("mono"))) return { color: "#a855f7", logo: "/stock/logos/hbo.jpg", icon: "🎬" };
-  if (norm.includes("canva")) return { color: "#00c4cc", logo: "/stock/logos/canva.jpg", icon: "🎨" };
-  if (norm.includes("spotify")) return { color: "#1db954", logo: "/stock/logos/spotify.jpg", icon: "🎧" };
-  if (norm.includes("monomax") || norm.includes("mono")) return { color: "#ed1c24", logo: "/stock/logos/monomax.jpg", icon: "🔴" };
-  if (norm.includes("one d") || norm.includes("oned")) return { color: "#ff5c00", logo: "/stock/logos/oned.jpg", icon: "📺" };
-  if (norm.includes("youku")) return { color: "#1aa3ff", logo: "/stock/logos/youku.jpg", icon: "🎬" };
-  if (norm.includes("gaga")) return { color: "#f43f5e", logo: "/stock/logos/gagaoolala.jpg", icon: "🎬" };
+  if (norm.includes("netflix")) return { color: "#e50914", logo: "/stock/logos/netflix.jpg", iconName: "tvPlay" };
+  if (norm.includes("prime") || norm.includes("amazon")) return { color: "#00a8e1", logo: "/stock/logos/prime.jpg", iconName: "cube" };
+  if (norm.includes("disney") || norm.includes("hotstar")) return { color: "#00d2ff", logo: "/stock/logos/disney.jpg", iconName: "sparkles" };
+  if (norm.includes("youtube")) return { color: "#ff0000", logo: "/stock/logos/youtube.jpg", iconName: "tvPlay" };
+  if (norm.includes("viu")) return { color: "#ffbc00", logo: "/stock/logos/viu.jpg", iconName: "tvPlay" };
+  if (norm.includes("wetv") || norm.includes("we tv")) return { color: "#ff8200", logo: "/stock/logos/wetv.jpg", iconName: "tvPlay" };
+  if (norm.includes("bilibili") || norm.includes("bili")) return { color: "#00a1d6", logo: "/stock/logos/bilibili.jpg", iconName: "tvPlay" };
+  if (norm.includes("iqiyi") || /\biq\b/.test(norm) || norm.includes("อ้ายฉีอี้")) return { color: "#00c234", logo: "/stock/logos/iqiyi.jpg", iconName: "tvPlay" };
+  if (norm.includes("hbo") || (norm.includes("max") && !norm.includes("mono"))) return { color: "#a855f7", logo: "/stock/logos/hbo.jpg", iconName: "tvPlay" };
+  if (norm.includes("canva")) return { color: "#00c4cc", logo: "/stock/logos/canva.jpg", iconName: "sparkles" };
+  if (norm.includes("spotify")) return { color: "#1db954", logo: "/stock/logos/spotify.jpg", iconName: "sparkles" };
+  if (norm.includes("monomax") || norm.includes("mono")) return { color: "#ed1c24", logo: "/stock/logos/monomax.jpg", iconName: "tvPlay" };
+  if (norm.includes("one d") || norm.includes("oned")) return { color: "#ff5c00", logo: "/stock/logos/oned.jpg", iconName: "tvPlay" };
+  if (norm.includes("youku")) return { color: "#1aa3ff", logo: "/stock/logos/youku.jpg", iconName: "tvPlay" };
+  if (norm.includes("gaga")) return { color: "#f43f5e", logo: "/stock/logos/gagaoolala.jpg", iconName: "tvPlay" };
 
   const customColor = (typeof appOrName === "object" && appOrName && appOrName.theme_color) ? appOrName.theme_color : "#38bdf8";
-  return { color: customColor, logo: null, icon: "🎬" };
+  return { color: customColor, logo: null, iconName: "tvPlay" };
 }
 
 function renderAppLogo(appOrName, sizeClass = "") {
@@ -102,7 +116,8 @@ function renderAppLogo(appOrName, sizeClass = "") {
   if (theme.logo) {
     return `<img class="app-logo-img${cls}" src="${theme.logo}" alt="" loading="lazy" onerror="this.style.display='none'">`;
   }
-  return `<span class="app-logo-fallback${cls}">${theme.icon}</span>`;
+  const sz = sizeClass === "lg" ? 16 : (sizeClass === "md" ? 14 : 12);
+  return `<span class="app-logo-fallback${cls}">${ico(theme.iconName || "tvPlay", "sky", sz)}</span>`;
 }
 
 // ============================================================================
@@ -165,9 +180,15 @@ function formatBaht(num) {
 function showToast(message, type = "info") {
   const container = document.getElementById("toast-container");
   if (!container) return;
+  const iconByType = {
+    success: ico("checkCircle", "emerald", 16),
+    warning: ico("alertTri", "amber", 16),
+    error: ico("xCircle", "rose", 16),
+    info: ico("sparkles", "cyan", 16)
+  };
   const el = document.createElement("div");
   el.className = `toast-item ${type}`;
-  el.textContent = message;
+  el.innerHTML = `${iconByType[type] || iconByType.info}<span>${escapeHtml(message)}</span>`;
   container.appendChild(el);
   setTimeout(() => {
     el.style.opacity = "0";
@@ -354,12 +375,12 @@ function verifyEnteredPin() {
   if (state.enteredPin === expected) {
     const remember = document.getElementById("pin-remember-checkbox")?.checked !== false;
     unlockApp(remember);
-    showToast("🔓 ปลดล็อกศูนย์สั่งการเจ้าของร้านสำเร็จ", "success");
+    showToast("ปลดล็อกศูนย์สั่งการเจ้าของร้านสำเร็จ", "success");
   } else {
     updatePinDotsUI(true);
     const dotsWrap = document.getElementById("pin-dots");
     const errEl = document.getElementById("pin-error-msg");
-    if (errEl) errEl.textContent = "❌ รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่";
+    if (errEl) errEl.textContent = "รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่";
     if (dotsWrap) {
       dotsWrap.classList.remove("shake");
       void dotsWrap.offsetWidth;
@@ -651,11 +672,11 @@ async function loadAllData(force = false) {
       if (newlyArrived.length > 0) {
         const first = newlyArrived[0];
         playNotificationChime("request");
-        showToast(`📥 คำขอใหม่! ${first.app_name} ขอเพิ่ม ${first.quantity} บัญชี (${first.requested_by})`, "warning");
+        showToast(`คำขอใหม่! ${first.app_name} ขอเพิ่ม ${first.quantity} บัญชี (${first.requested_by})`, "warning");
       } else if (newTodayMetrics.totalRevenue > state.lastTodayRevenue) {
         const diff = newTodayMetrics.totalRevenue - state.lastTodayRevenue;
         playNotificationChime("sale");
-        showToast(`💰 ยอดขายเข้าใหม่ +฿${formatBaht(diff)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
+        showToast(`ยอดขายเข้าใหม่ +฿${formatBaht(diff)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
       }
     }
 
@@ -683,7 +704,7 @@ async function loadAllData(force = false) {
   } catch (err) {
     console.error("[OwnerHub] Load error:", err);
     setLiveStatus("error", "เชื่อมต่อขัดข้อง");
-    if (force) showToast("⚠️ โหลดข้อมูลไม่สำเร็จ: " + (err.message || err), "error");
+    if (force) showToast("โหลดข้อมูลไม่สำเร็จ: " + (err.message || err), "error");
   } finally {
     state.isFetching = false;
     refreshBtn?.classList.remove("spinning");
@@ -1029,7 +1050,7 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
     if (yRev > 0) {
       const pct = Math.round(((stats.totalRevenue - yRev) / yRev) * 100);
       trendEl.className = `trend-pill ${pct >= 0 ? "up" : "down"}`;
-      trendEl.innerHTML = `<span>${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}% (เมื่อวาน ฿${formatBaht(yRev)})</span>`;
+      trendEl.innerHTML = `${ico(pct >= 0 ? "trendUp" : "trendDown", pct >= 0 ? "emerald" : "rose", 13)}<span>${Math.abs(pct)}% (เมื่อวาน ฿${formatBaht(yRev)})</span>`;
     } else {
       trendEl.className = "trend-pill neutral";
       trendEl.innerHTML = `<span>เมื่อวาน ฿0</span>`;
@@ -1194,7 +1215,7 @@ function renderAppRevenueBreakdown(stats) {
   if (badgeEl) badgeEl.textContent = String(sorted.length);
 
   if (sorted.length === 0) {
-    listEl.innerHTML = `<div class="empty-mini">📭 ยังไม่มียอดขายในช่วงเวลานี้</div>`;
+    listEl.innerHTML = `<div class="empty-mini">${ico("inboxEmpty", "slate", 15)}<span>ยังไม่มียอดขายในช่วงเวลานี้</span></div>`;
     return;
   }
 
@@ -1237,7 +1258,7 @@ function renderSalesFeed(items) {
   if (countEl) countEl.textContent = String(filtered.length);
 
   if (filtered.length === 0) {
-    listEl.innerHTML = `<div class="empty-mini">📭 ไม่มีรายการขายที่ตรงกับเงื่อนไข</div>`;
+    listEl.innerHTML = `<div class="empty-mini">${ico("inboxEmpty", "slate", 15)}<span>ไม่มีรายการขายที่ตรงกับเงื่อนไข</span></div>`;
     if (moreWrap) moreWrap.style.display = "none";
     return;
   }
@@ -1255,12 +1276,12 @@ function renderSalesFeed(items) {
               <span class="sale-tx-app">${escapeHtml(b.app_name || "อื่นๆ")}</span>
               <span class="sale-tx-pkg">${escapeHtml(b.package_name || "-")}</span>
             </div>
-            <div class="sale-tx-cust">👤 ${escapeHtml(b.customer_name || "ลูกค้าทั่วไป")}</div>
+            <div class="sale-tx-cust">${ico("user", "slate", 11)}<span>${escapeHtml(b.customer_name || "ลูกค้าทั่วไป")}</span></div>
           </div>
         </div>
         <div class="sale-tx-right">
           <div class="sale-tx-price">+฿${formatBaht(b._price)}</div>
-          <div class="sale-tx-time">🕒 ${escapeHtml(formatThaiDateTime(b._dateObj))}</div>
+          <div class="sale-tx-time">${ico("clock", "slate", 10)}<span>${escapeHtml(formatThaiDateTime(b._dateObj))}</span></div>
         </div>
       </div>
     `;
@@ -1279,8 +1300,8 @@ function renderStockTab(stockStats) {
   document.getElementById("stock-total-screens").textContent = stockStats.totalReadyScreens.toLocaleString();
   document.getElementById("stock-ready-apps").textContent = stockStats.readyAppsCount.toLocaleString();
   document.getElementById("stock-low-apps").textContent = stockStats.lowAppsCount.toLocaleString();
-  document.getElementById("stock-broken-excluded-pill").textContent =
-    `🛡️ ตัด ${stockStats.totalBrokenAccounts} มีปัญหา`;
+  document.getElementById("stock-broken-excluded-pill").innerHTML =
+    `${ico("shieldCheck", "amber", 13)}<span>ตัด ${stockStats.totalBrokenAccounts} มีปัญหา</span>`;
 
   const grid = document.getElementById("stock-apps-grid");
   if (!grid) return;
@@ -1304,13 +1325,13 @@ function renderStockTab(stockStats) {
     const isLow = !isEmpty && app.accountCount <= state.lowStockThreshold;
     const cardState = isEmpty ? "status-empty" : (isLow ? "status-low" : "");
     const statusBadge = isEmpty
-      ? `<span class="stock-status-tag empty">🔴 หมด</span>`
+      ? `<span class="stock-status-tag empty">${orb("rose")}<span>หมด</span></span>`
       : isLow
-        ? `<span class="stock-status-tag low">⚠️ ใกล้หมด</span>`
-        : `<span class="stock-status-tag healthy">✅ พร้อม</span>`;
+        ? `<span class="stock-status-tag low">${orb("amber")}<span>ใกล้หมด</span></span>`
+        : `<span class="stock-status-tag healthy">${orb("emerald")}<span>พร้อม</span></span>`;
 
     const reqBadge = app.requestedQty > 0
-      ? `<button type="button" class="stock-req-tag" data-jump-req-app="${escapeHtml(app.appId || app.appName)}">📥 +${app.requestedQty}</button>`
+      ? `<button type="button" class="stock-req-tag" data-jump-req-app="${escapeHtml(app.appId || app.appName)}">${ico("inboxPlus", "rose", 11)}<span>+${app.requestedQty}</span></button>`
       : "";
 
     const numClass = isEmpty ? "rose" : (isLow ? "amber" : "emerald");
@@ -1404,7 +1425,7 @@ function renderRequestsTab(allRestockReqs, activeRestockReqs) {
   const groups = Array.from(byAppMap.values()).sort((a, b) => (b.hasUrgent - a.hasUrgent) || (b.qty - a.qty));
 
   if (groups.length === 0) {
-    summaryEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">🎉 เยี่ยมมาก! ไม่มีคำขอบัญชีเพิ่มค้างอยู่เลยครับ</div>`;
+    summaryEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">${ico("checkCircle", "emerald", 15)}<span>เยี่ยมมาก! ไม่มีคำขอบัญชีเพิ่มค้างอยู่เลยครับ</span></div>`;
   } else {
     summaryEl.innerHTML = groups.map(g => {
       const isSelected = state.reqAppFilter && state.reqAppFilter === g.key;
@@ -1412,7 +1433,7 @@ function renderRequestsTab(allRestockReqs, activeRestockReqs) {
         <button type="button" class="req-app-pill-card ${isSelected ? "active" : ""}" data-filter-req-app="${escapeHtml(g.key)}" data-filter-req-name="${escapeHtml(g.appName)}">
           ${renderAppLogo(g.appObj || g.appName, "md")}
           <div class="req-app-pill-info">
-            <div class="req-app-pill-name">${escapeHtml(g.appName)} ${g.hasUrgent ? "🔥" : ""}</div>
+            <div class="req-app-pill-name icon-heading"><span>${escapeHtml(g.appName)}</span>${g.hasUrgent ? ico("flame", "rose", 12) : ""}</div>
             <div class="req-app-pill-sub">${g.count} คำขอค้าง</div>
           </div>
           <div class="req-app-pill-qty">+${g.qty}</div>
@@ -1455,19 +1476,19 @@ function renderRequestsTab(allRestockReqs, activeRestockReqs) {
 
   const feedEl = document.getElementById("requests-feed-list");
   if (list.length === 0) {
-    feedEl.innerHTML = `<div class="glass-card empty-mini">📭 ไม่มีรายการคำขอในหมวดนี้</div>`;
+    feedEl.innerHTML = `<div class="glass-card empty-mini">${ico("inboxEmpty", "slate", 15)}<span>ไม่มีรายการคำขอในหมวดนี้</span></div>`;
     return;
   }
 
   const statusLabels = {
-    pending: "🟡 รอเติม",
-    processing: "🔵 กำลังจัดหา",
-    fulfilled: "🟢 เติมแล้ว"
+    pending: `${orb("amber")}<span>รอเติม</span>`,
+    processing: `${orb("sky")}<span>กำลังจัดหา</span>`,
+    fulfilled: `${orb("emerald")}<span>เติมแล้ว</span>`
   };
   const urgLabels = {
-    urgent: "🔥 ด่วนมาก",
-    high: "⚡ เร่งด่วน",
-    normal: "📦 ปกติ"
+    urgent: `${ico("flame", "rose", 12)}<span>ด่วนมาก</span>`,
+    high: `${ico("bolt", "amber", 12)}<span>เร่งด่วน</span>`,
+    normal: `${ico("cube", "slate", 12)}<span>ปกติ</span>`
   };
   const sourceLabels = {
     stock_webapp: "Webapp /stock",
@@ -1490,29 +1511,29 @@ function renderRequestsTab(allRestockReqs, activeRestockReqs) {
                 <span class="req-app-title">${escapeHtml(r.app_name)}</span>
                 <span class="req-qty-pill">ขอเพิ่ม +${r.quantity} บัญชี</span>
               </div>
-              ${r.package_name ? `<div class="req-pkg-line">📦 แพ็กเกจ: ${escapeHtml(r.package_name)}</div>` : ""}
+              ${r.package_name ? `<div class="req-pkg-line">${ico("cube", "sky", 12)}<span>แพ็กเกจ: ${escapeHtml(r.package_name)}</span></div>` : ""}
             </div>
           </div>
           <div class="req-status-col">
-            <span class="badge-pill ${escapeHtml(r.status)}">${statusLabels[r.status] || r.status}</span>
-            <span class="badge-pill urg-${escapeHtml(r.urgency)}">${urgLabels[r.urgency] || "📦 ปกติ"}</span>
+            <span class="badge-pill ${escapeHtml(r.status)}">${statusLabels[r.status] || escapeHtml(r.status)}</span>
+            <span class="badge-pill urg-${escapeHtml(r.urgency)}">${urgLabels[r.urgency] || urgLabels.normal}</span>
           </div>
         </div>
 
-        ${r.note ? `<div class="req-note-box">📝 <strong>หมายเหตุแอดมิน:</strong> ${escapeHtml(r.note)}</div>` : ""}
-        ${r.owner_note ? `<div class="req-owner-reply-box">👑 <strong>ตอบกลับจากเจ้าของร้าน:</strong> ${escapeHtml(r.owner_note)}</div>` : ""}
+        ${r.note ? `<div class="req-note-box">${ico("fileText", "slate", 13)}<span><strong>หมายเหตุแอดมิน:</strong> ${escapeHtml(r.note)}</span></div>` : ""}
+        ${r.owner_note ? `<div class="req-owner-reply-box">${ico("crown", "emerald", 13)}<span><strong>ตอบกลับจากเจ้าของร้าน:</strong> ${escapeHtml(r.owner_note)}</span></div>` : ""}
 
         <div class="req-meta-row">
-          <span>👤 ส่งโดย: <strong>${escapeHtml(r.requested_by)}</strong> (${sourceLabels[r.source] || r.source})</span>
-          <span>🕒 ${escapeHtml(formatThaiDateTime(r.created_at))} (${escapeHtml(formatRelativeTime(r.created_at))})</span>
+          <span>${ico("user", "slate", 12)}<span>ส่งโดย: <strong>${escapeHtml(r.requested_by)}</strong> (${sourceLabels[r.source] || r.source})</span></span>
+          <span>${ico("clock", "slate", 12)}<span>${escapeHtml(formatThaiDateTime(r.created_at))} (${escapeHtml(formatRelativeTime(r.created_at))})</span></span>
         </div>
 
         <div class="req-actions-row">
-          ${!isFulfilled && !isProcessing ? `<button type="button" class="req-act-btn processing" data-req-action="processing" data-id="${escapeHtml(r.id)}">⏳ รับเรื่อง / กำลังจัดหา</button>` : ""}
-          ${!isFulfilled ? `<button type="button" class="req-act-btn fulfill" data-req-action="fulfill" data-id="${escapeHtml(r.id)}">✅ เติมแล้ว</button>` : ""}
-          ${!isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reply" data-id="${escapeHtml(r.id)}">💬 ตอบกลับ / อัปเดต</button>` : ""}
-          ${isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reopen" data-id="${escapeHtml(r.id)}">↩️ เปิดคำขอใหม่</button>` : ""}
-          <button type="button" class="req-act-btn danger" data-req-action="delete" data-id="${escapeHtml(r.id)}">🗑️ ลบ</button>
+          ${!isFulfilled && !isProcessing ? `<button type="button" class="req-act-btn processing" data-req-action="processing" data-id="${escapeHtml(r.id)}">${ico("hourglass", "sky", 13)}<span>รับเรื่อง / กำลังจัดหา</span></button>` : ""}
+          ${!isFulfilled ? `<button type="button" class="req-act-btn fulfill" data-req-action="fulfill" data-id="${escapeHtml(r.id)}">${ico("checkCircle", "emerald", 13)}<span>เติมแล้ว</span></button>` : ""}
+          ${!isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reply" data-id="${escapeHtml(r.id)}">${ico("message", "slate", 13)}<span>ตอบกลับ / อัปเดต</span></button>` : ""}
+          ${isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reopen" data-id="${escapeHtml(r.id)}">${ico("rotateCcw", "slate", 13)}<span>เปิดคำขอใหม่</span></button>` : ""}
+          <button type="button" class="req-act-btn danger" data-req-action="delete" data-id="${escapeHtml(r.id)}">${ico("trash", "rose", 13)}<span>ลบ</span></button>
         </div>
       </div>
     `;
@@ -1530,7 +1551,7 @@ function renderIssuesTab(stockStats, issueReqs) {
   if (issueReqs.length === 0) {
     issueListEl.innerHTML = `
       <div class="future-compact-banner">
-        <span>🛡️</span>
+        ${ico("shieldCheck", "violet", 16)}
         <span><strong>คำร้องบัญชีมีปัญหาจากแอดมิน (เฟสถัดไป):</strong> โครงสร้างพร้อมรองรับแล้ว เคสที่แอดมินส่งมาจะแสดงตรงนี้ทันที</span>
       </div>
     `;
@@ -1563,7 +1584,7 @@ function renderIssuesTab(stockStats, issueReqs) {
   if (brokenBadge) brokenBadge.textContent = `${allBroken.length} บัญชี`;
 
   if (brokenList.length === 0) {
-    brokenListEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">${allBroken.length === 0 ? "✅ ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้" : "ไม่พบบัญชีที่ค้นหา"}</div>`;
+    brokenListEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">${allBroken.length === 0 ? `${ico("checkCircle", "emerald", 15)}<span>ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</span>` : "ไม่พบบัญชีที่ค้นหา"}</div>`;
   } else {
     brokenListEl.innerHTML = brokenList.map(b => `
       <div class="broken-row">
@@ -1660,28 +1681,28 @@ async function handleRequestStatusAction(reqId, action) {
   try {
     if (action === "processing") {
       await updateOwnerRequestInD1(reqObj, { status: "processing" });
-      showToast(`⏳ อัปเดต "${reqObj.app_name}" เป็นกำลังจัดหาแล้ว`, "info");
+      showToast(`อัปเดต "${reqObj.app_name}" เป็นกำลังจัดหาแล้ว`, "info");
     } else if (action === "fulfill") {
-      await updateOwnerRequestInD1(reqObj, { status: "fulfilled", owner_note: reqObj.owner_note || "เติมเข้าคลังเรียบร้อยแล้ว ✅" });
-      showToast(`✅ ทำเครื่องหมาย "${reqObj.app_name} (+${reqObj.quantity})" เติมแล้ว!`, "success");
+      await updateOwnerRequestInD1(reqObj, { status: "fulfilled", owner_note: reqObj.owner_note || "เติมเข้าคลังเรียบร้อยแล้ว" });
+      showToast(`ทำเครื่องหมาย "${reqObj.app_name} (+${reqObj.quantity})" เติมแล้ว!`, "success");
     } else if (action === "reopen") {
       await updateOwnerRequestInD1(reqObj, { status: "pending" });
-      showToast(`↩️ เปิดคำขอ "${reqObj.app_name}" ใหม่อีกครั้ง`, "info");
+      showToast(`เปิดคำขอ "${reqObj.app_name}" ใหม่อีกครั้ง`, "info");
     } else if (action === "delete") {
       if (!confirm(`ต้องการลบคำขอ "${reqObj.app_name} (+${reqObj.quantity} บัญชี)" ใช่หรือไม่?`)) return;
       await deleteOwnerRequestInD1(reqObj);
-      showToast("🗑️ ลบรายการคำขอเรียบร้อย", "info");
+      showToast("ลบรายการคำขอเรียบร้อย", "info");
     }
     await loadAllData(true);
   } catch (err) {
-    showToast("❌ ดำเนินการไม่สำเร็จ: " + (err.message || err), "error");
+    showToast("ดำเนินการไม่สำเร็จ: " + (err.message || err), "error");
   }
 }
 
 async function copyShoppingListSummary() {
   const active = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
   if (active.length === 0) {
-    showToast("🎉 ไม่มีรายการคำขอค้างให้คัดลอกครับ", "info");
+    showToast("ไม่มีรายการคำขอค้างให้คัดลอกครับ", "info");
     return;
   }
   const byApp = new Map();
@@ -1710,9 +1731,9 @@ async function copyShoppingListSummary() {
 
   try {
     await navigator.clipboard.writeText(text);
-    showToast("📋 คัดลอกสรุปรายการต้องเติมเรียบร้อย!", "success");
+    showToast("คัดลอกสรุปรายการต้องเติมเรียบร้อย!", "success");
   } catch (e) {
-    showToast("⚠️ คัดลอกไม่สำเร็จ กรุณาลองใหม่", "error");
+    showToast("คัดลอกไม่สำเร็จ กรุณาลองใหม่", "error");
   }
 }
 
@@ -1775,14 +1796,15 @@ function bindEvents() {
   const updateSoundBtnUI = () => {
     if (!soundBtn) return;
     soundBtn.classList.toggle("active", state.soundEnabled);
-    document.getElementById("sound-icon-span").textContent = state.soundEnabled ? "🔔" : "🔕";
+    const span = document.getElementById("sound-icon-span");
+    if (span) span.innerHTML = state.soundEnabled ? ico("bell", "amber", 17) : ico("bellOff", "slate", 17);
   };
   updateSoundBtnUI();
   soundBtn?.addEventListener("click", () => {
     state.soundEnabled = !state.soundEnabled;
     localStorage.setItem(LS_SOUND_KEY, String(state.soundEnabled));
     updateSoundBtnUI();
-    showToast(state.soundEnabled ? "🔔 เปิดเสียงแจ้งเตือนแล้ว" : "🔕 ปิดเสียงแจ้งเตือนแล้ว", "info");
+    showToast(state.soundEnabled ? "เปิดเสียงแจ้งเตือนแล้ว" : "ปิดเสียงแจ้งเตือนแล้ว", "info");
     if (state.soundEnabled) playNotificationChime("sale");
   });
 
@@ -1933,30 +1955,30 @@ function bindEvents() {
     const conf = (document.getElementById("pin-change-confirm").value || "").trim();
 
     if (cur !== state.currentPin) {
-      showToast("❌ รหัส PIN ปัจจุบันไม่ถูกต้อง", "error");
+      showToast("รหัส PIN ปัจจุบันไม่ถูกต้อง", "error");
       return;
     }
     if (!/^\d{4}$/.test(next)) {
-      showToast("⚠️ รหัส PIN ใหม่ต้องเป็นตัวเลข 4 หลักเท่านั้น", "warning");
+      showToast("รหัส PIN ใหม่ต้องเป็นตัวเลข 4 หลักเท่านั้น", "warning");
       return;
     }
     if (next !== conf) {
-      showToast("⚠️ ยืนยันรหัส PIN ใหม่ไม่ตรงกัน", "warning");
+      showToast("ยืนยันรหัส PIN ใหม่ไม่ตรงกัน", "warning");
       return;
     }
 
     const btn = document.getElementById("btn-save-new-pin");
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังบันทึกรหัส PIN...";
+    btn.innerHTML = `${ico("hourglass", "", 15)}<span>กำลังบันทึกรหัส PIN...</span>`;
 
     state.currentPin = next;
     localStorage.setItem(LS_PIN_KEY, next);
     const synced = await saveOwnerSettingsToD1({ pin: next });
 
     btn.disabled = false;
-    btn.textContent = "💾 บันทึกรหัส PIN ใหม่ (ซิงก์ทุกอุปกรณ์)";
+    btn.innerHTML = `${ico("save", "", 15)}<span>บันทึกรหัส PIN ใหม่ (ซิงก์ทุกอุปกรณ์)</span>`;
     closeModal("modal-settings");
-    showToast(synced ? "🔐 เปลี่ยนรหัส PIN และซิงก์ขึ้นคลาวด์สำเร็จ!" : "🔐 เปลี่ยนรหัส PIN ในเครื่องนี้เรียบร้อยแล้ว", "success");
+    showToast(synced ? "เปลี่ยนรหัส PIN และซิงก์ขึ้นคลาวด์สำเร็จ!" : "เปลี่ยนรหัส PIN ในเครื่องนี้เรียบร้อยแล้ว", "success");
   });
 
   // Settings: Save Low Stock Threshold
@@ -1966,7 +1988,7 @@ function bindEvents() {
     localStorage.setItem(LS_THRESHOLD_KEY, String(val));
     await saveOwnerSettingsToD1({ lowStockThreshold: val });
     renderAllViews();
-    showToast(`⚠️ ตั้งค่าเตือนสต็อกใกล้หมดที่ ≤ ${val} บัญชีเรียบร้อย`, "success");
+    showToast(`ตั้งค่าเตือนสต็อกใกล้หมดที่ ≤ ${val} บัญชีเรียบร้อย`, "success");
   });
 
   // Owner Create Request Modal Controls
@@ -1987,7 +2009,7 @@ function bindEvents() {
     const appId = document.getElementById("owner-req-app").value;
     const appObj = state.apps.find(a => a.id === appId);
     if (!appObj) {
-      showToast("⚠️ กรุณาเลือกแอปพลิเคชัน", "warning");
+      showToast("กรุณาเลือกแอปพลิเคชัน", "warning");
       return;
     }
     const pkgId = document.getElementById("owner-req-pkg").value;
@@ -1997,7 +2019,7 @@ function bindEvents() {
 
     const btn = document.getElementById("btn-submit-owner-req");
     btn.disabled = true;
-    btn.textContent = "⏳ กำลังบันทึก...";
+    btn.innerHTML = `${ico("hourglass", "", 15)}<span>กำลังบันทึก...</span>`;
     try {
       await createOwnerRequestInD1({
         app_id: appObj.id,
@@ -2011,13 +2033,13 @@ function bindEvents() {
         source: "owner_dashboard"
       });
       closeModal("modal-new-request");
-      showToast(`📥 บันทึกคำขอ ${appObj.display_name || appObj.name} (+${qty} บัญชี) เรียบร้อย!`, "success");
+      showToast(`บันทึกคำขอ ${appObj.display_name || appObj.name} (+${qty} บัญชี) เรียบร้อย!`, "success");
       await loadAllData(true);
     } catch (err) {
-      showToast("❌ บันทึกไม่สำเร็จ: " + (err.message || err), "error");
+      showToast("บันทึกไม่สำเร็จ: " + (err.message || err), "error");
     } finally {
       btn.disabled = false;
-      btn.textContent = "📤 บันทึกคำขอเติมบัญชี";
+      btn.innerHTML = `${ico("send", "", 15)}<span>บันทึกคำขอเติมบัญชี</span>`;
     }
   });
 
@@ -2035,10 +2057,10 @@ function bindEvents() {
     try {
       await updateOwnerRequestInD1(target, { status: newStatus, owner_note: ownerNote });
       closeModal("modal-reply-request");
-      showToast(newStatus === "fulfilled" ? "✅ อัปเดตเป็นเติมแล้วเรียบร้อย!" : "⏳ อัปเดตเป็นกำลังจัดหาแล้ว", "success");
+      showToast(newStatus === "fulfilled" ? "อัปเดตเป็นเติมแล้วเรียบร้อย!" : "อัปเดตเป็นกำลังจัดหาแล้ว", "success");
       await loadAllData(true);
     } catch (err) {
-      showToast("❌ อัปเดตไม่สำเร็จ: " + (err.message || err), "error");
+      showToast("อัปเดตไม่สำเร็จ: " + (err.message || err), "error");
     }
   };
   document.getElementById("btn-confirm-reply-processing")?.addEventListener("click", () => submitReplyStatus("processing"));

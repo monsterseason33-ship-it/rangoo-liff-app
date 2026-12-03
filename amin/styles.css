@@ -1518,7 +1518,107 @@ html, body {
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 15px 18px 12px; border-bottom: 1px solid var(--border-glass); }
 .modal-title { font-size: 15px; font-weight: 800; color: #fff; }
 .modal-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
-.modal-close { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border-glass); background: rgba(255, 255, 255, 0.05); color: var(--text-muted); cursor: pointer; font-size: 13px; }
+.modal-close { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border-glass); background: rgba(255, 255, 255, 0.05); color: var(--text-muted); cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ============================================================================
+   ✨ Futuristic Duotone Neon SVG Icon System & Glowing Status Orbs
+   ============================================================================ */
+.ico-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.neon-ico {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.ico-cyan { color: #22d3ee; filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.45)); }
+.ico-sky { color: #38bdf8; filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.42)); }
+.ico-emerald { color: #34d399; filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.45)); }
+.ico-amber { color: #fbbf24; filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.42)); }
+.ico-rose { color: #fb7185; filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.45)); }
+.ico-violet { color: #c084fc; filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.45)); }
+.ico-slate { color: #cbd5e1; }
+
+.neon-orb {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.orb-emerald { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.85); }
+.orb-amber { background: #fbbf24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.85); }
+.orb-rose { background: #fb7185; box-shadow: 0 0 8px rgba(251, 113, 133, 0.88); }
+.orb-sky { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.85); }
+
+.icon-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn-inline {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+}
+
+.center-btn {
+  justify-content: center;
+}
+
+.urgent-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stock-exclude-pill,
+.stock-status-tag,
+.stock-req-tag,
+.badge-pill,
+.sale-tx-cust,
+.sale-tx-time,
+.req-pkg-line,
+.req-note-box,
+.req-owner-reply-box,
+.req-meta-row > span,
+.req-act-btn,
+.empty-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sale-tx-cust,
+.req-pkg-line,
+.req-note-box,
+.req-owner-reply-box {
+  display: flex;
+}
+
+.empty-mini {
+  justify-content: center;
+  width: 100%;
+}
+
+.req-app-filter-indicator button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mnav-btn.active .neon-ico {
+  transform: translateY(-1px) scale(1.06);
+}
 .modal-close:hover { color: #fff; background: rgba(244, 63, 94, 0.2); }
 
 .modal-body { padding: 15px 18px 18px; display: flex; flex-direction: column; gap: 13px; }
