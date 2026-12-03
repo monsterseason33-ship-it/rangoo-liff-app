@@ -12252,6 +12252,10 @@ html, body {
   box-shadow: 0 0 8px rgba(244, 63, 94, 0.65);
 }
 
+#modal-restock-request.active {
+  display: flex;
+}
+
 .restock-modal-sheet {
   max-height: 88vh;
   overflow-y: auto;

@@ -1,0 +1,2024 @@
+// ============================================================================
+// 🚀 BOSS OWNER COMMAND CENTER (/amin)
+// Real-time Daily Sales Dashboard, Ready-to-Sell Stock per App (Excl. Broken),
+// Restock Requests Hub, Future Broken Account Issue Reports, & Custom PIN Lock
+// ============================================================================
+
+const API_BASE_URL = "https://winter-boat-b3d1.monsterseason33.workers.dev";
+const API_KEY = "cloudflare_d1_unlimited";
+
+const DEFAULT_PIN = "1234";
+const OWNER_SETTINGS_ROW_ID = "__boss_owner_settings_v1__";
+const OWNER_SETTINGS_ROW_TITLE = "__SYSTEM_OWNER_SETTINGS__";
+const OWNER_REQ_FALLBACK_TITLE = "__SYSTEM_OWNER_REQUEST__";
+const OWNER_REQ_FALLBACK_PREFIX = "__boss_owner_req_";
+
+const LS_PIN_KEY = "boss_owner_pin_v1";
+const LS_UNLOCK_UNTIL_KEY = "boss_owner_unlock_until_v1";
+const LS_THRESHOLD_KEY = "boss_owner_low_threshold_v1";
+const LS_SOUND_KEY = "boss_owner_sound_enabled_v1";
+
+// Global State
+const state = {
+  isUnlocked: false,
+  currentPin: localStorage.getItem(LS_PIN_KEY) || DEFAULT_PIN,
+  enteredPin: "",
+  lowStockThreshold: parseInt(localStorage.getItem(LS_THRESHOLD_KEY) || "2", 10) || 2,
+  soundEnabled: localStorage.getItem(LS_SOUND_KEY) !== "false",
+
+  activeTab: "overview", // overview | stock | requests | issues
+  salesRange: "today",   // today | yesterday | 7days | month
+  salesSearch: "",
+  salesFeedLimit: 30,
+
+  stockFilter: "all",    // all | low | ready | requested
+  stockSearch: "",
+
+  reqStatusFilter: "active", // active | fulfilled | all
+  reqAppFilter: "",          // "" | app_id or normalized app name
+
+  // Storage mode for owner requests: null (unknown) | "table" (owner_requests) | "fallback" (quick_replies)
+  requestStorageMode: null,
+
+  // Raw DB Data
+  apps: [],
+  packages: [],
+  accounts: [],
+  bindings: [],
+  requests: [],
+
+  // Tracking for live alerts & change detection
+  hasLoadedOnce: false,
+  lastFingerprint: "",
+  lastTodayRevenue: 0,
+  knownRequestIds: new Set(),
+  isFetching: false,
+  syncTimer: null,
+
+  // Active Reply modal target
+  replyTargetRequest: null,
+  ownerNewReqUrgency: "normal"
+};
+
+// ============================================================================
+// Brand Theme & Official Logo Mapping (Reuses /stock/logos/*.jpg)
+// ============================================================================
+function getAppTheme(appOrName) {
+  const primary = typeof appOrName === "object" && appOrName !== null
+    ? (appOrName.display_name || appOrName.name || "")
+    : (appOrName || "");
+  const secondary = typeof appOrName === "object" && appOrName !== null
+    ? (appOrName.name || "")
+    : "";
+  const norm = `${primary} ${secondary}`.toLowerCase().trim();
+
+  if (norm.includes("netflix")) return { color: "#e50914", logo: "/stock/logos/netflix.jpg", icon: "🍿" };
+  if (norm.includes("prime") || norm.includes("amazon")) return { color: "#00a8e1", logo: "/stock/logos/prime.jpg", icon: "📦" };
+  if (norm.includes("disney") || norm.includes("hotstar")) return { color: "#00d2ff", logo: "/stock/logos/disney.jpg", icon: "🏰" };
+  if (norm.includes("youtube")) return { color: "#ff0000", logo: "/stock/logos/youtube.jpg", icon: "▶️" };
+  if (norm.includes("viu")) return { color: "#ffbc00", logo: "/stock/logos/viu.jpg", icon: "💛" };
+  if (norm.includes("wetv") || norm.includes("we tv")) return { color: "#ff8200", logo: "/stock/logos/wetv.jpg", icon: "🧡" };
+  if (norm.includes("bilibili") || norm.includes("bili")) return { color: "#00a1d6", logo: "/stock/logos/bilibili.jpg", icon: "📺" };
+  if (norm.includes("iqiyi") || /\biq\b/.test(norm) || norm.includes("อ้ายฉีอี้")) return { color: "#00c234", logo: "/stock/logos/iqiyi.jpg", icon: "🥝" };
+  if (norm.includes("hbo") || (norm.includes("max") && !norm.includes("mono"))) return { color: "#a855f7", logo: "/stock/logos/hbo.jpg", icon: "🎬" };
+  if (norm.includes("canva")) return { color: "#00c4cc", logo: "/stock/logos/canva.jpg", icon: "🎨" };
+  if (norm.includes("spotify")) return { color: "#1db954", logo: "/stock/logos/spotify.jpg", icon: "🎧" };
+  if (norm.includes("monomax") || norm.includes("mono")) return { color: "#ed1c24", logo: "/stock/logos/monomax.jpg", icon: "🔴" };
+  if (norm.includes("one d") || norm.includes("oned")) return { color: "#ff5c00", logo: "/stock/logos/oned.jpg", icon: "📺" };
+  if (norm.includes("youku")) return { color: "#1aa3ff", logo: "/stock/logos/youku.jpg", icon: "🎬" };
+  if (norm.includes("gaga")) return { color: "#f43f5e", logo: "/stock/logos/gagaoolala.jpg", icon: "🎬" };
+
+  const customColor = (typeof appOrName === "object" && appOrName && appOrName.theme_color) ? appOrName.theme_color : "#38bdf8";
+  return { color: customColor, logo: null, icon: "🎬" };
+}
+
+function renderAppLogo(appOrName, sizeClass = "") {
+  const theme = getAppTheme(appOrName);
+  const cls = sizeClass ? ` ${sizeClass}` : "";
+  if (theme.logo) {
+    return `<img class="app-logo-img${cls}" src="${theme.logo}" alt="" loading="lazy" onerror="this.style.display='none'">`;
+  }
+  return `<span class="app-logo-fallback${cls}">${theme.icon}</span>`;
+}
+
+// ============================================================================
+// Utilities: Escape HTML, Dates (D1 UTC Safe), Money, Audio Chime, Toast
+// ============================================================================
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseUtcDate(rawDate) {
+  if (!rawDate) return null;
+  if (rawDate instanceof Date) return isNaN(rawDate.getTime()) ? null : rawDate;
+  let str = String(rawDate).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}[\sT]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(str)) {
+    str = str.replace(" ", "T") + "Z";
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    str = str + "T00:00:00Z";
+  }
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatThaiTime(rawDate) {
+  const d = parseUtcDate(rawDate);
+  if (!d) return "-";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} น.`;
+}
+
+function formatThaiDateTime(rawDate) {
+  const d = parseUtcDate(rawDate);
+  if (!d) return "-";
+  const day = d.getDate();
+  const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  return `${day} ${months[d.getMonth()]} ${formatThaiTime(d)}`;
+}
+
+function formatRelativeTime(rawDate) {
+  const d = parseUtcDate(rawDate);
+  if (!d) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (diffSec < 60) return "เมื่อสักครู่";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} นาทีที่แล้ว`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} ชม. ที่แล้ว`;
+  const days = Math.floor(hrs / 24);
+  return `${days} วันที่แล้ว`;
+}
+
+function formatBaht(num) {
+  return Math.round(Number(num) || 0).toLocaleString("th-TH");
+}
+
+function showToast(message, type = "info") {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  const el = document.createElement("div");
+  el.className = `toast-item ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transform = "translateY(-8px)";
+    el.style.transition = "all 0.25s ease";
+    setTimeout(() => el.remove(), 260);
+  }, 3600);
+}
+
+function playNotificationChime(kind = "sale") {
+  if (!state.soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === "request" ? [587.33, 880, 1046.5] : [523.25, 659.25, 783.99];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.085;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  } catch (e) {
+    // Ignore autoplay restrictions before interaction
+  }
+}
+
+function apiHeaders() {
+  return {
+    "apikey": API_KEY,
+    "Authorization": `Bearer ${API_KEY}`,
+    "Content-Type": "application/json"
+  };
+}
+
+// ============================================================================
+// Service Worker Registration
+// ============================================================================
+if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/amin/sw.js").catch(() => {});
+  });
+}
+
+// ============================================================================
+// PIN Security & D1 Settings Sync
+// ============================================================================
+async function syncOwnerSettingsFromD1() {
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/rest/v1/quick_replies?id=eq.${encodeURIComponent(OWNER_SETTINGS_ROW_ID)}&cache=false`,
+      { headers: apiHeaders(true) }
+    );
+    if (!res.ok) return;
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length > 0 && rows[0].message) {
+      const parsed = JSON.parse(rows[0].message);
+      if (parsed && typeof parsed === "object") {
+        if (parsed.pin && /^\d{4}$/.test(String(parsed.pin))) {
+          state.currentPin = String(parsed.pin);
+          localStorage.setItem(LS_PIN_KEY, state.currentPin);
+        }
+        if (typeof parsed.lowStockThreshold === "number" && parsed.lowStockThreshold >= 0) {
+          state.lowStockThreshold = parsed.lowStockThreshold;
+          localStorage.setItem(LS_THRESHOLD_KEY, String(state.lowStockThreshold));
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[OwnerSettings] Sync skipped:", e);
+  }
+}
+
+async function saveOwnerSettingsToD1(partial) {
+  const payloadObj = {
+    pin: partial.pin || state.currentPin || DEFAULT_PIN,
+    lowStockThreshold: typeof partial.lowStockThreshold === "number" ? partial.lowStockThreshold : state.lowStockThreshold,
+    updated_at: new Date().toISOString()
+  };
+  const payloadStr = JSON.stringify(payloadObj);
+
+  try {
+    const patchRes = await fetch(
+      `${API_BASE_URL}/rest/v1/quick_replies?id=eq.${encodeURIComponent(OWNER_SETTINGS_ROW_ID)}`,
+      {
+        method: "PATCH",
+        headers: apiHeaders(true),
+        body: JSON.stringify({ title: OWNER_SETTINGS_ROW_TITLE, message: payloadStr })
+      }
+    );
+    if (patchRes.ok) {
+      const updated = await patchRes.json().catch(() => []);
+      if (Array.isArray(updated) && updated.length > 0) return true;
+    }
+    const postRes = await fetch(`${API_BASE_URL}/rest/v1/quick_replies`, {
+      method: "POST",
+      headers: apiHeaders(true),
+      body: JSON.stringify({
+        id: OWNER_SETTINGS_ROW_ID,
+        title: OWNER_SETTINGS_ROW_TITLE,
+        message: payloadStr
+      })
+    });
+    return postRes.ok;
+  } catch (e) {
+    console.warn("[OwnerSettings] D1 save failed:", e);
+    return false;
+  }
+}
+
+function checkSavedUnlock() {
+  const until = parseInt(localStorage.getItem(LS_UNLOCK_UNTIL_KEY) || "0", 10);
+  if (until && Date.now() < until) {
+    unlockApp(false);
+    return true;
+  }
+  const sessionOk = sessionStorage.getItem("boss_owner_session_unlocked") === "1";
+  if (sessionOk) {
+    unlockApp(false);
+    return true;
+  }
+  return false;
+}
+
+function unlockApp(remember) {
+  state.isUnlocked = true;
+  state.enteredPin = "";
+  updatePinDotsUI();
+  sessionStorage.setItem("boss_owner_session_unlocked", "1");
+  if (remember) {
+    localStorage.setItem(LS_UNLOCK_UNTIL_KEY, String(Date.now() + 12 * 60 * 60 * 1000));
+  }
+  document.getElementById("pin-lock-screen")?.classList.remove("active");
+  document.getElementById("app-shell")?.classList.remove("is-locked");
+
+  if (!state.hasLoadedOnce) {
+    loadAllData(true);
+  }
+  startLivePolling();
+}
+
+function lockAppNow() {
+  state.isUnlocked = false;
+  state.enteredPin = "";
+  sessionStorage.removeItem("boss_owner_session_unlocked");
+  localStorage.removeItem(LS_UNLOCK_UNTIL_KEY);
+  updatePinDotsUI();
+  document.getElementById("pin-error-msg").textContent = "";
+  document.getElementById("app-shell")?.classList.add("is-locked");
+  document.getElementById("pin-lock-screen")?.classList.add("active");
+  stopLivePolling();
+}
+
+function updatePinDotsUI(isError = false) {
+  const dots = document.querySelectorAll("#pin-dots .pin-dot");
+  dots.forEach((dot, idx) => {
+    dot.classList.toggle("filled", idx < state.enteredPin.length && !isError);
+    dot.classList.toggle("error", isError);
+  });
+}
+
+function handlePinInput(digit) {
+  if (state.isUnlocked) return;
+  if (state.enteredPin.length >= 4) return;
+  state.enteredPin += String(digit);
+  document.getElementById("pin-error-msg").textContent = "";
+  updatePinDotsUI(false);
+
+  if (state.enteredPin.length === 4) {
+    setTimeout(() => verifyEnteredPin(), 120);
+  }
+}
+
+function verifyEnteredPin() {
+  const expected = state.currentPin || DEFAULT_PIN;
+  if (state.enteredPin === expected) {
+    const remember = document.getElementById("pin-remember-checkbox")?.checked !== false;
+    unlockApp(remember);
+    showToast("🔓 ปลดล็อกศูนย์สั่งการเจ้าของร้านสำเร็จ", "success");
+  } else {
+    updatePinDotsUI(true);
+    const dotsWrap = document.getElementById("pin-dots");
+    const errEl = document.getElementById("pin-error-msg");
+    if (errEl) errEl.textContent = "❌ รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่";
+    if (dotsWrap) {
+      dotsWrap.classList.remove("shake");
+      void dotsWrap.offsetWidth;
+      dotsWrap.classList.add("shake");
+    }
+    setTimeout(() => {
+      state.enteredPin = "";
+      updatePinDotsUI(false);
+    }, 480);
+  }
+}
+
+// ============================================================================
+// Dual-Mode Owner Requests Storage Engine (owner_requests -> quick_replies fallback)
+// ============================================================================
+function normalizeRequestRecord(raw, storageSource = "table") {
+  if (!raw) return null;
+  if (storageSource === "fallback") {
+    try {
+      const data = typeof raw.message === "string" ? JSON.parse(raw.message) : raw.message;
+      if (!data || typeof data !== "object") return null;
+      return {
+        id: data.id || raw.id,
+        _rowId: raw.id,
+        _storage: "fallback",
+        request_type: data.request_type || "restock",
+        app_id: data.app_id || "",
+        app_name: data.app_name || "ไม่ระบุแอป",
+        package_id: data.package_id || "",
+        package_name: data.package_name || "",
+        quantity: Math.max(1, parseInt(data.quantity, 10) || 1),
+        urgency: data.urgency || "normal",
+        status: data.status || "pending",
+        note: data.note || "",
+        requested_by: data.requested_by || "แอดมิน",
+        source: data.source || "stock_webapp",
+        owner_note: data.owner_note || "",
+        created_at: data.created_at || raw.created_at || new Date().toISOString(),
+        updated_at: data.updated_at || data.created_at || raw.created_at || new Date().toISOString(),
+        fulfilled_at: data.fulfilled_at || null
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  return {
+    id: raw.id,
+    _rowId: raw.id,
+    _storage: "table",
+    request_type: raw.request_type || "restock",
+    app_id: raw.app_id || "",
+    app_name: raw.app_name || "ไม่ระบุแอป",
+    package_id: raw.package_id || "",
+    package_name: raw.package_name || "",
+    quantity: Math.max(1, parseInt(raw.quantity, 10) || 1),
+    urgency: raw.urgency || "normal",
+    status: raw.status || "pending",
+    note: raw.note || "",
+    requested_by: raw.requested_by || "แอดมิน",
+    source: raw.source || "stock_webapp",
+    owner_note: raw.owner_note || "",
+    created_at: raw.created_at || new Date().toISOString(),
+    updated_at: raw.updated_at || raw.created_at || new Date().toISOString(),
+    fulfilled_at: raw.fulfilled_at || null
+  };
+}
+
+async function fetchOwnerRequestsFromD1() {
+  const mergedMap = new Map();
+
+  // 1. Try dedicated owner_requests table (unless already known unavailable)
+  if (state.requestStorageMode !== "fallback") {
+    try {
+      const tableRes = await fetch(
+        `${API_BASE_URL}/rest/v1/owner_requests?order=created_at.desc&limit=500&cache=false`,
+        { headers: apiHeaders(true) }
+      );
+      if (tableRes.ok) {
+        state.requestStorageMode = "table";
+        const rows = await tableRes.json();
+        (Array.isArray(rows) ? rows : []).forEach(r => {
+          const norm = normalizeRequestRecord(r, "table");
+          if (norm) mergedMap.set(norm.id, norm);
+        });
+      } else {
+        state.requestStorageMode = "fallback";
+      }
+    } catch (e) {
+      state.requestStorageMode = "fallback";
+    }
+  }
+
+  // 2. Always check fallback system rows too (handles zero-migration mode & seamless transitions)
+  try {
+    const fbRes = await fetch(
+      `${API_BASE_URL}/rest/v1/quick_replies?title=eq.${encodeURIComponent(OWNER_REQ_FALLBACK_TITLE)}&order=created_at.desc&cache=false`,
+      { headers: apiHeaders(true) }
+    );
+    if (fbRes.ok) {
+      const fbRows = await fbRes.json();
+      (Array.isArray(fbRows) ? fbRows : []).forEach(r => {
+        const norm = normalizeRequestRecord(r, "fallback");
+        if (norm && !mergedMap.has(norm.id)) {
+          mergedMap.set(norm.id, norm);
+        }
+      });
+    }
+  } catch (e) {
+    console.warn("[OwnerRequests] Fallback fetch error:", e);
+  }
+
+  updateStorageModeBadges();
+
+  return Array.from(mergedMap.values()).sort((a, b) => {
+    const da = parseUtcDate(a.created_at)?.getTime() || 0;
+    const db = parseUtcDate(b.created_at)?.getTime() || 0;
+    return db - da;
+  });
+}
+
+async function createOwnerRequestInD1(payload) {
+  const nowIso = new Date().toISOString();
+  const uid = (crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const record = {
+    id: `req_${uid}`,
+    request_type: payload.request_type || "restock",
+    app_id: payload.app_id || "",
+    app_name: payload.app_name || "ไม่ระบุแอป",
+    package_id: payload.package_id || "",
+    package_name: payload.package_name || "",
+    quantity: Math.max(1, parseInt(payload.quantity, 10) || 1),
+    urgency: payload.urgency || "normal",
+    status: "pending",
+    note: (payload.note || "").trim(),
+    requested_by: payload.requested_by || "เจ้าของร้าน",
+    source: payload.source || "owner_dashboard",
+    owner_note: "",
+    created_at: nowIso,
+    updated_at: nowIso,
+    fulfilled_at: null
+  };
+
+  if (state.requestStorageMode === "table") {
+    const res = await fetch(`${API_BASE_URL}/rest/v1/owner_requests`, {
+      method: "POST",
+      headers: apiHeaders(true),
+      body: JSON.stringify(record)
+    });
+    if (res.ok) return { ...record, _rowId: record.id, _storage: "table" };
+  }
+
+  // Fallback atomic row in quick_replies
+  const rowId = `${OWNER_REQ_FALLBACK_PREFIX}${uid}`;
+  record.id = rowId;
+  const fbRes = await fetch(`${API_BASE_URL}/rest/v1/quick_replies`, {
+    method: "POST",
+    headers: apiHeaders(true),
+    body: JSON.stringify({
+      id: rowId,
+      title: OWNER_REQ_FALLBACK_TITLE,
+      message: JSON.stringify(record)
+    })
+  });
+  if (!fbRes.ok) throw new Error("ไม่สามารถบันทึกคำขอลงฐานข้อมูลได้");
+  return { ...record, _rowId: rowId, _storage: "fallback" };
+}
+
+async function updateOwnerRequestInD1(reqObj, updates) {
+  const nowIso = new Date().toISOString();
+  const merged = {
+    ...reqObj,
+    ...updates,
+    updated_at: nowIso
+  };
+  if (updates.status === "fulfilled" && !merged.fulfilled_at) {
+    merged.fulfilled_at = nowIso;
+  }
+  if (updates.status === "pending") {
+    merged.fulfilled_at = null;
+  }
+
+  if (reqObj._storage === "table") {
+    const cleanPatch = {
+      status: merged.status,
+      owner_note: merged.owner_note || "",
+      updated_at: merged.updated_at,
+      fulfilled_at: merged.fulfilled_at
+    };
+    const res = await fetch(
+      `${API_BASE_URL}/rest/v1/owner_requests?id=eq.${encodeURIComponent(reqObj.id)}`,
+      { method: "PATCH", headers: apiHeaders(true), body: JSON.stringify(cleanPatch) }
+    );
+    if (!res.ok) throw new Error("อัปเดตสถานะไม่สำเร็จ");
+    return merged;
+  }
+
+  // Fallback row update
+  const { _rowId, _storage, ...cleanData } = merged;
+  const res = await fetch(
+    `${API_BASE_URL}/rest/v1/quick_replies?id=eq.${encodeURIComponent(reqObj._rowId || reqObj.id)}`,
+    {
+      method: "PATCH",
+      headers: apiHeaders(true),
+      body: JSON.stringify({ message: JSON.stringify(cleanData) })
+    }
+  );
+  if (!res.ok) throw new Error("อัปเดตสถานะไม่สำเร็จ");
+  return merged;
+}
+
+async function deleteOwnerRequestInD1(reqObj) {
+  const endpoint = reqObj._storage === "table"
+    ? `${API_BASE_URL}/rest/v1/owner_requests?id=eq.${encodeURIComponent(reqObj.id)}`
+    : `${API_BASE_URL}/rest/v1/quick_replies?id=eq.${encodeURIComponent(reqObj._rowId || reqObj.id)}`;
+  const res = await fetch(endpoint, { method: "DELETE", headers: apiHeaders(true) });
+  if (!res.ok) throw new Error("ลบคำขอไม่สำเร็จ");
+  return true;
+}
+
+function updateStorageModeBadges() {
+  const label = state.requestStorageMode === "table"
+    ? "Cloudflare D1 (owner_requests)"
+    : "Cloudflare D1 Live Sync";
+  const b1 = document.getElementById("storage-mode-badge");
+  const b2 = document.getElementById("settings-storage-mode");
+  if (b1) b1.textContent = label;
+  if (b2) b2.textContent = state.requestStorageMode === "table"
+    ? "ตารางเฉพาะ owner_requests (พร้อมเต็มระบบ)"
+    : "Zero-Migration D1 Sync (ใช้งานได้ทันที ไม่ต้องรัน SQL)";
+}
+
+// ============================================================================
+// Core Data Loader & Smart Real-Time Polling
+// ============================================================================
+function setLiveStatus(mode, text) {
+  const pill = document.getElementById("live-sync-pill");
+  const txt = document.getElementById("live-sync-text");
+  if (!pill || !txt) return;
+  pill.classList.remove("is-syncing", "is-error");
+  if (mode === "syncing") pill.classList.add("is-syncing");
+  if (mode === "error") pill.classList.add("is-error");
+  txt.textContent = text;
+}
+
+async function loadAllData(force = false) {
+  if (state.isFetching) return;
+  state.isFetching = true;
+
+  const refreshBtn = document.getElementById("btn-manual-refresh");
+  if (force) {
+    refreshBtn?.classList.add("spinning");
+    setLiveStatus("syncing", "กำลังซิงก์...");
+  }
+
+  try {
+    const cacheQuery = force ? "?cache=false" : "";
+    const bindQuery = force
+      ? "?order=created_at.desc&limit=10000&cache=false"
+      : "?order=created_at.desc&limit=10000";
+
+    const [accRes, appsRes, pkgsRes, bindRes, reqList] = await Promise.all([
+      fetch(`${API_BASE_URL}/api/accounts${cacheQuery}`, { headers: apiHeaders(force) }),
+      fetch(`${API_BASE_URL}/api/apps`, { headers: apiHeaders(false) }),
+      fetch(`${API_BASE_URL}/api/packages`, { headers: apiHeaders(false) }),
+      fetch(`${API_BASE_URL}/api/customer_bindings${bindQuery}`, { headers: apiHeaders(force) }),
+      fetchOwnerRequestsFromD1()
+    ]);
+
+    if (!accRes.ok) throw new Error(`Accounts HTTP ${accRes.status}`);
+
+    const newAccounts = await accRes.json();
+    const newApps = appsRes.ok ? await appsRes.json() : state.apps;
+    const newPackages = pkgsRes.ok ? await pkgsRes.json() : state.packages;
+    const newBindings = bindRes.ok ? await bindRes.json() : state.bindings;
+
+    const accountsArr = Array.isArray(newAccounts) ? newAccounts : [];
+    const appsArr = Array.isArray(newApps) ? newApps : [];
+    const pkgsArr = Array.isArray(newPackages) ? newPackages : [];
+    const bindingsArr = Array.isArray(newBindings) ? newBindings : [];
+
+    // Compute live alerts on subsequent polls
+    const newTodayMetrics = computeSalesStats(bindingsArr, appsArr, pkgsArr, "today");
+    const newActiveRequests = reqList.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
+
+    if (state.hasLoadedOnce) {
+      // Check for newly arrived restock requests
+      const newlyArrived = newActiveRequests.filter(r => !state.knownRequestIds.has(r.id));
+      if (newlyArrived.length > 0) {
+        const first = newlyArrived[0];
+        playNotificationChime("request");
+        showToast(`📥 คำขอใหม่! ${first.app_name} ขอเพิ่ม ${first.quantity} บัญชี (${first.requested_by})`, "warning");
+      } else if (newTodayMetrics.totalRevenue > state.lastTodayRevenue) {
+        const diff = newTodayMetrics.totalRevenue - state.lastTodayRevenue;
+        playNotificationChime("sale");
+        showToast(`💰 ยอดขายเข้าใหม่ +฿${formatBaht(diff)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
+      }
+    }
+
+    state.lastTodayRevenue = newTodayMetrics.totalRevenue;
+    state.knownRequestIds = new Set(reqList.map(r => r.id));
+
+    const latestBindId = bindingsArr[0]?.id || "";
+    const fp = `${accountsArr.length}:${bindingsArr.length}:${latestBindId}:${reqList.map(r => r.id + r.status + r.updated_at).join(",")}`;
+    const changed = force || !state.hasLoadedOnce || fp !== state.lastFingerprint;
+
+    state.accounts = accountsArr;
+    state.apps = appsArr;
+    state.packages = pkgsArr;
+    state.bindings = bindingsArr;
+    state.requests = reqList;
+    state.lastFingerprint = fp;
+    state.hasLoadedOnce = true;
+
+    if (changed) {
+      renderAllViews();
+    }
+
+    const now = new Date();
+    setLiveStatus("live", `LIVE • ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`);
+  } catch (err) {
+    console.error("[OwnerHub] Load error:", err);
+    setLiveStatus("error", "เชื่อมต่อขัดข้อง");
+    if (force) showToast("⚠️ โหลดข้อมูลไม่สำเร็จ: " + (err.message || err), "error");
+  } finally {
+    state.isFetching = false;
+    refreshBtn?.classList.remove("spinning");
+  }
+}
+
+function startLivePolling() {
+  stopLivePolling();
+  state.syncTimer = setInterval(() => {
+    if (!document.hidden && state.isUnlocked) {
+      loadAllData(false);
+    }
+  }, 12000);
+}
+
+function stopLivePolling() {
+  if (state.syncTimer) {
+    clearInterval(state.syncTimer);
+    state.syncTimer = null;
+  }
+}
+
+// ============================================================================
+// Sales Calculations (Exact parity with Chrome Extension content.js)
+// ============================================================================
+function resolveBindingPrice(b, appsList, packagesList) {
+  let price = parseFloat(b.price_paid);
+  if (!isNaN(price) && price > 0) return price;
+  const appObj = appsList.find(a => a.display_name === b.app_name || a.name === b.app_name);
+  if (appObj) {
+    const pkgObj = packagesList.find(p => p.app_id === appObj.id && p.name === b.package_name);
+    if (pkgObj && !isNaN(parseFloat(pkgObj.price))) return parseFloat(pkgObj.price);
+  }
+  return 0;
+}
+
+function getRangeBounds(range) {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterdayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { now, todayStart, yesterdayStart, sevenDaysAgo, monthStart };
+}
+
+function filterBindingsByRange(bindingsList, range) {
+  const { todayStart, yesterdayStart, sevenDaysAgo, monthStart } = getRangeBounds(range);
+  return (bindingsList || []).filter(b => {
+    if (!b || b.reverted) return false;
+    const rawDate = b.created_at || b.sold_at || b.expiry_date;
+    const d = parseUtcDate(rawDate);
+    if (!d) return false;
+    if (range === "today") return d >= todayStart;
+    if (range === "yesterday") return d >= yesterdayStart && d < todayStart;
+    if (range === "7days") return d >= sevenDaysAgo;
+    if (range === "month") return d >= monthStart;
+    return true;
+  });
+}
+
+function computeSalesStats(bindingsList, appsList, packagesList, range) {
+  const filtered = filterBindingsByRange(bindingsList, range);
+  let totalRevenue = 0;
+  const appMap = {};
+  const enriched = [];
+
+  filtered.forEach(b => {
+    const price = resolveBindingPrice(b, appsList, packagesList);
+    const dateObj = parseUtcDate(b.created_at || b.sold_at) || new Date();
+    totalRevenue += price;
+
+    const appName = b.app_name || "อื่นๆ";
+    if (!appMap[appName]) {
+      const appObj = appsList.find(a => a.display_name === appName || a.name === appName);
+      const theme = getAppTheme(appObj || appName);
+      appMap[appName] = {
+        appName,
+        amount: 0,
+        count: 0,
+        color: theme.color,
+        appObj: appObj || null
+      };
+    }
+    appMap[appName].amount += price;
+    appMap[appName].count += 1;
+
+    enriched.push({
+      ...b,
+      _price: price,
+      _dateObj: dateObj
+    });
+  });
+
+  const totalOrders = enriched.length;
+  const avgPrice = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
+
+  return {
+    totalRevenue,
+    totalOrders,
+    avgPrice,
+    appMap,
+    items: enriched
+  };
+}
+
+// ============================================================================
+// Ready-to-Sell Stock Calculation (STRICTLY Excludes Broken & Expired/<24H)
+// ============================================================================
+function computeReadyStockStats() {
+  const now = new Date();
+  const MS_24H = 24 * 60 * 60 * 1000;
+
+  // 1. Collect all broken emails (any account email with a broken screen is excluded)
+  const brokenEmailsSet = new Set();
+  const brokenGroupsMap = new Map();
+
+  (state.accounts || []).forEach(acc => {
+    if (!acc || acc.status !== "broken") return;
+    const emailNorm = (acc.email || "").trim().toLowerCase();
+    if (emailNorm) brokenEmailsSet.add(emailNorm);
+
+    const appObj = state.apps.find(a => a.id === acc.app_id);
+    const appName = appObj ? (appObj.display_name || appObj.name) : "อื่นๆ";
+    const key = `${acc.app_id || "other"}::${emailNorm || acc.id}`;
+    if (!brokenGroupsMap.has(key)) {
+      brokenGroupsMap.set(key, {
+        appId: acc.app_id || "",
+        appName,
+        appObj,
+        email: acc.email || "-",
+        screensCount: 0,
+        expiry_date: acc.expiry_date || null
+      });
+    }
+    brokenGroupsMap.get(key).screensCount += 1;
+  });
+
+  // 2. Active restock requests grouped by app
+  const activeReqs = (state.requests || []).filter(
+    r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing")
+  );
+  const reqByAppId = new Map();
+  const reqByAppName = new Map();
+  activeReqs.forEach(r => {
+    const qty = r.quantity || 1;
+    if (r.app_id) reqByAppId.set(r.app_id, (reqByAppId.get(r.app_id) || 0) + qty);
+    const normName = String(r.app_name || "").trim().toLowerCase();
+    if (normName) reqByAppName.set(normName, (reqByAppName.get(normName) || 0) + qty);
+  });
+
+  // 3. Build app buckets (include ALL apps from state.apps so 0-stock apps are visible!)
+  const appStatsMap = new Map();
+  (state.apps || []).forEach(app => {
+    const displayName = app.display_name || app.name || "ไม่ระบุแอป";
+    appStatsMap.set(app.id, {
+      appId: app.id,
+      appName: displayName,
+      appObj: app,
+      emailsSet: new Set(),
+      totalScreens: 0,
+      packages: new Map(), // pkgName -> { emailsSet, screens }
+      soonestExpiry: null,
+      brokenCount: 0,
+      requestedQty: 0
+    });
+  });
+
+  // Count broken accounts per app
+  brokenGroupsMap.forEach(bg => {
+    if (appStatsMap.has(bg.appId)) {
+      appStatsMap.get(bg.appId).brokenCount += 1;
+    }
+  });
+
+  // 4. Filter strictly ready-to-sell accounts
+  (state.accounts || []).forEach(acc => {
+    if (!acc || acc.status !== "available") return;
+    const emailNorm = (acc.email || "").trim().toLowerCase();
+    if (emailNorm && brokenEmailsSet.has(emailNorm)) return; // Exclude broken emails!
+
+    if (acc.expiry_date) {
+      const exp = parseUtcDate(acc.expiry_date);
+      if (exp && (exp.getTime() - now.getTime()) <= MS_24H) return; // Exclude expired or <24h!
+    }
+
+    let bucket = appStatsMap.get(acc.app_id);
+    if (!bucket) {
+      const appObj = state.apps.find(a => a.id === acc.app_id);
+      const appName = appObj ? (appObj.display_name || appObj.name) : "อื่นๆ";
+      bucket = {
+        appId: acc.app_id || "other",
+        appName,
+        appObj: appObj || null,
+        emailsSet: new Set(),
+        totalScreens: 0,
+        packages: new Map(),
+        soonestExpiry: null,
+        brokenCount: 0,
+        requestedQty: 0
+      };
+      appStatsMap.set(bucket.appId, bucket);
+    }
+
+    const emailKey = emailNorm || `acc_${acc.id}`;
+    bucket.emailsSet.add(emailKey);
+    bucket.totalScreens += 1;
+
+    const pkgObj = acc.package_id ? state.packages.find(p => p.id === acc.package_id) : null;
+    const pkgName = (pkgObj ? pkgObj.name : (acc.package_name || "ทั่วไป")).trim() || "ทั่วไป";
+    if (!bucket.packages.has(pkgName)) {
+      bucket.packages.set(pkgName, { pkgName, emailsSet: new Set(), screens: 0 });
+    }
+    const pb = bucket.packages.get(pkgName);
+    pb.emailsSet.add(emailKey);
+    pb.screens += 1;
+
+    if (acc.expiry_date) {
+      const exp = parseUtcDate(acc.expiry_date);
+      if (exp && (!bucket.soonestExpiry || exp < bucket.soonestExpiry)) {
+        bucket.soonestExpiry = exp;
+      }
+    }
+  });
+
+  // Finalize array & attach requested qty
+  let totalReadyAccounts = 0;
+  let totalReadyScreens = 0;
+  let readyAppsCount = 0;
+  let lowAppsCount = 0;
+
+  const appsSummary = Array.from(appStatsMap.values()).map(b => {
+    const accountCount = b.emailsSet.size;
+    const reqQty = reqByAppId.get(b.appId) || reqByAppName.get(b.appName.trim().toLowerCase()) || 0;
+    totalReadyAccounts += accountCount;
+    totalReadyScreens += b.totalScreens;
+    if (accountCount > 0) readyAppsCount += 1;
+    if (accountCount <= state.lowStockThreshold) lowAppsCount += 1;
+
+    return {
+      appId: b.appId,
+      appName: b.appName,
+      appObj: b.appObj,
+      accountCount,
+      screenCount: b.totalScreens,
+      brokenCount: b.brokenCount,
+      requestedQty: reqQty,
+      soonestExpiry: b.soonestExpiry,
+      packages: Array.from(b.packages.values())
+        .map(p => ({ pkgName: p.pkgName, accounts: p.emailsSet.size, screens: p.screens }))
+        .sort((a, b2) => b2.accounts - a.accounts || b2.screens - a.screens)
+    };
+  });
+
+  // Sort: requested first, then empty/low, then highest accounts
+  appsSummary.sort((a, b) => {
+    if (b.requestedQty !== a.requestedQty) return b.requestedQty - a.requestedQty;
+    const aLow = a.accountCount <= state.lowStockThreshold ? 1 : 0;
+    const bLow = b.accountCount <= state.lowStockThreshold ? 1 : 0;
+    if (bLow !== aLow) return bLow - aLow;
+    return b.accountCount - a.accountCount || a.appName.localeCompare(b.appName, "th");
+  });
+
+  return {
+    totalReadyAccounts,
+    totalReadyScreens,
+    readyAppsCount,
+    lowAppsCount,
+    totalBrokenAccounts: brokenGroupsMap.size,
+    brokenAccountsList: Array.from(brokenGroupsMap.values()),
+    appsSummary
+  };
+}
+
+// ============================================================================
+// Render Master Function
+// ============================================================================
+function renderAllViews() {
+  const stockStats = computeReadyStockStats();
+  const restockReqs = state.requests.filter(r => r.request_type !== "issue");
+  const issueReqs = state.requests.filter(r => r.request_type === "issue");
+  const activeRestockReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
+
+  updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs);
+  renderOverviewTab(stockStats, activeRestockReqs);
+  renderStockTab(stockStats);
+  renderRequestsTab(restockReqs, activeRestockReqs);
+  renderIssuesTab(stockStats, issueReqs);
+  populateOwnerRequestAppSelect();
+}
+
+function updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs) {
+  const reqCount = activeRestockReqs.length;
+  const lowCount = stockStats.lowAppsCount;
+  const issueCount = issueReqs.filter(r => r.status !== "fulfilled").length + stockStats.totalBrokenAccounts;
+
+  const setBadge = (id, count) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (count > 0) {
+      el.textContent = count > 99 ? "99+" : String(count);
+      el.style.display = "inline-flex";
+    } else {
+      el.style.display = "none";
+    }
+  };
+
+  setBadge("nav-badge-requests", reqCount);
+  setBadge("mnav-badge-requests", reqCount);
+  setBadge("nav-badge-lowstock", lowCount);
+  setBadge("mnav-badge-lowstock", lowCount);
+  setBadge("nav-badge-issues", issueCount);
+  setBadge("mnav-badge-issues", issueCount);
+}
+
+// ============================================================================
+// Render TAB 1: Real-Time Sales Dashboard
+// ============================================================================
+function renderOverviewTab(stockStats, activeRestockReqs) {
+  const stats = computeSalesStats(state.bindings, state.apps, state.packages, state.salesRange);
+  const yesterdayStats = computeSalesStats(state.bindings, state.apps, state.packages, "yesterday");
+
+  const rangeTitles = {
+    today: "ยอดขายรวมวันนี้ (REAL-TIME)",
+    yesterday: "ยอดขายรวมเมื่อวาน",
+    "7days": "ยอดขายรวม 7 วันล่าสุด",
+    month: "ยอดขายรวมเดือนนี้"
+  };
+
+  const now = new Date();
+  const thaiDateFull = now.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  document.getElementById("hero-period-label").textContent = rangeTitles[state.salesRange] || rangeTitles.today;
+  document.getElementById("hero-date-label").textContent = thaiDateFull;
+
+  // Revenue KPI
+  document.getElementById("kpi-total-revenue").textContent = formatBaht(stats.totalRevenue);
+  document.getElementById("kpi-total-orders").textContent = `${stats.totalOrders.toLocaleString()} จอ`;
+  document.getElementById("kpi-avg-price").textContent = `฿${formatBaht(stats.avgPrice)}`;
+
+  // Trend pill (Today vs Yesterday)
+  const trendEl = document.getElementById("hero-trend-pill");
+  if (state.salesRange === "today") {
+    const yRev = yesterdayStats.totalRevenue;
+    if (yRev > 0) {
+      const pct = Math.round(((stats.totalRevenue - yRev) / yRev) * 100);
+      trendEl.className = `trend-pill ${pct >= 0 ? "up" : "down"}`;
+      trendEl.innerHTML = `<span>${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}% เทียบเมื่อวาน (฿${formatBaht(yRev)})</span>`;
+    } else {
+      trendEl.className = "trend-pill neutral";
+      trendEl.innerHTML = `<span>เมื่อวาน ฿0</span>`;
+    }
+  } else {
+    trendEl.className = "trend-pill neutral";
+    trendEl.innerHTML = `<span>${stats.totalOrders} รายการ</span>`;
+  }
+
+  // Secondary Executive Tiles
+  document.getElementById("kpi-ready-accounts").textContent = stockStats.totalReadyAccounts.toLocaleString();
+  document.getElementById("kpi-ready-screens").textContent = `${stockStats.totalReadyScreens.toLocaleString()} จอว่าง`;
+  document.getElementById("kpi-low-apps").textContent = `${stockStats.lowAppsCount} แอปใกล้หมด`;
+
+  const totalPendingQty = activeRestockReqs.reduce((s, r) => s + (r.quantity || 1), 0);
+  const urgentCnt = activeRestockReqs.filter(r => r.urgency === "urgent").length;
+  document.getElementById("kpi-pending-req-qty").textContent = totalPendingQty.toLocaleString();
+  document.getElementById("kpi-pending-req-count").textContent = `${activeRestockReqs.length} คำขอ`;
+  document.getElementById("kpi-urgent-req-count").textContent = `${urgentCnt} ด่วนมาก`;
+
+  // Urgent Banner on Overview if requests exist
+  const alertBanner = document.getElementById("overview-request-alert");
+  if (activeRestockReqs.length > 0) {
+    const appNames = [...new Set(activeRestockReqs.map(r => r.app_name))].slice(0, 4).join(", ");
+    document.getElementById("overview-request-alert-title").textContent =
+      `มีคำขอบัญชีเพิ่ม ${activeRestockReqs.length} รายการ (รวม ${totalPendingQty} บัญชี)`;
+    document.getElementById("overview-request-alert-sub").textContent =
+      `แอปที่ขอ: ${appNames}${activeRestockReqs.length > 4 ? " และอื่นๆ" : ""}`;
+    alertBanner.style.display = "flex";
+  } else {
+    alertBanner.style.display = "none";
+  }
+
+  // Render Interactive Chart
+  renderSalesChart(stats);
+
+  // Render App Revenue Share
+  renderAppRevenueBreakdown(stats);
+
+  // Render Live Sales Feed
+  renderSalesFeed(stats.items);
+}
+
+function renderSalesChart(stats) {
+  const container = document.getElementById("sales-chart-container");
+  const titleEl = document.getElementById("chart-title");
+  const tooltipEl = document.getElementById("chart-active-tooltip");
+  const peakEl = document.getElementById("kpi-peak-slot");
+  if (!container) return;
+
+  const slots = [];
+  const now = new Date();
+
+  if (state.salesRange === "today" || state.salesRange === "yesterday") {
+    titleEl.textContent = state.salesRange === "today" ? "กราฟยอดขายรายชั่วโมงวันนี้" : "กราฟยอดขายรายชั่วโมงเมื่อวาน";
+    for (let h = 0; h < 24; h++) {
+      slots.push({
+        key: String(h),
+        label: String(h).padStart(2, "0"),
+        fullLabel: `${String(h).padStart(2, "0")}:00 - ${String(h).padStart(2, "0")}:59 น.`,
+        amount: 0,
+        count: 0,
+        isNow: state.salesRange === "today" && h === now.getHours()
+      });
+    }
+    stats.items.forEach(item => {
+      const h = item._dateObj.getHours();
+      if (slots[h]) {
+        slots[h].amount += item._price;
+        slots[h].count += 1;
+      }
+    });
+  } else {
+    const daysCount = state.salesRange === "7days" ? 7 : now.getDate();
+    titleEl.textContent = state.salesRange === "7days" ? "แนวโน้มยอดขาย 7 วันล่าสุด" : "แนวโน้มยอดขายรายวันเดือนนี้";
+    const monthsShort = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+    const slotMap = new Map();
+    for (let i = daysCount - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const k = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      const obj = {
+        key: k,
+        label: `${d.getDate()}`,
+        fullLabel: `${d.getDate()} ${monthsShort[d.getMonth()]}`,
+        amount: 0,
+        count: 0,
+        isNow: i === 0
+      };
+      slots.push(obj);
+      slotMap.set(k, obj);
+    }
+    stats.items.forEach(item => {
+      const d = item._dateObj;
+      const k = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      const slot = slotMap.get(k);
+      if (slot) {
+        slot.amount += item._price;
+        slot.count += 1;
+      }
+    });
+  }
+
+  let maxVal = 0;
+  let peakSlot = null;
+  slots.forEach(s => {
+    if (s.amount > maxVal) {
+      maxVal = s.amount;
+      peakSlot = s;
+    }
+  });
+
+  if (peakEl) {
+    peakEl.textContent = peakSlot && peakSlot.amount > 0
+      ? (state.salesRange === "today" || state.salesRange === "yesterday" ? `${peakSlot.label}:00 น.` : peakSlot.fullLabel)
+      : "-";
+  }
+
+  if (tooltipEl) {
+    tooltipEl.textContent = peakSlot && peakSlot.amount > 0
+      ? `พีคสุด ${peakSlot.fullLabel} • ฿${formatBaht(peakSlot.amount)}`
+      : "ยังไม่มีรายการขาย";
+  }
+
+  const barsHtml = slots.map((s, idx) => {
+    const pct = maxVal > 0 ? Math.max(s.amount > 0 ? 8 : 2, Math.round((s.amount / maxVal) * 100)) : 3;
+    const isPeak = peakSlot && s.key === peakSlot.key && s.amount > 0;
+    return `
+      <div class="chart-col ${s.isNow ? "is-now" : ""}" data-slot-idx="${idx}" title="${escapeHtml(s.fullLabel)}: ฿${formatBaht(s.amount)} (${s.count} จอ)">
+        <div class="chart-bar-track">
+          <div class="chart-bar-fill ${s.amount === 0 ? "zero" : ""} ${isPeak ? "peak" : ""}" style="height: ${pct}%;"></div>
+        </div>
+        <span class="chart-lbl">${escapeHtml(s.label)}</span>
+      </div>
+    `;
+  }).join("");
+
+  container.innerHTML = `<div class="chart-bars-stage">${barsHtml}</div>`;
+
+  // Interactive hover/tap readout
+  container.querySelectorAll(".chart-col").forEach(col => {
+    const activate = () => {
+      const idx = parseInt(col.dataset.slotIdx, 10);
+      const s = slots[idx];
+      if (!s) return;
+      container.querySelectorAll(".chart-col.selected").forEach(c => c.classList.remove("selected"));
+      col.classList.add("selected");
+      if (tooltipEl) {
+        tooltipEl.textContent = `${s.fullLabel} • ฿${formatBaht(s.amount)} (${s.count} จอ)`;
+      }
+    };
+    col.addEventListener("mouseenter", activate);
+    col.addEventListener("click", activate);
+  });
+}
+
+function renderAppRevenueBreakdown(stats) {
+  const listEl = document.getElementById("app-revenue-list");
+  const badgeEl = document.getElementById("app-rev-count-badge");
+  if (!listEl) return;
+
+  const sorted = Object.values(stats.appMap).sort((a, b) => b.amount - a.amount || b.count - a.count);
+  if (badgeEl) badgeEl.textContent = `${sorted.length} แอป`;
+
+  if (sorted.length === 0) {
+    listEl.innerHTML = `<div class="empty-mini">📭 ยังไม่มียอดขายในช่วงเวลานี้</div>`;
+    return;
+  }
+
+  listEl.innerHTML = sorted.map(row => {
+    const pct = stats.totalRevenue > 0 ? Math.round((row.amount / stats.totalRevenue) * 100) : 0;
+    return `
+      <div class="app-rev-row">
+        <div class="app-rev-top">
+          <div class="app-rev-left">
+            ${renderAppLogo(row.appObj || row.appName)}
+            <span class="app-rev-name">${escapeHtml(row.appName)}</span>
+            <span class="app-rev-cnt">${row.count} จอ</span>
+          </div>
+          <div class="app-rev-right">
+            <span class="app-rev-amt">฿${formatBaht(row.amount)}</span>
+            <span class="app-rev-pct">(${pct}%)</span>
+          </div>
+        </div>
+        <div class="neon-bar-bg">
+          <div class="neon-bar-fill" style="width:${Math.max(pct, 2)}%; background: linear-gradient(90deg, ${row.color}, #38bdf8); box-shadow: 0 0 12px ${row.color}66;"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderSalesFeed(items) {
+  const listEl = document.getElementById("sales-feed-list");
+  const countEl = document.getElementById("sales-feed-count");
+  const moreWrap = document.getElementById("sales-feed-more-wrap");
+  if (!listEl) return;
+
+  const q = state.salesSearch.trim().toLowerCase();
+  const filtered = q
+    ? items.filter(b =>
+        `${b.app_name || ""} ${b.package_name || ""} ${b.customer_name || ""}`.toLowerCase().includes(q)
+      )
+    : items;
+
+  if (countEl) countEl.textContent = `${filtered.length} รายการ`;
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-mini">📭 ไม่มีรายการขายที่ตรงกับเงื่อนไข</div>`;
+    if (moreWrap) moreWrap.style.display = "none";
+    return;
+  }
+
+  const sliced = filtered.slice(0, state.salesFeedLimit);
+  listEl.innerHTML = sliced.map(b => {
+    const appObj = state.apps.find(a => a.display_name === b.app_name || a.name === b.app_name);
+    const theme = getAppTheme(appObj || b.app_name);
+    return `
+      <div class="sale-tx-row" style="border-left-color: ${theme.color};">
+        <div class="sale-tx-left">
+          ${renderAppLogo(appObj || b.app_name, "md")}
+          <div class="sale-tx-info">
+            <div class="sale-tx-title-line">
+              <span class="sale-tx-app">${escapeHtml(b.app_name || "อื่นๆ")}</span>
+              <span class="sale-tx-pkg">${escapeHtml(b.package_name || "-")}</span>
+            </div>
+            <div class="sale-tx-cust">👤 ${escapeHtml(b.customer_name || "ลูกค้าทั่วไป")}</div>
+          </div>
+        </div>
+        <div class="sale-tx-right">
+          <div class="sale-tx-price">+฿${formatBaht(b._price)}</div>
+          <div class="sale-tx-time">🕒 ${escapeHtml(formatThaiDateTime(b._dateObj))}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  if (moreWrap) {
+    moreWrap.style.display = filtered.length > state.salesFeedLimit ? "block" : "none";
+  }
+}
+
+// ============================================================================
+// Render TAB 2: Ready-to-Sell Stock per App (Excludes Broken)
+// ============================================================================
+function renderStockTab(stockStats) {
+  document.getElementById("stock-total-accounts").textContent = stockStats.totalReadyAccounts.toLocaleString();
+  document.getElementById("stock-total-screens").textContent = stockStats.totalReadyScreens.toLocaleString();
+  document.getElementById("stock-ready-apps").textContent = stockStats.readyAppsCount.toLocaleString();
+  document.getElementById("stock-low-apps").textContent = stockStats.lowAppsCount.toLocaleString();
+  document.getElementById("stock-broken-excluded-pill").textContent =
+    `🛡️ ตัดออกแล้ว ${stockStats.totalBrokenAccounts} บัญชีมีปัญหา`;
+
+  const grid = document.getElementById("stock-apps-grid");
+  if (!grid) return;
+
+  const q = state.stockSearch.trim().toLowerCase();
+  const filtered = stockStats.appsSummary.filter(app => {
+    if (q && !app.appName.toLowerCase().includes(q)) return false;
+    if (state.stockFilter === "low") return app.accountCount <= state.lowStockThreshold;
+    if (state.stockFilter === "ready") return app.accountCount > 0;
+    if (state.stockFilter === "requested") return app.requestedQty > 0;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">ไม่พบแอปพลิเคชันตามตัวกรองที่เลือก</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(app => {
+    const isEmpty = app.accountCount === 0;
+    const isLow = !isEmpty && app.accountCount <= state.lowStockThreshold;
+    const cardState = isEmpty ? "status-empty" : (isLow ? "status-low" : "");
+    const statusBadge = isEmpty
+      ? `<span class="stock-status-tag empty">🔴 หมดสต็อก</span>`
+      : isLow
+        ? `<span class="stock-status-tag low">⚠️ ใกล้หมด</span>`
+        : `<span class="stock-status-tag healthy">✅ พร้อมขาย</span>`;
+
+    const reqBadge = app.requestedQty > 0
+      ? `<button type="button" class="stock-req-tag" data-jump-req-app="${escapeHtml(app.appId || app.appName)}">📥 ขอเพิ่ม +${app.requestedQty}</button>`
+      : "";
+
+    const numClass = isEmpty ? "rose" : (isLow ? "amber" : "emerald");
+    const pkgHtml = app.packages.length > 0
+      ? `<div class="stock-pkg-list">${app.packages.slice(0, 4).map(p => `
+          <div class="stock-pkg-item">
+            <span class="stock-pkg-name">• ${escapeHtml(p.pkgName)}</span>
+            <span class="stock-pkg-qty">${p.accounts} บัญชี (${p.screens} จอ)</span>
+          </div>
+        `).join("")}${app.packages.length > 4 ? `<div class="stock-pkg-item" style="color:var(--text-dim);">+ อีก ${app.packages.length - 4} แพ็กเกจ</div>` : ""}</div>`
+      : `<div class="stock-pkg-list"><div class="stock-pkg-item" style="color:var(--text-dim);">ไม่มีบัญชีพร้อมขายในขณะนี้</div></div>`;
+
+    const brokenNote = app.brokenCount > 0 ? `ตัดติดปัญหาออก ${app.brokenCount}` : "ไม่มีบัญชีติดปัญหา";
+
+    return `
+      <div class="stock-app-card ${cardState}">
+        <div class="stock-app-head">
+          ${renderAppLogo(app.appObj || app.appName, "lg")}
+          <div class="stock-app-meta">
+            <div class="stock-app-name">${escapeHtml(app.appName)}</div>
+            <div class="stock-app-badges">
+              ${statusBadge}
+              ${reqBadge}
+            </div>
+          </div>
+        </div>
+
+        <div class="stock-numbers-row">
+          <div class="stock-num-box">
+            <span class="stock-num-val ${numClass}">${app.accountCount}</span>
+            <span class="stock-num-lbl">บัญชีพร้อมขาย</span>
+          </div>
+          <div class="stock-num-box">
+            <span class="stock-num-val sky">${app.screenCount}</span>
+            <span class="stock-num-lbl">จอว่างพร้อมส่ง</span>
+          </div>
+        </div>
+
+        ${pkgHtml}
+
+        <div class="stock-app-footer">
+          <span>${brokenNote}</span>
+          <button type="button" class="mini-action-link" data-create-req-app="${escapeHtml(app.appId)}">+ จดคำขอเพิ่ม</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ============================================================================
+// Render TAB 3: Restock Requests Hub
+// ============================================================================
+function renderRequestsTab(allRestockReqs, activeRestockReqs) {
+  const fulfilledReqs = allRestockReqs.filter(r => r.status === "fulfilled");
+  document.getElementById("chip-cnt-active").textContent = activeRestockReqs.length;
+  document.getElementById("chip-cnt-fulfilled").textContent = fulfilledReqs.length;
+  document.getElementById("chip-cnt-all").textContent = allRestockReqs.length;
+
+  // 1. Aggregated Summary By App (only active requests)
+  const totalActiveQty = activeRestockReqs.reduce((s, r) => s + (r.quantity || 1), 0);
+  document.getElementById("req-summary-total-badge").textContent = `รวม ${totalActiveQty} บัญชี (${activeRestockReqs.length} คำขอ)`;
+
+  const byAppMap = new Map();
+  activeRestockReqs.forEach(r => {
+    const key = (r.app_id || r.app_name || "other").toLowerCase();
+    if (!byAppMap.has(key)) {
+      const appObj = state.apps.find(a => a.id === r.app_id || a.display_name === r.app_name || a.name === r.app_name);
+      byAppMap.set(key, {
+        key,
+        appId: r.app_id || "",
+        appName: r.app_name,
+        appObj,
+        qty: 0,
+        count: 0,
+        hasUrgent: false
+      });
+    }
+    const g = byAppMap.get(key);
+    g.qty += (r.quantity || 1);
+    g.count += 1;
+    if (r.urgency === "urgent") g.hasUrgent = true;
+  });
+
+  const summaryEl = document.getElementById("req-by-app-summary");
+  const groups = Array.from(byAppMap.values()).sort((a, b) => (b.hasUrgent - a.hasUrgent) || (b.qty - a.qty));
+
+  if (groups.length === 0) {
+    summaryEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">🎉 เยี่ยมมาก! ไม่มีคำขอบัญชีเพิ่มค้างอยู่เลยครับ</div>`;
+  } else {
+    summaryEl.innerHTML = groups.map(g => {
+      const isSelected = state.reqAppFilter && state.reqAppFilter === g.key;
+      return `
+        <button type="button" class="req-app-pill-card ${isSelected ? "active" : ""}" data-filter-req-app="${escapeHtml(g.key)}" data-filter-req-name="${escapeHtml(g.appName)}">
+          ${renderAppLogo(g.appObj || g.appName, "md")}
+          <div class="req-app-pill-info">
+            <div class="req-app-pill-name">${escapeHtml(g.appName)} ${g.hasUrgent ? "🔥" : ""}</div>
+            <div class="req-app-pill-sub">${g.count} คำขอค้าง</div>
+          </div>
+          <div class="req-app-pill-qty">+${g.qty}</div>
+        </button>
+      `;
+    }).join("");
+  }
+
+  // Filter indicator
+  const filterPill = document.getElementById("req-app-filter-pill");
+  if (state.reqAppFilter) {
+    const matchedGroup = groups.find(g => g.key === state.reqAppFilter);
+    document.getElementById("req-app-filter-name").textContent = matchedGroup ? matchedGroup.appName : state.reqAppFilter;
+    filterPill.style.display = "inline-flex";
+  } else {
+    filterPill.style.display = "none";
+  }
+
+  // 2. Render Request Cards List
+  let list = allRestockReqs;
+  if (state.reqStatusFilter === "active") {
+    list = activeRestockReqs;
+  } else if (state.reqStatusFilter === "fulfilled") {
+    list = fulfilledReqs;
+  }
+
+  if (state.reqAppFilter) {
+    list = list.filter(r => ((r.app_id || r.app_name || "other").toLowerCase() === state.reqAppFilter));
+  }
+
+  // Sort active: urgent first, then newest
+  const urgRank = { urgent: 3, high: 2, normal: 1 };
+  list = [...list].sort((a, b) => {
+    if (state.reqStatusFilter === "active") {
+      const uDiff = (urgRank[b.urgency] || 1) - (urgRank[a.urgency] || 1);
+      if (uDiff !== 0) return uDiff;
+    }
+    return (parseUtcDate(b.created_at)?.getTime() || 0) - (parseUtcDate(a.created_at)?.getTime() || 0);
+  });
+
+  const feedEl = document.getElementById("requests-feed-list");
+  if (list.length === 0) {
+    feedEl.innerHTML = `<div class="glass-card empty-mini">📭 ไม่มีรายการคำขอในหมวดนี้</div>`;
+    return;
+  }
+
+  const statusLabels = {
+    pending: "🟡 รอเติม",
+    processing: "🔵 กำลังจัดหา",
+    fulfilled: "🟢 เติมแล้ว"
+  };
+  const urgLabels = {
+    urgent: "🔥 ด่วนมาก",
+    high: "⚡ เร่งด่วน",
+    normal: "📦 ปกติ"
+  };
+  const sourceLabels = {
+    stock_webapp: "Webapp /stock",
+    chrome_extension: "Chrome Extension",
+    owner_dashboard: "เจ้าของร้าน"
+  };
+
+  feedEl.innerHTML = list.map(r => {
+    const appObj = state.apps.find(a => a.id === r.app_id || a.display_name === r.app_name || a.name === r.app_name);
+    const isFulfilled = r.status === "fulfilled";
+    const isProcessing = r.status === "processing";
+
+    return `
+      <div class="req-card urg-${escapeHtml(r.urgency)} status-${escapeHtml(r.status)}" data-req-id="${escapeHtml(r.id)}">
+        <div class="req-card-top">
+          <div class="req-card-app">
+            ${renderAppLogo(appObj || r.app_name, "lg")}
+            <div class="req-title-block">
+              <div class="req-app-line">
+                <span class="req-app-title">${escapeHtml(r.app_name)}</span>
+                <span class="req-qty-pill">ขอเพิ่ม +${r.quantity} บัญชี</span>
+              </div>
+              ${r.package_name ? `<div class="req-pkg-line">📦 แพ็กเกจ: ${escapeHtml(r.package_name)}</div>` : ""}
+            </div>
+          </div>
+          <div class="req-status-col">
+            <span class="badge-pill ${escapeHtml(r.status)}">${statusLabels[r.status] || r.status}</span>
+            <span class="badge-pill urg-${escapeHtml(r.urgency)}">${urgLabels[r.urgency] || "📦 ปกติ"}</span>
+          </div>
+        </div>
+
+        ${r.note ? `<div class="req-note-box">📝 <strong>หมายเหตุแอดมิน:</strong> ${escapeHtml(r.note)}</div>` : ""}
+        ${r.owner_note ? `<div class="req-owner-reply-box">👑 <strong>ตอบกลับจากเจ้าของร้าน:</strong> ${escapeHtml(r.owner_note)}</div>` : ""}
+
+        <div class="req-meta-row">
+          <span>👤 ส่งโดย: <strong>${escapeHtml(r.requested_by)}</strong> (${sourceLabels[r.source] || r.source})</span>
+          <span>🕒 ${escapeHtml(formatThaiDateTime(r.created_at))} (${escapeHtml(formatRelativeTime(r.created_at))})</span>
+        </div>
+
+        <div class="req-actions-row">
+          ${!isFulfilled && !isProcessing ? `<button type="button" class="req-act-btn processing" data-req-action="processing" data-id="${escapeHtml(r.id)}">⏳ รับเรื่อง / กำลังจัดหา</button>` : ""}
+          ${!isFulfilled ? `<button type="button" class="req-act-btn fulfill" data-req-action="fulfill" data-id="${escapeHtml(r.id)}">✅ เติมแล้ว</button>` : ""}
+          ${!isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reply" data-id="${escapeHtml(r.id)}">💬 ตอบกลับ / อัปเดต</button>` : ""}
+          ${isFulfilled ? `<button type="button" class="req-act-btn" data-req-action="reopen" data-id="${escapeHtml(r.id)}">↩️ เปิดคำขอใหม่</button>` : ""}
+          <button type="button" class="req-act-btn danger" data-req-action="delete" data-id="${escapeHtml(r.id)}">🗑️ ลบ</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ============================================================================
+// Render TAB 4: Broken Accounts & Future Admin Issue Tickets
+// ============================================================================
+function renderIssuesTab(stockStats, issueReqs) {
+  const issueBadge = document.getElementById("issue-tickets-count-badge");
+  const issueListEl = document.getElementById("issue-tickets-list");
+  if (issueBadge) issueBadge.textContent = `${issueReqs.length} เคส`;
+
+  if (issueReqs.length === 0) {
+    issueListEl.innerHTML = `
+      <div class="future-placeholder">
+        <div class="future-placeholder-icon">🛡️</div>
+        <div class="future-placeholder-title">พร้อมรองรับระบบคำร้องบัญชีมีปัญหาจากแอดมิน</div>
+        <div class="future-placeholder-desc">
+          ฐานข้อมูลและโครงสร้างหน้านี้ถูกออกแบบแยกหมวดไว้เรียบร้อยแล้ว เมื่อเปิดใช้งานฟีเจอร์ส่งคำร้องปัญหาในเฟสถัดไป เคสแจ้งซ่อม/เคลมทั้งหมดจากแอดมินจะแสดงและอัปเดตสถานะได้ที่นี่โดยไม่ปนกับแชท LINE
+        </div>
+      </div>
+    `;
+  } else {
+    issueListEl.innerHTML = issueReqs.map(r => `
+      <div class="req-card">
+        <div class="req-card-top">
+          <div class="req-card-app">
+            ${renderAppLogo(r.app_name, "md")}
+            <div class="req-title-block">
+              <div class="req-app-title">${escapeHtml(r.app_name)}</div>
+              <div class="req-pkg-line">${escapeHtml(r.note || "แจ้งปัญหาบัญชี")}</div>
+            </div>
+          </div>
+          <span class="badge-pill ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  // Live Broken Accounts Snapshot from DB
+  const brokenBadge = document.getElementById("broken-accounts-count-badge");
+  const brokenListEl = document.getElementById("broken-accounts-list");
+  const brokenList = stockStats.brokenAccountsList || [];
+  if (brokenBadge) brokenBadge.textContent = `${brokenList.length} บัญชี`;
+
+  if (brokenList.length === 0) {
+    brokenListEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">✅ ยอดเยี่ยม! ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</div>`;
+  } else {
+    brokenListEl.innerHTML = brokenList.map(b => `
+      <div class="broken-row">
+        <div class="broken-left">
+          ${renderAppLogo(b.appObj || b.appName, "md")}
+          <div>
+            <div class="broken-email">${escapeHtml(b.email)}</div>
+            <div class="broken-sub">${escapeHtml(b.appName)} • ติดปัญหา ${b.screensCount} จอ</div>
+          </div>
+        </div>
+        <span class="badge-pill pending">⚠️ Broken</span>
+      </div>
+    `).join("");
+  }
+}
+
+// ============================================================================
+// Modals & Interactive Actions
+// ============================================================================
+function openModal(id) {
+  document.getElementById(id)?.classList.add("open");
+}
+
+function closeModal(id) {
+  document.getElementById(id)?.classList.remove("open");
+}
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  document.querySelectorAll(".tab-view").forEach(sec => sec.classList.remove("active"));
+  document.getElementById(`tab-${tabName}`)?.classList.add("active");
+
+  document.querySelectorAll("#desktop-nav .nav-pill, #mobile-bottom-nav .mnav-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function populateOwnerRequestAppSelect(preselectAppId = "") {
+  const select = document.getElementById("owner-req-app");
+  if (!select) return;
+  const currentVal = preselectAppId || select.value;
+  select.innerHTML = (state.apps || []).map(a => {
+    const label = a.display_name || a.name;
+    return `<option value="${escapeHtml(a.id)}">${escapeHtml(label)}</option>`;
+  }).join("");
+  if (currentVal && Array.from(select.options).some(o => o.value === currentVal)) {
+    select.value = currentVal;
+  }
+  populateOwnerRequestPkgSelect();
+}
+
+function populateOwnerRequestPkgSelect() {
+  const appId = document.getElementById("owner-req-app")?.value || "";
+  const pkgSel = document.getElementById("owner-req-pkg");
+  if (!pkgSel) return;
+  const pkgs = (state.packages || []).filter(p => p.app_id === appId);
+  pkgSel.innerHTML = `<option value="">-- ไม่ระบุแพ็กเกจ / ทั่วไป --</option>` + pkgs.map(p =>
+    `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${formatBaht(p.price)}฿)</option>`
+  ).join("");
+}
+
+function openOwnerNewRequestModal(preselectAppId = "") {
+  populateOwnerRequestAppSelect(preselectAppId);
+  document.getElementById("owner-req-qty").value = "1";
+  document.getElementById("owner-req-note").value = "";
+  state.ownerNewReqUrgency = "normal";
+  document.querySelectorAll("#modal-new-request .qty-chip").forEach(c => c.classList.toggle("active", c.dataset.qty === "1"));
+  document.querySelectorAll("#owner-req-urgency-group .urg-chip").forEach(c => c.classList.toggle("active", c.dataset.urgency === "normal"));
+  openModal("modal-new-request");
+}
+
+function openReplyModal(reqObj) {
+  state.replyTargetRequest = reqObj;
+  document.getElementById("reply-modal-title").textContent = `อัปเดตคำขอ: ${reqObj.app_name}`;
+  document.getElementById("reply-request-summary").innerHTML = `
+    <strong>${escapeHtml(reqObj.app_name)}</strong> • ขอเพิ่ม <strong>+${reqObj.quantity} บัญชี</strong>
+    ${reqObj.package_name ? `<div style="font-size:12px; color:var(--sky); margin-top:2px;">แพ็กเกจ: ${escapeHtml(reqObj.package_name)}</div>` : ""}
+    ${reqObj.note ? `<div style="font-size:12px; color:var(--text-muted); margin-top:4px;">หมายเหตุแอดมิน: ${escapeHtml(reqObj.note)}</div>` : ""}
+  `;
+  document.getElementById("reply-owner-note").value = reqObj.owner_note || "";
+  openModal("modal-reply-request");
+}
+
+async function handleRequestStatusAction(reqId, action) {
+  const reqObj = state.requests.find(r => r.id === reqId);
+  if (!reqObj) return;
+
+  if (action === "reply") {
+    openReplyModal(reqObj);
+    return;
+  }
+
+  try {
+    if (action === "processing") {
+      await updateOwnerRequestInD1(reqObj, { status: "processing" });
+      showToast(`⏳ อัปเดต "${reqObj.app_name}" เป็นกำลังจัดหาแล้ว`, "info");
+    } else if (action === "fulfill") {
+      await updateOwnerRequestInD1(reqObj, { status: "fulfilled", owner_note: reqObj.owner_note || "เติมเข้าคลังเรียบร้อยแล้ว ✅" });
+      showToast(`✅ ทำเครื่องหมาย "${reqObj.app_name} (+${reqObj.quantity})" เติมแล้ว!`, "success");
+    } else if (action === "reopen") {
+      await updateOwnerRequestInD1(reqObj, { status: "pending" });
+      showToast(`↩️ เปิดคำขอ "${reqObj.app_name}" ใหม่อีกครั้ง`, "info");
+    } else if (action === "delete") {
+      if (!confirm(`ต้องการลบคำขอ "${reqObj.app_name} (+${reqObj.quantity} บัญชี)" ใช่หรือไม่?`)) return;
+      await deleteOwnerRequestInD1(reqObj);
+      showToast("🗑️ ลบรายการคำขอเรียบร้อย", "info");
+    }
+    await loadAllData(true);
+  } catch (err) {
+    showToast("❌ ดำเนินการไม่สำเร็จ: " + (err.message || err), "error");
+  }
+}
+
+async function copyShoppingListSummary() {
+  const active = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
+  if (active.length === 0) {
+    showToast("🎉 ไม่มีรายการคำขอค้างให้คัดลอกครับ", "info");
+    return;
+  }
+  const byApp = new Map();
+  active.forEach(r => {
+    const key = r.app_name;
+    if (!byApp.has(key)) byApp.set(key, { appName: key, qty: 0, details: [] });
+    const g = byApp.get(key);
+    g.qty += (r.quantity || 1);
+    const parts = [`+${r.quantity}`];
+    if (r.package_name) parts.push(r.package_name);
+    if (r.urgency === "urgent") parts.push("🔥ด่วนมาก");
+    if (r.note) parts.push(`(${r.note})`);
+    g.details.push(parts.join(" "));
+  });
+
+  const nowStr = formatThaiDateTime(new Date());
+  let text = `📋 สรุปรายการบัญชีที่ต้องเติม (${nowStr})\n────────────────────\n`;
+  let grandTotal = 0;
+  Array.from(byApp.values())
+    .sort((a, b) => b.qty - a.qty)
+    .forEach((g, idx) => {
+      grandTotal += g.qty;
+      text += `${idx + 1}. ${g.appName}: ${g.qty} บัญชี\n   ↳ ${g.details.join(" | ")}\n`;
+    });
+  text += `────────────────────\nรวมทั้งหมด ${grandTotal} บัญชี (${active.length} คำขอ)`;
+
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("📋 คัดลอกสรุปรายการต้องเติมเรียบร้อย!", "success");
+  } catch (e) {
+    showToast("⚠️ คัดลอกไม่สำเร็จ กรุณาลองใหม่", "error");
+  }
+}
+
+// ============================================================================
+// Live Clock & Initialization
+// ============================================================================
+function startLiveClock() {
+  const clockEl = document.getElementById("live-clock-text");
+  const tick = () => {
+    if (!clockEl) return;
+    const now = new Date();
+    clockEl.textContent = now.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+
+function bindEvents() {
+  // PIN Keypad clicks
+  document.getElementById("pin-keypad")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".pin-key");
+    if (!btn) return;
+    if (btn.dataset.digit !== undefined) {
+      handlePinInput(btn.dataset.digit);
+    } else if (btn.dataset.action === "backspace") {
+      state.enteredPin = state.enteredPin.slice(0, -1);
+      updatePinDotsUI(false);
+    } else if (btn.dataset.action === "clear") {
+      state.enteredPin = "";
+      updatePinDotsUI(false);
+    }
+  });
+
+  // Physical keyboard for PIN Lock
+  document.addEventListener("keydown", (e) => {
+    if (state.isUnlocked) return;
+    if (/^\d$/.test(e.key)) {
+      handlePinInput(e.key);
+    } else if (e.key === "Backspace") {
+      state.enteredPin = state.enteredPin.slice(0, -1);
+      updatePinDotsUI(false);
+    } else if (e.key === "Escape") {
+      state.enteredPin = "";
+      updatePinDotsUI(false);
+    }
+  });
+
+  // Navigation (Desktop + Mobile)
+  document.querySelectorAll("#desktop-nav .nav-pill, #mobile-bottom-nav .mnav-btn").forEach(btn => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // Overview KPI shortcuts
+  document.getElementById("kpi-card-stock")?.addEventListener("click", () => switchTab("stock"));
+  document.getElementById("kpi-card-requests")?.addEventListener("click", () => switchTab("requests"));
+  document.getElementById("btn-jump-requests")?.addEventListener("click", () => switchTab("requests"));
+
+  // Header buttons
+  const soundBtn = document.getElementById("btn-toggle-sound");
+  const updateSoundBtnUI = () => {
+    if (!soundBtn) return;
+    soundBtn.classList.toggle("active", state.soundEnabled);
+    document.getElementById("sound-icon-span").textContent = state.soundEnabled ? "🔔" : "🔕";
+  };
+  updateSoundBtnUI();
+  soundBtn?.addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    localStorage.setItem(LS_SOUND_KEY, String(state.soundEnabled));
+    updateSoundBtnUI();
+    showToast(state.soundEnabled ? "🔔 เปิดเสียงแจ้งเตือนแล้ว" : "🔕 ปิดเสียงแจ้งเตือนแล้ว", "info");
+    if (state.soundEnabled) playNotificationChime("sale");
+  });
+
+  document.getElementById("btn-manual-refresh")?.addEventListener("click", () => loadAllData(true));
+  document.getElementById("btn-lock-now")?.addEventListener("click", lockAppNow);
+
+  document.getElementById("btn-open-settings")?.addEventListener("click", () => {
+    document.getElementById("pin-change-current").value = "";
+    document.getElementById("pin-change-new").value = "";
+    document.getElementById("pin-change-confirm").value = "";
+    document.getElementById("setting-low-threshold").value = String(state.lowStockThreshold);
+    updateStorageModeBadges();
+    openModal("modal-settings");
+  });
+
+  // Modal Close Buttons & Overlay Clicks
+  document.querySelectorAll("[data-close-modal]").forEach(btn => {
+    btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll(".modal-overlay").forEach(ov => {
+    ov.addEventListener("click", (e) => {
+      if (e.target === ov) ov.classList.remove("open");
+    });
+  });
+
+  // Sales Range Tabs
+  document.getElementById("sales-range-tabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".range-btn");
+    if (!btn) return;
+    state.salesRange = btn.dataset.range;
+    state.salesFeedLimit = 30;
+    document.querySelectorAll("#sales-range-tabs .range-btn").forEach(b => b.classList.toggle("active", b === btn));
+    const stockStats = computeReadyStockStats();
+    const activeReqs = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
+    renderOverviewTab(stockStats, activeReqs);
+  });
+
+  // Sales Search & Load More
+  document.getElementById("sales-search-input")?.addEventListener("input", (e) => {
+    state.salesSearch = e.target.value;
+    state.salesFeedLimit = 30;
+    const stats = computeSalesStats(state.bindings, state.apps, state.packages, state.salesRange);
+    renderSalesFeed(stats.items);
+  });
+  document.getElementById("btn-sales-load-more")?.addEventListener("click", () => {
+    state.salesFeedLimit += 40;
+    const stats = computeSalesStats(state.bindings, state.apps, state.packages, state.salesRange);
+    renderSalesFeed(stats.items);
+  });
+
+  // Stock Filter & Search & Card Actions
+  document.getElementById("stock-filter-chips")?.addEventListener("click", (e) => {
+    const chip = e.target.closest(".filter-chip");
+    if (!chip) return;
+    state.stockFilter = chip.dataset.filter;
+    document.querySelectorAll("#stock-filter-chips .filter-chip").forEach(c => c.classList.toggle("active", c === chip));
+    renderStockTab(computeReadyStockStats());
+  });
+  document.getElementById("stock-search-input")?.addEventListener("input", (e) => {
+    state.stockSearch = e.target.value;
+    renderStockTab(computeReadyStockStats());
+  });
+  document.getElementById("stock-apps-grid")?.addEventListener("click", (e) => {
+    const reqJump = e.target.closest("[data-jump-req-app]");
+    if (reqJump) {
+      state.reqAppFilter = reqJump.dataset.jumpReqApp.toLowerCase();
+      state.reqStatusFilter = "active";
+      switchTab("requests");
+      renderAllViews();
+      return;
+    }
+    const createBtn = e.target.closest("[data-create-req-app]");
+    if (createBtn) {
+      openOwnerNewRequestModal(createBtn.dataset.createReqApp);
+    }
+  });
+
+  // Requests Tab Controls
+  document.getElementById("btn-copy-shopping-list")?.addEventListener("click", copyShoppingListSummary);
+  document.getElementById("btn-owner-new-request")?.addEventListener("click", () => openOwnerNewRequestModal());
+
+  document.getElementById("req-by-app-summary")?.addEventListener("click", (e) => {
+    const card = e.target.closest("[data-filter-req-app]");
+    if (!card) return;
+    const key = card.dataset.filterReqApp;
+    state.reqAppFilter = (state.reqAppFilter === key) ? "" : key;
+    const restockReqs = state.requests.filter(r => r.request_type !== "issue");
+    const activeReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
+    renderRequestsTab(restockReqs, activeReqs);
+  });
+
+  document.getElementById("btn-clear-req-app-filter")?.addEventListener("click", () => {
+    state.reqAppFilter = "";
+    const restockReqs = state.requests.filter(r => r.request_type !== "issue");
+    const activeReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
+    renderRequestsTab(restockReqs, activeReqs);
+  });
+
+  document.getElementById("req-status-chips")?.addEventListener("click", (e) => {
+    const chip = e.target.closest(".filter-chip");
+    if (!chip) return;
+    state.reqStatusFilter = chip.dataset.status;
+    document.querySelectorAll("#req-status-chips .filter-chip").forEach(c => c.classList.toggle("active", c === chip));
+    const restockReqs = state.requests.filter(r => r.request_type !== "issue");
+    const activeReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
+    renderRequestsTab(restockReqs, activeReqs);
+  });
+
+  document.getElementById("requests-feed-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-req-action]");
+    if (!btn) return;
+    handleRequestStatusAction(btn.dataset.id, btn.dataset.reqAction);
+  });
+
+  // Settings: Change PIN
+  document.getElementById("btn-save-new-pin")?.addEventListener("click", async () => {
+    const cur = (document.getElementById("pin-change-current").value || "").trim();
+    const next = (document.getElementById("pin-change-new").value || "").trim();
+    const conf = (document.getElementById("pin-change-confirm").value || "").trim();
+
+    if (cur !== state.currentPin) {
+      showToast("❌ รหัส PIN ปัจจุบันไม่ถูกต้อง", "error");
+      return;
+    }
+    if (!/^\d{4}$/.test(next)) {
+      showToast("⚠️ รหัส PIN ใหม่ต้องเป็นตัวเลข 4 หลักเท่านั้น", "warning");
+      return;
+    }
+    if (next !== conf) {
+      showToast("⚠️ ยืนยันรหัส PIN ใหม่ไม่ตรงกัน", "warning");
+      return;
+    }
+
+    const btn = document.getElementById("btn-save-new-pin");
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังบันทึกรหัส PIN...";
+
+    state.currentPin = next;
+    localStorage.setItem(LS_PIN_KEY, next);
+    const synced = await saveOwnerSettingsToD1({ pin: next });
+
+    btn.disabled = false;
+    btn.textContent = "💾 บันทึกรหัส PIN ใหม่ (ซิงก์ทุกอุปกรณ์)";
+    closeModal("modal-settings");
+    showToast(synced ? "🔐 เปลี่ยนรหัส PIN และซิงก์ขึ้นคลาวด์สำเร็จ!" : "🔐 เปลี่ยนรหัส PIN ในเครื่องนี้เรียบร้อยแล้ว", "success");
+  });
+
+  // Settings: Save Low Stock Threshold
+  document.getElementById("btn-save-threshold")?.addEventListener("click", async () => {
+    const val = Math.max(0, parseInt(document.getElementById("setting-low-threshold").value || "2", 10));
+    state.lowStockThreshold = val;
+    localStorage.setItem(LS_THRESHOLD_KEY, String(val));
+    await saveOwnerSettingsToD1({ lowStockThreshold: val });
+    renderAllViews();
+    showToast(`⚠️ ตั้งค่าเตือนสต็อกใกล้หมดที่ ≤ ${val} บัญชีเรียบร้อย`, "success");
+  });
+
+  // Owner Create Request Modal Controls
+  document.getElementById("owner-req-app")?.addEventListener("change", populateOwnerRequestPkgSelect);
+  document.querySelectorAll("#modal-new-request .qty-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      document.getElementById("owner-req-qty").value = chip.dataset.qty;
+      document.querySelectorAll("#modal-new-request .qty-chip").forEach(c => c.classList.toggle("active", c === chip));
+    });
+  });
+  document.querySelectorAll("#owner-req-urgency-group .urg-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      state.ownerNewReqUrgency = chip.dataset.urgency;
+      document.querySelectorAll("#owner-req-urgency-group .urg-chip").forEach(c => c.classList.toggle("active", c === chip));
+    });
+  });
+  document.getElementById("btn-submit-owner-req")?.addEventListener("click", async () => {
+    const appId = document.getElementById("owner-req-app").value;
+    const appObj = state.apps.find(a => a.id === appId);
+    if (!appObj) {
+      showToast("⚠️ กรุณาเลือกแอปพลิเคชัน", "warning");
+      return;
+    }
+    const pkgId = document.getElementById("owner-req-pkg").value;
+    const pkgObj = pkgId ? state.packages.find(p => p.id === pkgId) : null;
+    const qty = Math.max(1, parseInt(document.getElementById("owner-req-qty").value || "1", 10));
+    const note = document.getElementById("owner-req-note").value.trim();
+
+    const btn = document.getElementById("btn-submit-owner-req");
+    btn.disabled = true;
+    btn.textContent = "⏳ กำลังบันทึก...";
+    try {
+      await createOwnerRequestInD1({
+        app_id: appObj.id,
+        app_name: appObj.display_name || appObj.name,
+        package_id: pkgObj ? pkgObj.id : "",
+        package_name: pkgObj ? pkgObj.name : "",
+        quantity: qty,
+        urgency: state.ownerNewReqUrgency,
+        note,
+        requested_by: "เจ้าของร้าน",
+        source: "owner_dashboard"
+      });
+      closeModal("modal-new-request");
+      showToast(`📥 บันทึกคำขอ ${appObj.display_name || appObj.name} (+${qty} บัญชี) เรียบร้อย!`, "success");
+      await loadAllData(true);
+    } catch (err) {
+      showToast("❌ บันทึกไม่สำเร็จ: " + (err.message || err), "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "📤 บันทึกคำขอเติมบัญชี";
+    }
+  });
+
+  // Reply / Update Status Modal Controls
+  document.querySelectorAll("#modal-reply-request .qr-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      document.getElementById("reply-owner-note").value = pill.dataset.note;
+    });
+  });
+
+  const submitReplyStatus = async (newStatus) => {
+    const target = state.replyTargetRequest;
+    if (!target) return;
+    const ownerNote = document.getElementById("reply-owner-note").value.trim();
+    try {
+      await updateOwnerRequestInD1(target, { status: newStatus, owner_note: ownerNote });
+      closeModal("modal-reply-request");
+      showToast(newStatus === "fulfilled" ? "✅ อัปเดตเป็นเติมแล้วเรียบร้อย!" : "⏳ อัปเดตเป็นกำลังจัดหาแล้ว", "success");
+      await loadAllData(true);
+    } catch (err) {
+      showToast("❌ อัปเดตไม่สำเร็จ: " + (err.message || err), "error");
+    }
+  };
+  document.getElementById("btn-confirm-reply-processing")?.addEventListener("click", () => submitReplyStatus("processing"));
+  document.getElementById("btn-confirm-reply-fulfilled")?.addEventListener("click", () => submitReplyStatus("fulfilled"));
+
+  // Immediate refresh on tab focus
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.isUnlocked) {
+      loadAllData(false);
+    }
+  });
+}
+
+// ============================================================================
+// Bootstrap
+// ============================================================================
+document.addEventListener("DOMContentLoaded", async () => {
+  startLiveClock();
+  bindEvents();
+  await syncOwnerSettingsFromD1();
+  if (!checkSavedUnlock()) {
+    // Keep locked, wait for PIN
+  }
+});

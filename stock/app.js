@@ -19966,8 +19966,7 @@ function stockRestockHeaders() {
   return {
     "apikey": currentShop.key,
     "Authorization": `Bearer ${currentShop.key}`,
-    "Content-Type": "application/json",
-    "Cache-Control": "no-cache"
+    "Content-Type": "application/json"
   };
 }
 
@@ -20226,12 +20225,16 @@ function openStockRestockModal(defaultTab = "new") {
   document.querySelectorAll("#restock-urgency-row .restock-urg-btn").forEach(b => b.classList.toggle("active", b.dataset.urgency === "normal"));
 
   switchStockRestockTab(defaultTab);
+  overlay.style.display = "flex";
   overlay.classList.add("active");
   fetchStockRestockRequests().then(renderStockRestockStatusList);
 }
 
 function closeStockRestockModal() {
-  document.getElementById("modal-restock-request")?.classList.remove("active");
+  const overlay = document.getElementById("modal-restock-request");
+  if (!overlay) return;
+  overlay.classList.remove("active");
+  overlay.style.display = "none";
 }
 
 function initStockRestockFeature() {

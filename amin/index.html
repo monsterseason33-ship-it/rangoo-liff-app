@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#040712">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="BOSS Owner">
+  <meta name="description" content="BOSS Owner Command Center - แดชบอร์ดยอดขายเรียลไทม์ สต็อกพร้อมขาย และคำขอเพิ่มบัญชี">
+  <title>BOSS Owner Hub • ศูนย์สั่งการเจ้าของร้าน</title>
+
+  <link rel="manifest" href="/amin/manifest.json">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23050a18'/><path d='M12 44 L18 22 L32 32 L46 22 L52 44 Z' fill='%2338bdf8'/><rect x='12' y='47' width='40' height='5' rx='2.5' fill='%23a855f7'/><circle cx='32' cy='15' r='4' fill='%2334d399'/></svg>">
+  <link rel="stylesheet" href="/amin/styles.css?v=1.1">
+</head>
+
+<body>
+  <!-- Ambient Cyber Grid & Glow Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <div class="ambient-grid"></div>
+  </div>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 🔐 SECURITY PIN LOCK SCREEN (Default: 1234, Customizable & D1 Synced) -->
+  <!-- ===================================================================== -->
+  <div id="pin-lock-screen" class="pin-lock-screen active" role="dialog" aria-modal="true" aria-label="ปลดล็อกรหัสผ่านเจ้าของร้าน">
+    <div class="pin-card">
+      <div class="pin-emblem">
+        <div class="pin-emblem-ring"></div>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 17l2-10 5 4 2-6 2 6 5-4 2 10H3z" fill="currentColor" fill-opacity="0.22"/>
+          <path d="M4 20h16"/>
+        </svg>
+      </div>
+      <div class="pin-brand-tag">OWNER COMMAND CENTER</div>
+      <h1 class="pin-title">เข้าสู่ระบบเจ้าของร้าน</h1>
+      <p id="pin-subtitle" class="pin-subtitle">กรุณากรอกรหัส PIN 4 หลักเพื่อดูยอดขายและจัดการคำขอ</p>
+
+      <div id="pin-dots" class="pin-dots" aria-label="รหัส PIN">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+      <div id="pin-error-msg" class="pin-error-msg" aria-live="assertive"></div>
+
+      <div class="pin-keypad" id="pin-keypad">
+        <button type="button" class="pin-key" data-digit="1">1</button>
+        <button type="button" class="pin-key" data-digit="2">2</button>
+        <button type="button" class="pin-key" data-digit="3">3</button>
+        <button type="button" class="pin-key" data-digit="4">4</button>
+        <button type="button" class="pin-key" data-digit="5">5</button>
+        <button type="button" class="pin-key" data-digit="6">6</button>
+        <button type="button" class="pin-key" data-digit="7">7</button>
+        <button type="button" class="pin-key" data-digit="8">8</button>
+        <button type="button" class="pin-key" data-digit="9">9</button>
+        <button type="button" class="pin-key pin-key-action" data-action="clear" title="ล้างทั้งหมด">ล้าง</button>
+        <button type="button" class="pin-key" data-digit="0">0</button>
+        <button type="button" class="pin-key pin-key-action" data-action="backspace" title="ลบตัวล่าสุด">⌫</button>
+      </div>
+
+      <label class="pin-remember-row">
+        <input type="checkbox" id="pin-remember-checkbox" checked>
+        <span>จำการเข้าสู่ระบบบนอุปกรณ์นี้ 12 ชั่วโมง</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 🚀 MAIN OWNER APPLICATION SHELL                                       -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="app-shell is-locked">
+
+    <!-- Sticky Glass Header -->
+    <header class="owner-header">
+      <div class="header-inner">
+        <div class="brand-cluster">
+          <div class="brand-logo-box">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 17l2-10 5 4 2-6 2 6 5-4 2 10H3z" fill="currentColor" fill-opacity="0.24"/>
+              <path d="M4 20h16"/>
+            </svg>
+          </div>
+          <div class="brand-meta">
+            <div class="brand-title-line">
+              <span class="brand-name">BOSS OWNER</span>
+              <span id="live-sync-pill" class="live-pill is-syncing" title="สถานะการซิงก์แบบเรียลไทม์">
+                <span class="live-dot"></span>
+                <span id="live-sync-text">กำลังเชื่อมต่อ...</span>
+              </span>
+            </div>
+            <div class="brand-subline">
+              <span id="live-clock-text">--:--:--</span>
+              <span class="meta-sep">•</span>
+              <span id="storage-mode-badge" class="storage-badge">Cloudflare D1 Live</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Desktop Navigation Pills -->
+        <nav class="desktop-nav" id="desktop-nav" aria-label="เมนูหลัก">
+          <button type="button" class="nav-pill active" data-tab="overview">
+            <span class="nav-ico">⚡</span>
+            <span>ยอดขายสด</span>
+          </button>
+          <button type="button" class="nav-pill" data-tab="stock">
+            <span class="nav-ico">📦</span>
+            <span>สต็อกพร้อมขาย</span>
+            <span id="nav-badge-lowstock" class="nav-badge amber" style="display:none;">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-tab="requests">
+            <span class="nav-ico">📥</span>
+            <span>คำขอบัญชีเพิ่ม</span>
+            <span id="nav-badge-requests" class="nav-badge rose" style="display:none;">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-tab="issues">
+            <span class="nav-ico">🛠️</span>
+            <span>บัญชีมีปัญหา</span>
+            <span id="nav-badge-issues" class="nav-badge violet" style="display:none;">0</span>
+          </button>
+        </nav>
+
+        <!-- Header Utility Actions -->
+        <div class="header-tools">
+          <button type="button" id="btn-toggle-sound" class="tool-icon-btn active" title="เสียงแจ้งเตือนเมื่อมียอดขายหรือคำขอใหม่">
+            <span id="sound-icon-span">🔔</span>
+          </button>
+          <button type="button" id="btn-manual-refresh" class="tool-icon-btn" title="รีเฟรชข้อมูลทันที">
+            <span class="refresh-spin-icon">🔄</span>
+          </button>
+          <button type="button" id="btn-open-settings" class="tool-icon-btn" title="ตั้งค่าระบบและเปลี่ยนรหัส PIN">
+            <span>⚙️</span>
+          </button>
+          <button type="button" id="btn-lock-now" class="tool-icon-btn danger-hover" title="ล็อกหน้าจอทันที">
+            <span>🔒</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Dashboard Container -->
+    <main class="owner-main">
+
+      <!-- ================================================================= -->
+      <!-- TAB 1: ⚡ REAL-TIME SALES & EXECUTIVE OVERVIEW                    -->
+      <!-- ================================================================= -->
+      <section id="tab-overview" class="tab-view active">
+
+        <!-- Period Selector & Quick Alert Strip -->
+        <div class="section-toolbar">
+          <div class="range-segmented" id="sales-range-tabs">
+            <button type="button" class="range-btn active" data-range="today">วันนี้ (สด)</button>
+            <button type="button" class="range-btn" data-range="yesterday">เมื่อวาน</button>
+            <button type="button" class="range-btn" data-range="7days">7 วัน</button>
+            <button type="button" class="range-btn" data-range="month">เดือนนี้</button>
+          </div>
+          <div class="toolbar-right-links">
+            <a href="/stock/" target="_blank" rel="noopener" class="quick-link-chip" title="เปิดหน้าจัดการสต็อก /stock/">
+              <span>📦 เปิดหน้า /stock</span>
+              <span>↗</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Pending Request Live Alert Banner (Auto-shows when requests > 0) -->
+        <div id="overview-request-alert" class="urgent-banner" style="display:none;">
+          <div class="urgent-banner-left">
+            <div class="urgent-pulse-icon">📥</div>
+            <div>
+              <div id="overview-request-alert-title" class="urgent-title">มีคำขอบัญชีเพิ่มจากแอดมิน</div>
+              <div id="overview-request-alert-sub" class="urgent-sub">แตะเพื่อดูรายการแยกตามแอปและจัดการทันที</div>
+            </div>
+          </div>
+          <button type="button" id="btn-jump-requests" class="urgent-cta-btn">ดูคำขอ →</button>
+        </div>
+
+        <!-- Futuristic Hero Sales Bento Grid -->
+        <div class="hero-bento-grid">
+
+          <!-- Primary Hero Revenue Card -->
+          <div class="glass-card hero-revenue-card">
+            <div class="hero-card-glow"></div>
+            <div class="hero-top-row">
+              <div class="hero-label-wrap">
+                <span class="hero-eyebrow" id="hero-period-label">ยอดขายรวมวันนี้ (REAL-TIME)</span>
+                <span id="hero-date-label" class="hero-date-sub">กำลังโหลด...</span>
+              </div>
+              <div id="hero-trend-pill" class="trend-pill neutral">
+                <span>—</span>
+              </div>
+            </div>
+
+            <div class="hero-amount-wrap">
+              <span class="hero-currency">฿</span>
+              <span id="kpi-total-revenue" class="hero-amount">0</span>
+            </div>
+
+            <div class="hero-sub-metrics">
+              <div class="hero-mini-stat">
+                <span class="mini-label">ขายได้ทั้งหมด</span>
+                <strong id="kpi-total-orders" class="mini-val sky">0 จอ</strong>
+              </div>
+              <div class="hero-mini-divider"></div>
+              <div class="hero-mini-stat">
+                <span class="mini-label">เฉลี่ยต่อรายการ</span>
+                <strong id="kpi-avg-price" class="mini-val emerald">฿0</strong>
+              </div>
+              <div class="hero-mini-divider"></div>
+              <div class="hero-mini-stat">
+                <span class="mini-label">ช่วงพีคสุด</span>
+                <strong id="kpi-peak-slot" class="mini-val violet">-</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Secondary Executive KPI Cards -->
+          <div class="kpi-side-stack">
+            <button type="button" class="glass-card kpi-tile tile-emerald" id="kpi-card-stock">
+              <div class="kpi-tile-head">
+                <span class="kpi-tile-icon">📦</span>
+                <span class="kpi-tile-title">สต็อกพร้อมขาย (ไม่รวมมีปัญหา)</span>
+                <span class="kpi-arrow">→</span>
+              </div>
+              <div class="kpi-tile-body">
+                <div class="kpi-big-num">
+                  <span id="kpi-ready-accounts">0</span>
+                  <span class="kpi-unit">บัญชี</span>
+                </div>
+                <div class="kpi-sub-row">
+                  <span id="kpi-ready-screens" class="sub-chip emerald">0 จอว่าง</span>
+                  <span id="kpi-low-apps" class="sub-chip amber">0 แอปใกล้หมด</span>
+                </div>
+              </div>
+            </button>
+
+            <button type="button" class="glass-card kpi-tile tile-rose" id="kpi-card-requests">
+              <div class="kpi-tile-head">
+                <span class="kpi-tile-icon">📥</span>
+                <span class="kpi-tile-title">คำขอบัญชีเพิ่ม (ค้างดำเนินการ)</span>
+                <span class="kpi-arrow">→</span>
+              </div>
+              <div class="kpi-tile-body">
+                <div class="kpi-big-num">
+                  <span id="kpi-pending-req-qty">0</span>
+                  <span class="kpi-unit">บัญชีที่ขอ</span>
+                </div>
+                <div class="kpi-sub-row">
+                  <span id="kpi-pending-req-count" class="sub-chip rose">0 คำขอ</span>
+                  <span id="kpi-urgent-req-count" class="sub-chip amber">0 ด่วนมาก</span>
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Analytics Row: Sales Chart + App Share -->
+        <div class="analytics-grid">
+          <!-- Interactive Revenue Chart -->
+          <div class="glass-card chart-card">
+            <div class="card-header">
+              <div>
+                <h2 id="chart-title" class="card-title">กราฟยอดขายรายชั่วโมงวันนี้</h2>
+                <p id="chart-subtitle" class="card-subtitle">แตะหรือเลื่อนเมาส์ที่แท่งเพื่อดูรายละเอียด</p>
+              </div>
+              <div id="chart-active-tooltip" class="chart-pill-readout">รวมทั้งช่วง</div>
+            </div>
+            <div id="sales-chart-container" class="sales-chart-container">
+              <div class="empty-skeleton">กำลังประมวลผลกราฟ...</div>
+            </div>
+          </div>
+
+          <!-- Revenue Share by App -->
+          <div class="glass-card breakdown-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">สัดส่วนยอดขายแยกตามแอป</h2>
+                <p class="card-subtitle">เรียงจากยอดขายสูงสุดไปต่ำสุด</p>
+              </div>
+              <span id="app-rev-count-badge" class="pill-count">0 แอป</span>
+            </div>
+            <div id="app-revenue-list" class="app-revenue-list">
+              <div class="empty-skeleton">กำลังโหลดข้อมูล...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Recent Sales Feed -->
+        <div class="glass-card feed-card">
+          <div class="card-header wrap-header">
+            <div>
+              <h2 class="card-title">🧾 รายการขายล่าสุด (Live Feed)</h2>
+              <p class="card-subtitle">แสดงรายการส่งมอบสิทธิ์จริงที่ยังไม่ถูกยกเลิก</p>
+            </div>
+            <div class="feed-controls">
+              <input type="search" id="sales-search-input" class="compact-input" placeholder="ค้นหาแอป, แพ็กเกจ, ลูกค้า..." autocomplete="off">
+              <span id="sales-feed-count" class="pill-count">0 รายการ</span>
+            </div>
+          </div>
+          <div id="sales-feed-list" class="sales-feed-list"></div>
+          <div id="sales-feed-more-wrap" class="load-more-wrap" style="display:none;">
+            <button type="button" id="btn-sales-load-more" class="btn-ghost">แสดงรายการเพิ่มเติม</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- TAB 2: 📦 READY-TO-SELL STOCK PER APP (EXCLUDES BROKEN/EXPIRED)   -->
+      <!-- ================================================================= -->
+      <section id="tab-stock" class="tab-view">
+        <div class="view-hero-bar">
+          <div>
+            <h2 class="view-title">📦 สต็อกพร้อมขายแยกตามแอป</h2>
+            <p class="view-desc">นับเฉพาะบัญชีสถานะพร้อมขาย (<span class="txt-emerald">ไม่รวมบัญชีติดปัญหา</span> และไม่รวมที่เหลือต่ำกว่า 24 ชม.)</p>
+          </div>
+          <div class="stock-exclude-pill" id="stock-broken-excluded-pill">
+            🛡️ ตัดออกแล้ว 0 บัญชีมีปัญหา
+          </div>
+        </div>
+
+        <!-- Stock Summary Strip -->
+        <div class="mini-kpi-grid-4">
+          <div class="glass-card mini-kpi">
+            <span class="mini-kpi-label">บัญชีพร้อมขายรวม</span>
+            <strong id="stock-total-accounts" class="mini-kpi-val emerald">0</strong>
+          </div>
+          <div class="glass-card mini-kpi">
+            <span class="mini-kpi-label">จอว่างพร้อมส่งรวม</span>
+            <strong id="stock-total-screens" class="mini-kpi-val sky">0</strong>
+          </div>
+          <div class="glass-card mini-kpi">
+            <span class="mini-kpi-label">แอปพร้อมขาย</span>
+            <strong id="stock-ready-apps" class="mini-kpi-val violet">0</strong>
+          </div>
+          <div class="glass-card mini-kpi">
+            <span class="mini-kpi-label">ใกล้หมด / หมดสต็อก</span>
+            <strong id="stock-low-apps" class="mini-kpi-val amber">0</strong>
+          </div>
+        </div>
+
+        <!-- Filter & Search -->
+        <div class="filter-bar">
+          <div class="filter-chips" id="stock-filter-chips">
+            <button type="button" class="filter-chip active" data-filter="all">🌐 ทุกแอป</button>
+            <button type="button" class="filter-chip" data-filter="low">⚠️ ใกล้หมด / หมด (≤2 บัญชี)</button>
+            <button type="button" class="filter-chip" data-filter="ready">✅ พร้อมขาย (&gt;0)</button>
+            <button type="button" class="filter-chip" data-filter="requested">📥 มีคำขอเพิ่ม</button>
+          </div>
+          <input type="search" id="stock-search-input" class="compact-input" placeholder="ค้นหาชื่อแอป..." autocomplete="off">
+        </div>
+
+        <!-- App Stock Grid -->
+        <div id="stock-apps-grid" class="stock-apps-grid">
+          <div class="empty-skeleton">กำลังโหลดสต็อกพร้อมขาย...</div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- TAB 3: 📥 RESTOCK REQUESTS HUB (FROM ADMINS)                      -->
+      <!-- ================================================================= -->
+      <section id="tab-requests" class="tab-view">
+        <div class="view-hero-bar">
+          <div>
+            <h2 class="view-title">📥 คำขอบัญชีเพิ่มในแต่ละแอป</h2>
+            <p class="view-desc">รวมคำขอเบิกสต็อกทั้งหมดจากแอดมิน (หน้า /stock และ Chrome Extension) แยกเป็นระเบียบไม่ปนในแชท LINE</p>
+          </div>
+          <div class="request-header-actions">
+            <button type="button" id="btn-copy-shopping-list" class="btn-secondary-glow">📋 คัดลอกสรุปรายการต้องเติม</button>
+            <button type="button" id="btn-owner-new-request" class="btn-primary-glow">➕ สร้างคำขอเอง</button>
+          </div>
+        </div>
+
+        <!-- Aggregated By-App Restock Summary Board -->
+        <div class="glass-card restock-summary-board">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">🎯 สรุปยอดที่ต้องเติมแยกตามแอป (เฉพาะที่ยังไม่เสร็จ)</h3>
+              <p class="card-subtitle">แตะชื่อแอปเพื่อกรองดูคำขอของแอปนั้น</p>
+            </div>
+            <span id="req-summary-total-badge" class="pill-count rose">รวม 0 บัญชี</span>
+          </div>
+          <div id="req-by-app-summary" class="req-by-app-summary">
+            <div class="empty-mini">🎉 ไม่มีคำขอค้างอยู่ สต็อกเรียบร้อยดีครับ</div>
+          </div>
+        </div>
+
+        <!-- Request Status Filter Bar -->
+        <div class="filter-bar">
+          <div class="filter-chips" id="req-status-chips">
+            <button type="button" class="filter-chip active" data-status="active">🔥 รอดำเนินการ <span id="chip-cnt-active" class="chip-cnt">0</span></button>
+            <button type="button" class="filter-chip" data-status="fulfilled">✅ เติมแล้ว <span id="chip-cnt-fulfilled" class="chip-cnt">0</span></button>
+            <button type="button" class="filter-chip" data-status="all">🌐 ทั้งหมด <span id="chip-cnt-all" class="chip-cnt">0</span></button>
+          </div>
+          <div class="req-app-filter-indicator" id="req-app-filter-pill" style="display:none;">
+            <span>กำลังกรอง: <strong id="req-app-filter-name"></strong></span>
+            <button type="button" id="btn-clear-req-app-filter">✕</button>
+          </div>
+        </div>
+
+        <!-- Requests List -->
+        <div id="requests-feed-list" class="requests-feed-list">
+          <div class="empty-skeleton">กำลังโหลดรายการคำขอ...</div>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- TAB 4: 🛠️ BROKEN ACCOUNTS & FUTURE ISSUE TICKETS                  -->
+      <!-- ================================================================= -->
+      <section id="tab-issues" class="tab-view">
+        <div class="view-hero-bar">
+          <div>
+            <h2 class="view-title">🛠️ ศูนย์ติดตามบัญชีมีปัญหา</h2>
+            <p class="view-desc">ติดตามบัญชีที่ถูกทำเครื่องหมายว่าติดปัญหาแบบเรียลไทม์ และรองรับคำร้องปัญหาจากแอดมินในเฟสถัดไป</p>
+          </div>
+          <span class="roadmap-badge">🚀 พร้อมขยายระบบคำร้องเต็มรูปแบบ</span>
+        </div>
+
+        <!-- Issue Tickets Placeholder / Active Feed -->
+        <div class="glass-card future-module-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">📩 คำร้องบัญชีที่มีปัญหาจากแอดมิน (Admin Issue Tickets)</h3>
+              <p class="card-subtitle">พื้นที่แยกเฉพาะสำหรับเคสแจ้งซ่อม/เคลม/รหัสเด้งจากแอดมิน (กำลังพัฒนาเพิ่มปุ่มส่งฝั่งแอดมินในเฟสถัดไป)</p>
+            </div>
+            <span id="issue-tickets-count-badge" class="pill-count violet">0 เคส</span>
+          </div>
+          <div id="issue-tickets-list" class="requests-feed-list"></div>
+        </div>
+
+        <!-- Live Snapshot of Currently Broken Accounts in DB -->
+        <div class="glass-card broken-snapshot-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">⚠️ บัญชีที่ติดสถานะ "มีปัญหา (Broken)" ในคลังขณะนี้</h3>
+              <p class="card-subtitle">ซิงก์ตรงจากสถานะในฐานข้อมูล (ไม่ถูกนับรวมในสต็อกพร้อมขาย)</p>
+            </div>
+            <span id="broken-accounts-count-badge" class="pill-count amber">0 บัญชี</span>
+          </div>
+          <div id="broken-accounts-list" class="broken-accounts-list">
+            <div class="empty-mini">✅ ยอดเยี่ยม! ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Mobile Bottom Dock Navigation -->
+    <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="เมนูหลักมือถือ">
+      <button type="button" class="mnav-btn active" data-tab="overview">
+        <span class="mnav-ico">⚡</span>
+        <span class="mnav-lbl">ยอดขาย</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="stock">
+        <span class="mnav-ico">📦</span>
+        <span class="mnav-lbl">สต็อก</span>
+        <span id="mnav-badge-lowstock" class="mnav-dot amber" style="display:none;">0</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="requests">
+        <span class="mnav-ico">📥</span>
+        <span class="mnav-lbl">คำขอเพิ่ม</span>
+        <span id="mnav-badge-requests" class="mnav-dot rose" style="display:none;">0</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="issues">
+        <span class="mnav-ico">🛠️</span>
+        <span class="mnav-lbl">มีปัญหา</span>
+        <span id="mnav-badge-issues" class="mnav-dot violet" style="display:none;">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- ⚙️ MODAL: OWNER SETTINGS & CHANGE PIN                                 -->
+  <!-- ===================================================================== -->
+  <div id="modal-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ตั้งค่าเจ้าของร้าน">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h3 class="modal-title">⚙️ ตั้งค่าระบบเจ้าของร้าน</h3>
+          <p class="modal-sub">จัดการรหัสผ่าน PIN และเกณฑ์แจ้งเตือนสต็อกใกล้หมด</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="modal-settings">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Change PIN Form -->
+        <div class="settings-block">
+          <div class="settings-block-title">🔐 เปลี่ยนรหัส PIN เข้าใช้งาน (ค่าเริ่มต้น 1234)</div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="pin-change-current">รหัส PIN ปัจจุบัน (4 หลัก)</label>
+              <input type="password" inputmode="numeric" maxlength="4" id="pin-change-current" class="field-input" placeholder="••••" autocomplete="off">
+            </div>
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="pin-change-new">รหัส PIN ใหม่ (4 หลัก)</label>
+                <input type="password" inputmode="numeric" maxlength="4" id="pin-change-new" class="field-input" placeholder="••••" autocomplete="off">
+              </div>
+              <div class="form-field">
+                <label for="pin-change-confirm">ยืนยันรหัส PIN ใหม่</label>
+                <input type="password" inputmode="numeric" maxlength="4" id="pin-change-confirm" class="field-input" placeholder="••••" autocomplete="off">
+              </div>
+            </div>
+            <button type="button" id="btn-save-new-pin" class="btn-primary-glow full-w">💾 บันทึกรหัส PIN ใหม่ (ซิงก์ทุกอุปกรณ์)</button>
+          </div>
+        </div>
+
+        <!-- Low Stock Threshold -->
+        <div class="settings-block">
+          <div class="settings-block-title">⚠️ เกณฑ์แจ้งเตือนสต็อกใกล้หมด</div>
+          <div class="form-row-inline">
+            <div class="form-field flex-1">
+              <label for="setting-low-threshold">เตือนเมื่อบัญชีพร้อมขายเหลือไม่เกิน (บัญชี)</label>
+              <input type="number" min="0" max="50" id="setting-low-threshold" class="field-input" value="2">
+            </div>
+            <button type="button" id="btn-save-threshold" class="btn-secondary-glow">บันทึก</button>
+          </div>
+        </div>
+
+        <!-- System Info -->
+        <div class="settings-block subtle-block">
+          <div class="sys-info-row">
+            <span>ฐานข้อมูลที่เชื่อมต่อ</span>
+            <strong id="settings-db-info">Cloudflare D1</strong>
+          </div>
+          <div class="sys-info-row">
+            <span>โหมดจัดเก็บคำขอ</span>
+            <strong id="settings-storage-mode">กำลังตรวจสอบ...</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- ➕ MODAL: CREATE / EDIT REQUEST (OWNER)                               -->
+  <!-- ===================================================================== -->
+  <div id="modal-new-request" class="modal-overlay" role="dialog" aria-modal="true" aria-label="สร้างคำขอบัญชีเพิ่ม">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h3 class="modal-title">📥 เพิ่มรายการคำขอบัญชี</h3>
+          <p class="modal-sub">บันทึกคำขอเติมสต็อกเพื่อติดตามในระบบกลาง</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="modal-new-request">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="owner-req-app">เลือกแอปพลิเคชัน</label>
+            <select id="owner-req-app" class="field-input"></select>
+          </div>
+          <div class="form-field">
+            <label for="owner-req-pkg">แพ็กเกจ (ไม่บังคับ)</label>
+            <select id="owner-req-pkg" class="field-input">
+              <option value="">-- ไม่ระบุแพ็กเกจ / ทั่วไป --</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>จำนวนบัญชีที่ต้องการเพิ่ม</label>
+            <div class="qty-picker-row">
+              <button type="button" class="qty-chip active" data-qty="1">+1</button>
+              <button type="button" class="qty-chip" data-qty="2">+2</button>
+              <button type="button" class="qty-chip" data-qty="3">+3</button>
+              <button type="button" class="qty-chip" data-qty="5">+5</button>
+              <button type="button" class="qty-chip" data-qty="10">+10</button>
+              <input type="number" id="owner-req-qty" class="field-input qty-input" min="1" max="100" value="1">
+            </div>
+          </div>
+          <div class="form-field">
+            <label>ระดับความเร่งด่วน</label>
+            <div class="urgency-picker" id="owner-req-urgency-group">
+              <button type="button" class="urg-chip active" data-urgency="normal">📦 ปกติ</button>
+              <button type="button" class="urg-chip" data-urgency="high">⚡ เร่งด่วน</button>
+              <button type="button" class="urg-chip" data-urgency="urgent">🔥 ด่วนมาก</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="owner-req-note">หมายเหตุเพิ่มเติม</label>
+            <textarea id="owner-req-note" class="field-input" rows="2" placeholder="เช่น ขอแบบ 30 วัน / ใกล้หมดแล้ว"></textarea>
+          </div>
+          <button type="button" id="btn-submit-owner-req" class="btn-primary-glow full-w">📤 บันทึกคำขอเติมบัญชี</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- ✅ MODAL: OWNER FULFILL / REPLY TO REQUEST                            -->
+  <!-- ===================================================================== -->
+  <div id="modal-reply-request" class="modal-overlay" role="dialog" aria-modal="true" aria-label="อัปเดตสถานะคำขอ">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <h3 id="reply-modal-title" class="modal-title">✅ อัปเดตสถานะคำขอ</h3>
+          <p id="reply-modal-sub" class="modal-sub">ส่งข้อความตอบกลับให้แอดมินเห็นสถานะทันที</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="modal-reply-request">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="reply-request-summary" class="reply-summary-box"></div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="reply-owner-note">โน้ตตอบกลับแอดมิน (ไม่บังคับ)</label>
+            <input type="text" id="reply-owner-note" class="field-input" placeholder="เช่น เติมเข้าคลังให้แล้ว 3 บัญชีครับ">
+          </div>
+          <div class="quick-reply-pills">
+            <button type="button" class="qr-pill" data-note="เติมเข้าคลังเรียบร้อยแล้วครับ ✅">เติมเข้าคลังแล้ว ✅</button>
+            <button type="button" class="qr-pill" data-note="กำลังจัดซื้อให้ รอสักครู่นะครับ ⏳">กำลังจัดซื้อ ⏳</button>
+            <button type="button" class="qr-pill" data-note="ของซัพพลายเออร์หมดชั่วคราว เดี๋ยวแจ้งกลับครับ">ของหมดชั่วคราว</button>
+          </div>
+          <div class="modal-action-row">
+            <button type="button" id="btn-confirm-reply-processing" class="btn-secondary-glow flex-1">⏳ กำลังจัดหา</button>
+            <button type="button" id="btn-confirm-reply-fulfilled" class="btn-emerald-glow flex-1">✅ เติมแล้ว</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/amin/app.js?v=1.1"></script>
+</body>
+
+</html>
