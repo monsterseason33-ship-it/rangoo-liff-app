@@ -27,15 +27,19 @@ const state = {
   soundEnabled: localStorage.getItem(LS_SOUND_KEY) !== "false",
 
   activeTab: "overview", // overview | stock | requests | issues
+  overviewSubTab: "apps", // apps | feed
   salesRange: "today",   // today | yesterday | 7days | month
   salesSearch: "",
   salesFeedLimit: 30,
 
   stockFilter: "all",    // all | low | ready | requested
   stockSearch: "",
+  expandedStockPkgIds: new Set(),
 
   reqStatusFilter: "active", // active | fulfilled | all
   reqAppFilter: "",          // "" | app_id or normalized app name
+
+  brokenSearch: "",
 
   // Storage mode for owner requests: null (unknown) | "table" (owner_requests) | "fallback" (quick_replies)
   requestStorageMode: null,
@@ -1002,16 +1006,16 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
   const yesterdayStats = computeSalesStats(state.bindings, state.apps, state.packages, "yesterday");
 
   const rangeTitles = {
-    today: "ยอดขายรวมวันนี้ (REAL-TIME)",
-    yesterday: "ยอดขายรวมเมื่อวาน",
-    "7days": "ยอดขายรวม 7 วันล่าสุด",
-    month: "ยอดขายรวมเดือนนี้"
+    today: "ยอดขายวันนี้ (LIVE)",
+    yesterday: "ยอดขายเมื่อวาน",
+    "7days": "ยอดขาย 7 วันล่าสุด",
+    month: "ยอดขายเดือนนี้"
   };
 
   const now = new Date();
-  const thaiDateFull = now.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const thaiDateShort = now.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
   document.getElementById("hero-period-label").textContent = rangeTitles[state.salesRange] || rangeTitles.today;
-  document.getElementById("hero-date-label").textContent = thaiDateFull;
+  document.getElementById("hero-date-label").textContent = thaiDateShort;
 
   // Revenue KPI
   document.getElementById("kpi-total-revenue").textContent = formatBaht(stats.totalRevenue);
@@ -1025,7 +1029,7 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
     if (yRev > 0) {
       const pct = Math.round(((stats.totalRevenue - yRev) / yRev) * 100);
       trendEl.className = `trend-pill ${pct >= 0 ? "up" : "down"}`;
-      trendEl.innerHTML = `<span>${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}% เทียบเมื่อวาน (฿${formatBaht(yRev)})</span>`;
+      trendEl.innerHTML = `<span>${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct)}% (เมื่อวาน ฿${formatBaht(yRev)})</span>`;
     } else {
       trendEl.className = "trend-pill neutral";
       trendEl.innerHTML = `<span>เมื่อวาน ฿0</span>`;
@@ -1037,14 +1041,14 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
 
   // Secondary Executive Tiles
   document.getElementById("kpi-ready-accounts").textContent = stockStats.totalReadyAccounts.toLocaleString();
-  document.getElementById("kpi-ready-screens").textContent = `${stockStats.totalReadyScreens.toLocaleString()} จอว่าง`;
-  document.getElementById("kpi-low-apps").textContent = `${stockStats.lowAppsCount} แอปใกล้หมด`;
+  document.getElementById("kpi-ready-screens").textContent = `${stockStats.totalReadyScreens.toLocaleString()} จอ`;
+  document.getElementById("kpi-low-apps").textContent = `${stockStats.lowAppsCount} ใกล้หมด`;
 
   const totalPendingQty = activeRestockReqs.reduce((s, r) => s + (r.quantity || 1), 0);
   const urgentCnt = activeRestockReqs.filter(r => r.urgency === "urgent").length;
   document.getElementById("kpi-pending-req-qty").textContent = totalPendingQty.toLocaleString();
   document.getElementById("kpi-pending-req-count").textContent = `${activeRestockReqs.length} คำขอ`;
-  document.getElementById("kpi-urgent-req-count").textContent = `${urgentCnt} ด่วนมาก`;
+  document.getElementById("kpi-urgent-req-count").textContent = `${urgentCnt} ด่วน`;
 
   // Urgent Banner on Overview if requests exist
   const alertBanner = document.getElementById("overview-request-alert");
@@ -1187,7 +1191,7 @@ function renderAppRevenueBreakdown(stats) {
   if (!listEl) return;
 
   const sorted = Object.values(stats.appMap).sort((a, b) => b.amount - a.amount || b.count - a.count);
-  if (badgeEl) badgeEl.textContent = `${sorted.length} แอป`;
+  if (badgeEl) badgeEl.textContent = String(sorted.length);
 
   if (sorted.length === 0) {
     listEl.innerHTML = `<div class="empty-mini">📭 ยังไม่มียอดขายในช่วงเวลานี้</div>`;
@@ -1230,7 +1234,7 @@ function renderSalesFeed(items) {
       )
     : items;
 
-  if (countEl) countEl.textContent = `${filtered.length} รายการ`;
+  if (countEl) countEl.textContent = String(filtered.length);
 
   if (filtered.length === 0) {
     listEl.innerHTML = `<div class="empty-mini">📭 ไม่มีรายการขายที่ตรงกับเงื่อนไข</div>`;
@@ -1276,7 +1280,7 @@ function renderStockTab(stockStats) {
   document.getElementById("stock-ready-apps").textContent = stockStats.readyAppsCount.toLocaleString();
   document.getElementById("stock-low-apps").textContent = stockStats.lowAppsCount.toLocaleString();
   document.getElementById("stock-broken-excluded-pill").textContent =
-    `🛡️ ตัดออกแล้ว ${stockStats.totalBrokenAccounts} บัญชีมีปัญหา`;
+    `🛡️ ตัด ${stockStats.totalBrokenAccounts} มีปัญหา`;
 
   const grid = document.getElementById("stock-apps-grid");
   if (!grid) return;
@@ -1300,26 +1304,32 @@ function renderStockTab(stockStats) {
     const isLow = !isEmpty && app.accountCount <= state.lowStockThreshold;
     const cardState = isEmpty ? "status-empty" : (isLow ? "status-low" : "");
     const statusBadge = isEmpty
-      ? `<span class="stock-status-tag empty">🔴 หมดสต็อก</span>`
+      ? `<span class="stock-status-tag empty">🔴 หมด</span>`
       : isLow
         ? `<span class="stock-status-tag low">⚠️ ใกล้หมด</span>`
-        : `<span class="stock-status-tag healthy">✅ พร้อมขาย</span>`;
+        : `<span class="stock-status-tag healthy">✅ พร้อม</span>`;
 
     const reqBadge = app.requestedQty > 0
-      ? `<button type="button" class="stock-req-tag" data-jump-req-app="${escapeHtml(app.appId || app.appName)}">📥 ขอเพิ่ม +${app.requestedQty}</button>`
+      ? `<button type="button" class="stock-req-tag" data-jump-req-app="${escapeHtml(app.appId || app.appName)}">📥 +${app.requestedQty}</button>`
       : "";
 
     const numClass = isEmpty ? "rose" : (isLow ? "amber" : "emerald");
-    const pkgHtml = app.packages.length > 0
-      ? `<div class="stock-pkg-list">${app.packages.slice(0, 4).map(p => `
+    const appKey = String(app.appId || app.appName);
+    const isExpanded = state.expandedStockPkgIds.has(appKey);
+    const pkgCount = app.packages.length;
+
+    const pkgHtml = pkgCount > 0
+      ? `<div class="stock-pkg-list ${isExpanded ? "expanded" : ""}">${app.packages.map(p => `
           <div class="stock-pkg-item">
             <span class="stock-pkg-name">• ${escapeHtml(p.pkgName)}</span>
-            <span class="stock-pkg-qty">${p.accounts} บัญชี (${p.screens} จอ)</span>
+            <span class="stock-pkg-qty">${p.accounts}บ/${p.screens}จ</span>
           </div>
-        `).join("")}${app.packages.length > 4 ? `<div class="stock-pkg-item" style="color:var(--text-dim);">+ อีก ${app.packages.length - 4} แพ็กเกจ</div>` : ""}</div>`
-      : `<div class="stock-pkg-list"><div class="stock-pkg-item" style="color:var(--text-dim);">ไม่มีบัญชีพร้อมขายในขณะนี้</div></div>`;
+        `).join("")}</div>`
+      : "";
 
-    const brokenNote = app.brokenCount > 0 ? `ตัดติดปัญหาออก ${app.brokenCount}` : "ไม่มีบัญชีติดปัญหา";
+    const togglePkgBtn = pkgCount > 0
+      ? `<button type="button" class="stock-pkg-toggle-btn" data-toggle-pkg-app="${escapeHtml(appKey)}">แพ็กเกจ (${pkgCount}) ${isExpanded ? "▴" : "▾"}</button>`
+      : `<span class="stock-pkg-toggle-btn" style="cursor:default; opacity:0.65;">${app.brokenCount > 0 ? `ตัดเสีย ${app.brokenCount}` : "ไม่มีจอว่าง"}</span>`;
 
     return `
       <div class="stock-app-card ${cardState}">
@@ -1327,7 +1337,7 @@ function renderStockTab(stockStats) {
           ${renderAppLogo(app.appObj || app.appName, "lg")}
           <div class="stock-app-meta">
             <div class="stock-app-name">${escapeHtml(app.appName)}</div>
-            <div class="stock-app-badges">
+            <div class="stock-app-subline">
               ${statusBadge}
               ${reqBadge}
             </div>
@@ -1337,19 +1347,19 @@ function renderStockTab(stockStats) {
         <div class="stock-numbers-row">
           <div class="stock-num-box">
             <span class="stock-num-val ${numClass}">${app.accountCount}</span>
-            <span class="stock-num-lbl">บัญชีพร้อมขาย</span>
+            <span class="stock-num-lbl">บัญชีพร้อม</span>
           </div>
           <div class="stock-num-box">
             <span class="stock-num-val sky">${app.screenCount}</span>
-            <span class="stock-num-lbl">จอว่างพร้อมส่ง</span>
+            <span class="stock-num-lbl">จอว่าง</span>
           </div>
         </div>
 
         ${pkgHtml}
 
         <div class="stock-app-footer">
-          <span>${brokenNote}</span>
-          <button type="button" class="mini-action-link" data-create-req-app="${escapeHtml(app.appId)}">+ จดคำขอเพิ่ม</button>
+          ${togglePkgBtn}
+          <button type="button" class="mini-action-link" data-create-req-app="${escapeHtml(app.appId)}">+ ขอเพิ่ม</button>
         </div>
       </div>
     `;
@@ -1519,16 +1529,13 @@ function renderIssuesTab(stockStats, issueReqs) {
 
   if (issueReqs.length === 0) {
     issueListEl.innerHTML = `
-      <div class="future-placeholder">
-        <div class="future-placeholder-icon">🛡️</div>
-        <div class="future-placeholder-title">พร้อมรองรับระบบคำร้องบัญชีมีปัญหาจากแอดมิน</div>
-        <div class="future-placeholder-desc">
-          ฐานข้อมูลและโครงสร้างหน้านี้ถูกออกแบบแยกหมวดไว้เรียบร้อยแล้ว เมื่อเปิดใช้งานฟีเจอร์ส่งคำร้องปัญหาในเฟสถัดไป เคสแจ้งซ่อม/เคลมทั้งหมดจากแอดมินจะแสดงและอัปเดตสถานะได้ที่นี่โดยไม่ปนกับแชท LINE
-        </div>
+      <div class="future-compact-banner">
+        <span>🛡️</span>
+        <span><strong>คำร้องบัญชีมีปัญหาจากแอดมิน (เฟสถัดไป):</strong> โครงสร้างพร้อมรองรับแล้ว เคสที่แอดมินส่งมาจะแสดงตรงนี้ทันที</span>
       </div>
     `;
   } else {
-    issueListEl.innerHTML = issueReqs.map(r => `
+    issueListEl.innerHTML = `<div class="requests-feed-list">${issueReqs.map(r => `
       <div class="req-card">
         <div class="req-card-top">
           <div class="req-card-app">
@@ -1541,28 +1548,33 @@ function renderIssuesTab(stockStats, issueReqs) {
           <span class="badge-pill ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
         </div>
       </div>
-    `).join("");
+    `).join("")}</div>`;
   }
 
-  // Live Broken Accounts Snapshot from DB
+  // Live Broken Accounts Snapshot from DB (with search filter)
   const brokenBadge = document.getElementById("broken-accounts-count-badge");
   const brokenListEl = document.getElementById("broken-accounts-list");
-  const brokenList = stockStats.brokenAccountsList || [];
-  if (brokenBadge) brokenBadge.textContent = `${brokenList.length} บัญชี`;
+  const allBroken = stockStats.brokenAccountsList || [];
+  const q = (state.brokenSearch || "").trim().toLowerCase();
+  const brokenList = q
+    ? allBroken.filter(b => `${b.appName || ""} ${b.email || ""}`.toLowerCase().includes(q))
+    : allBroken;
+
+  if (brokenBadge) brokenBadge.textContent = `${allBroken.length} บัญชี`;
 
   if (brokenList.length === 0) {
-    brokenListEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">✅ ยอดเยี่ยม! ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</div>`;
+    brokenListEl.innerHTML = `<div class="empty-mini" style="grid-column:1/-1;">${allBroken.length === 0 ? "✅ ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้" : "ไม่พบบัญชีที่ค้นหา"}</div>`;
   } else {
     brokenListEl.innerHTML = brokenList.map(b => `
       <div class="broken-row">
         <div class="broken-left">
           ${renderAppLogo(b.appObj || b.appName, "md")}
-          <div>
-            <div class="broken-email">${escapeHtml(b.email)}</div>
-            <div class="broken-sub">${escapeHtml(b.appName)} • ติดปัญหา ${b.screensCount} จอ</div>
+          <div style="min-width:0;">
+            <div class="broken-email" title="${escapeHtml(b.email)}">${escapeHtml(b.email)}</div>
+            <div class="broken-sub">${escapeHtml(b.appName)} • เสีย ${b.screensCount} จอ</div>
           </div>
         </div>
-        <span class="badge-pill pending">⚠️ Broken</span>
+        <span class="badge-pill pending">Broken</span>
       </div>
     `).join("");
   }
@@ -1808,6 +1820,19 @@ function bindEvents() {
     renderOverviewTab(stockStats, activeReqs);
   });
 
+  // Overview Sub-Tabs (App Revenue Breakdown vs Live Sales Feed)
+  document.getElementById("overview-sub-tabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".sub-tab-btn");
+    if (!btn) return;
+    const sub = btn.dataset.subtab;
+    state.overviewSubTab = sub;
+    document.querySelectorAll("#overview-sub-tabs .sub-tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.getElementById("overview-subpane-apps")?.classList.toggle("active", sub === "apps");
+    document.getElementById("overview-subpane-feed")?.classList.toggle("active", sub === "feed");
+    const searchEl = document.getElementById("sales-search-input");
+    if (searchEl) searchEl.style.display = sub === "feed" ? "block" : "none";
+  });
+
   // Sales Search & Load More
   document.getElementById("sales-search-input")?.addEventListener("input", (e) => {
     state.salesSearch = e.target.value;
@@ -1834,6 +1859,14 @@ function bindEvents() {
     renderStockTab(computeReadyStockStats());
   });
   document.getElementById("stock-apps-grid")?.addEventListener("click", (e) => {
+    const pkgToggle = e.target.closest("[data-toggle-pkg-app]");
+    if (pkgToggle) {
+      const key = pkgToggle.dataset.togglePkgApp;
+      if (state.expandedStockPkgIds.has(key)) state.expandedStockPkgIds.delete(key);
+      else state.expandedStockPkgIds.add(key);
+      renderStockTab(computeReadyStockStats());
+      return;
+    }
     const reqJump = e.target.closest("[data-jump-req-app]");
     if (reqJump) {
       state.reqAppFilter = reqJump.dataset.jumpReqApp.toLowerCase();
@@ -1846,6 +1879,14 @@ function bindEvents() {
     if (createBtn) {
       openOwnerNewRequestModal(createBtn.dataset.createReqApp);
     }
+  });
+
+  // Broken Accounts Search (Tab 4)
+  document.getElementById("broken-search-input")?.addEventListener("input", (e) => {
+    state.brokenSearch = e.target.value;
+    const stockStats = computeReadyStockStats();
+    const issueReqs = state.requests.filter(r => r.request_type === "issue");
+    renderIssuesTab(stockStats, issueReqs);
   });
 
   // Requests Tab Controls

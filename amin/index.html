@@ -14,7 +14,7 @@
   <link rel="manifest" href="/amin/manifest.json">
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23050a18'/><path d='M12 44 L18 22 L32 32 L46 22 L52 44 Z' fill='%2338bdf8'/><rect x='12' y='47' width='40' height='5' rx='2.5' fill='%23a855f7'/><circle cx='32' cy='15' r='4' fill='%2334d399'/></svg>">
-  <link rel="stylesheet" href="/amin/styles.css?v=1.1">
+  <link rel="stylesheet" href="/amin/styles.css?v=1.2">
 </head>
 
 <body>
@@ -155,7 +155,7 @@
       <!-- ================================================================= -->
       <section id="tab-overview" class="tab-view active">
 
-        <!-- Period Selector & Quick Alert Strip -->
+        <!-- Compact Full-Width Period Selector (No /stock link) -->
         <div class="section-toolbar">
           <div class="range-segmented" id="sales-range-tabs">
             <button type="button" class="range-btn active" data-range="today">วันนี้ (สด)</button>
@@ -163,27 +163,21 @@
             <button type="button" class="range-btn" data-range="7days">7 วัน</button>
             <button type="button" class="range-btn" data-range="month">เดือนนี้</button>
           </div>
-          <div class="toolbar-right-links">
-            <a href="/stock/" target="_blank" rel="noopener" class="quick-link-chip" title="เปิดหน้าจัดการสต็อก /stock/">
-              <span>📦 เปิดหน้า /stock</span>
-              <span>↗</span>
-            </a>
-          </div>
         </div>
 
         <!-- Pending Request Live Alert Banner (Auto-shows when requests > 0) -->
         <div id="overview-request-alert" class="urgent-banner" style="display:none;">
           <div class="urgent-banner-left">
             <div class="urgent-pulse-icon">📥</div>
-            <div>
+            <div class="urgent-text-wrap">
               <div id="overview-request-alert-title" class="urgent-title">มีคำขอบัญชีเพิ่มจากแอดมิน</div>
-              <div id="overview-request-alert-sub" class="urgent-sub">แตะเพื่อดูรายการแยกตามแอปและจัดการทันที</div>
+              <div id="overview-request-alert-sub" class="urgent-sub">แตะเพื่อดูรายการแยกตามแอป</div>
             </div>
           </div>
           <button type="button" id="btn-jump-requests" class="urgent-cta-btn">ดูคำขอ →</button>
         </div>
 
-        <!-- Futuristic Hero Sales Bento Grid -->
+        <!-- Compact Hero Sales Bento Grid -->
         <div class="hero-bento-grid">
 
           <!-- Primary Hero Revenue Card -->
@@ -191,7 +185,7 @@
             <div class="hero-card-glow"></div>
             <div class="hero-top-row">
               <div class="hero-label-wrap">
-                <span class="hero-eyebrow" id="hero-period-label">ยอดขายรวมวันนี้ (REAL-TIME)</span>
+                <span class="hero-eyebrow" id="hero-period-label">ยอดขายรวมวันนี้ (LIVE)</span>
                 <span id="hero-date-label" class="hero-date-sub">กำลังโหลด...</span>
               </div>
               <div id="hero-trend-pill" class="trend-pill neutral">
@@ -199,35 +193,36 @@
               </div>
             </div>
 
-            <div class="hero-amount-wrap">
-              <span class="hero-currency">฿</span>
-              <span id="kpi-total-revenue" class="hero-amount">0</span>
-            </div>
-
-            <div class="hero-sub-metrics">
-              <div class="hero-mini-stat">
-                <span class="mini-label">ขายได้ทั้งหมด</span>
-                <strong id="kpi-total-orders" class="mini-val sky">0 จอ</strong>
+            <div class="hero-mid-row">
+              <div class="hero-amount-wrap">
+                <span class="hero-currency">฿</span>
+                <span id="kpi-total-revenue" class="hero-amount">0</span>
               </div>
-              <div class="hero-mini-divider"></div>
-              <div class="hero-mini-stat">
-                <span class="mini-label">เฉลี่ยต่อรายการ</span>
-                <strong id="kpi-avg-price" class="mini-val emerald">฿0</strong>
-              </div>
-              <div class="hero-mini-divider"></div>
-              <div class="hero-mini-stat">
-                <span class="mini-label">ช่วงพีคสุด</span>
-                <strong id="kpi-peak-slot" class="mini-val violet">-</strong>
+              <div class="hero-sub-metrics">
+                <div class="hero-mini-stat">
+                  <span class="mini-label">ขายได้</span>
+                  <strong id="kpi-total-orders" class="mini-val sky">0 จอ</strong>
+                </div>
+                <div class="hero-mini-divider"></div>
+                <div class="hero-mini-stat">
+                  <span class="mini-label">เฉลี่ย/จอ</span>
+                  <strong id="kpi-avg-price" class="mini-val emerald">฿0</strong>
+                </div>
+                <div class="hero-mini-divider"></div>
+                <div class="hero-mini-stat">
+                  <span class="mini-label">พีคสุด</span>
+                  <strong id="kpi-peak-slot" class="mini-val violet">-</strong>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- Secondary Executive KPI Cards -->
+          <!-- Secondary Executive KPI Cards (Side-by-side 2 cols even on mobile!) -->
           <div class="kpi-side-stack">
             <button type="button" class="glass-card kpi-tile tile-emerald" id="kpi-card-stock">
               <div class="kpi-tile-head">
                 <span class="kpi-tile-icon">📦</span>
-                <span class="kpi-tile-title">สต็อกพร้อมขาย (ไม่รวมมีปัญหา)</span>
+                <span class="kpi-tile-title">สต็อกพร้อมขาย</span>
                 <span class="kpi-arrow">→</span>
               </div>
               <div class="kpi-tile-body">
@@ -236,8 +231,8 @@
                   <span class="kpi-unit">บัญชี</span>
                 </div>
                 <div class="kpi-sub-row">
-                  <span id="kpi-ready-screens" class="sub-chip emerald">0 จอว่าง</span>
-                  <span id="kpi-low-apps" class="sub-chip amber">0 แอปใกล้หมด</span>
+                  <span id="kpi-ready-screens" class="sub-chip emerald">0 จอ</span>
+                  <span id="kpi-low-apps" class="sub-chip amber">0 ใกล้หมด</span>
                 </div>
               </div>
             </button>
@@ -245,32 +240,29 @@
             <button type="button" class="glass-card kpi-tile tile-rose" id="kpi-card-requests">
               <div class="kpi-tile-head">
                 <span class="kpi-tile-icon">📥</span>
-                <span class="kpi-tile-title">คำขอบัญชีเพิ่ม (ค้างดำเนินการ)</span>
+                <span class="kpi-tile-title">คำขอบัญชีเพิ่ม</span>
                 <span class="kpi-arrow">→</span>
               </div>
               <div class="kpi-tile-body">
                 <div class="kpi-big-num">
                   <span id="kpi-pending-req-qty">0</span>
-                  <span class="kpi-unit">บัญชีที่ขอ</span>
+                  <span class="kpi-unit">บัญชี</span>
                 </div>
                 <div class="kpi-sub-row">
                   <span id="kpi-pending-req-count" class="sub-chip rose">0 คำขอ</span>
-                  <span id="kpi-urgent-req-count" class="sub-chip amber">0 ด่วนมาก</span>
+                  <span id="kpi-urgent-req-count" class="sub-chip amber">0 ด่วน</span>
                 </div>
               </div>
             </button>
           </div>
         </div>
 
-        <!-- Analytics Row: Sales Chart + App Share -->
+        <!-- Analytics Row: Compact Chart + Unified Breakdown/Live Feed Card -->
         <div class="analytics-grid">
           <!-- Interactive Revenue Chart -->
           <div class="glass-card chart-card">
-            <div class="card-header">
-              <div>
-                <h2 id="chart-title" class="card-title">กราฟยอดขายรายชั่วโมงวันนี้</h2>
-                <p id="chart-subtitle" class="card-subtitle">แตะหรือเลื่อนเมาส์ที่แท่งเพื่อดูรายละเอียด</p>
-              </div>
+            <div class="card-header compact-head">
+              <h2 id="chart-title" class="card-title">กราฟยอดขายรายชั่วโมง</h2>
               <div id="chart-active-tooltip" class="chart-pill-readout">รวมทั้งช่วง</div>
             </div>
             <div id="sales-chart-container" class="sales-chart-container">
@@ -278,129 +270,119 @@
             </div>
           </div>
 
-          <!-- Revenue Share by App -->
-          <div class="glass-card breakdown-card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">สัดส่วนยอดขายแยกตามแอป</h2>
-                <p class="card-subtitle">เรียงจากยอดขายสูงสุดไปต่ำสุด</p>
+          <!-- Unified Tabbed Card: App Revenue Share | Live Sales Feed -->
+          <div class="glass-card unified-sales-card">
+            <div class="unified-card-head">
+              <div class="sub-tab-switcher" id="overview-sub-tabs">
+                <button type="button" class="sub-tab-btn active" data-subtab="apps">
+                  <span>📊 แยกตามแอป</span>
+                  <span id="app-rev-count-badge" class="sub-tab-cnt">0</span>
+                </button>
+                <button type="button" class="sub-tab-btn" data-subtab="feed">
+                  <span>🧾 ขายล่าสุด</span>
+                  <span id="sales-feed-count" class="sub-tab-cnt">0</span>
+                </button>
               </div>
-              <span id="app-rev-count-badge" class="pill-count">0 แอป</span>
+              <input type="search" id="sales-search-input" class="compact-input feed-inline-search" placeholder="ค้นหาแอป, ลูกค้า..." autocomplete="off" style="display:none;">
             </div>
-            <div id="app-revenue-list" class="app-revenue-list">
-              <div class="empty-skeleton">กำลังโหลดข้อมูล...</div>
-            </div>
-          </div>
-        </div>
 
-        <!-- Live Recent Sales Feed -->
-        <div class="glass-card feed-card">
-          <div class="card-header wrap-header">
-            <div>
-              <h2 class="card-title">🧾 รายการขายล่าสุด (Live Feed)</h2>
-              <p class="card-subtitle">แสดงรายการส่งมอบสิทธิ์จริงที่ยังไม่ถูกยกเลิก</p>
+            <!-- Sub-Pane A: App Revenue Breakdown -->
+            <div id="overview-subpane-apps" class="overview-subpane active">
+              <div id="app-revenue-list" class="app-revenue-list">
+                <div class="empty-skeleton">กำลังโหลดข้อมูล...</div>
+              </div>
             </div>
-            <div class="feed-controls">
-              <input type="search" id="sales-search-input" class="compact-input" placeholder="ค้นหาแอป, แพ็กเกจ, ลูกค้า..." autocomplete="off">
-              <span id="sales-feed-count" class="pill-count">0 รายการ</span>
+
+            <!-- Sub-Pane B: Live Recent Sales Feed -->
+            <div id="overview-subpane-feed" class="overview-subpane">
+              <div id="sales-feed-list" class="sales-feed-list"></div>
+              <div id="sales-feed-more-wrap" class="load-more-wrap" style="display:none;">
+                <button type="button" id="btn-sales-load-more" class="btn-ghost">แสดงเพิ่มเติม</button>
+              </div>
             </div>
-          </div>
-          <div id="sales-feed-list" class="sales-feed-list"></div>
-          <div id="sales-feed-more-wrap" class="load-more-wrap" style="display:none;">
-            <button type="button" id="btn-sales-load-more" class="btn-ghost">แสดงรายการเพิ่มเติม</button>
           </div>
         </div>
       </section>
 
       <!-- ================================================================= -->
-      <!-- TAB 2: 📦 READY-TO-SELL STOCK PER APP (EXCLUDES BROKEN/EXPIRED)   -->
+      <!-- TAB 2: 📦 READY-TO-SELL STOCK PER APP (COMPACT 2-COL GRID)        -->
       <!-- ================================================================= -->
       <section id="tab-stock" class="tab-view">
-        <div class="view-hero-bar">
-          <div>
-            <h2 class="view-title">📦 สต็อกพร้อมขายแยกตามแอป</h2>
-            <p class="view-desc">นับเฉพาะบัญชีสถานะพร้อมขาย (<span class="txt-emerald">ไม่รวมบัญชีติดปัญหา</span> และไม่รวมที่เหลือต่ำกว่า 24 ชม.)</p>
-          </div>
-          <div class="stock-exclude-pill" id="stock-broken-excluded-pill">
-            🛡️ ตัดออกแล้ว 0 บัญชีมีปัญหา
-          </div>
-        </div>
-
-        <!-- Stock Summary Strip -->
+        <!-- Single-Row 4-Stat Compact Strip -->
         <div class="mini-kpi-grid-4">
           <div class="glass-card mini-kpi">
-            <span class="mini-kpi-label">บัญชีพร้อมขายรวม</span>
+            <span class="mini-kpi-label">พร้อมขาย</span>
             <strong id="stock-total-accounts" class="mini-kpi-val emerald">0</strong>
+            <span class="mini-kpi-unit">บัญชี</span>
           </div>
           <div class="glass-card mini-kpi">
-            <span class="mini-kpi-label">จอว่างพร้อมส่งรวม</span>
+            <span class="mini-kpi-label">จอว่าง</span>
             <strong id="stock-total-screens" class="mini-kpi-val sky">0</strong>
+            <span class="mini-kpi-unit">จอ</span>
           </div>
           <div class="glass-card mini-kpi">
-            <span class="mini-kpi-label">แอปพร้อมขาย</span>
+            <span class="mini-kpi-label">แอปพร้อม</span>
             <strong id="stock-ready-apps" class="mini-kpi-val violet">0</strong>
+            <span class="mini-kpi-unit">แอป</span>
           </div>
           <div class="glass-card mini-kpi">
-            <span class="mini-kpi-label">ใกล้หมด / หมดสต็อก</span>
+            <span class="mini-kpi-label">ใกล้หมด</span>
             <strong id="stock-low-apps" class="mini-kpi-val amber">0</strong>
+            <span class="mini-kpi-unit">แอป</span>
           </div>
         </div>
 
-        <!-- Filter & Search -->
-        <div class="filter-bar">
-          <div class="filter-chips" id="stock-filter-chips">
-            <button type="button" class="filter-chip active" data-filter="all">🌐 ทุกแอป</button>
-            <button type="button" class="filter-chip" data-filter="low">⚠️ ใกล้หมด / หมด (≤2 บัญชี)</button>
-            <button type="button" class="filter-chip" data-filter="ready">✅ พร้อมขาย (&gt;0)</button>
-            <button type="button" class="filter-chip" data-filter="requested">📥 มีคำขอเพิ่ม</button>
+        <!-- Compact Filter, Search & Excluded Broken Pill -->
+        <div class="filter-bar compact-filter-bar">
+          <div class="filter-chips scrollable-chips" id="stock-filter-chips">
+            <button type="button" class="filter-chip active" data-filter="all">🌐 ทั้งหมด</button>
+            <button type="button" class="filter-chip" data-filter="low">⚠️ ใกล้หมด</button>
+            <button type="button" class="filter-chip" data-filter="ready">✅ พร้อมขาย</button>
+            <button type="button" class="filter-chip" data-filter="requested">📥 มีคำขอ</button>
           </div>
-          <input type="search" id="stock-search-input" class="compact-input" placeholder="ค้นหาชื่อแอป..." autocomplete="off">
+          <div class="filter-right-cluster">
+            <span class="stock-exclude-pill" id="stock-broken-excluded-pill" title="ไม่นับรวมบัญชีที่ติดปัญหาและที่เหลือไม่ถึง 24 ชม.">🛡️ ตัด 0 มีปัญหา</span>
+            <input type="search" id="stock-search-input" class="compact-input stock-search-compact" placeholder="ค้นหาแอป..." autocomplete="off">
+          </div>
         </div>
 
-        <!-- App Stock Grid -->
+        <!-- Compact Multi-Column App Stock Grid -->
         <div id="stock-apps-grid" class="stock-apps-grid">
           <div class="empty-skeleton">กำลังโหลดสต็อกพร้อมขาย...</div>
         </div>
       </section>
 
       <!-- ================================================================= -->
-      <!-- TAB 3: 📥 RESTOCK REQUESTS HUB (FROM ADMINS)                      -->
+      <!-- TAB 3: 📥 RESTOCK REQUESTS HUB (COMPACT)                          -->
       <!-- ================================================================= -->
       <section id="tab-requests" class="tab-view">
-        <div class="view-hero-bar">
-          <div>
-            <h2 class="view-title">📥 คำขอบัญชีเพิ่มในแต่ละแอป</h2>
-            <p class="view-desc">รวมคำขอเบิกสต็อกทั้งหมดจากแอดมิน (หน้า /stock และ Chrome Extension) แยกเป็นระเบียบไม่ปนในแชท LINE</p>
+        <div class="compact-section-head">
+          <div class="compact-head-left">
+            <h2 class="view-title">📥 คำขอบัญชีเพิ่ม</h2>
+            <span id="req-summary-total-badge" class="pill-count rose">0 บัญชี</span>
           </div>
           <div class="request-header-actions">
-            <button type="button" id="btn-copy-shopping-list" class="btn-secondary-glow">📋 คัดลอกสรุปรายการต้องเติม</button>
-            <button type="button" id="btn-owner-new-request" class="btn-primary-glow">➕ สร้างคำขอเอง</button>
+            <button type="button" id="btn-copy-shopping-list" class="btn-secondary-glow compact-btn">📋 คัดลอก</button>
+            <button type="button" id="btn-owner-new-request" class="btn-primary-glow compact-btn">➕ เพิ่มเอง</button>
           </div>
         </div>
 
-        <!-- Aggregated By-App Restock Summary Board -->
-        <div class="glass-card restock-summary-board">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">🎯 สรุปยอดที่ต้องเติมแยกตามแอป (เฉพาะที่ยังไม่เสร็จ)</h3>
-              <p class="card-subtitle">แตะชื่อแอปเพื่อกรองดูคำขอของแอปนั้น</p>
-            </div>
-            <span id="req-summary-total-badge" class="pill-count rose">รวม 0 บัญชี</span>
-          </div>
+        <!-- Compact Aggregated By-App Restock Summary Strip -->
+        <div class="glass-card restock-summary-board compact-card">
           <div id="req-by-app-summary" class="req-by-app-summary">
             <div class="empty-mini">🎉 ไม่มีคำขอค้างอยู่ สต็อกเรียบร้อยดีครับ</div>
           </div>
         </div>
 
-        <!-- Request Status Filter Bar -->
-        <div class="filter-bar">
-          <div class="filter-chips" id="req-status-chips">
-            <button type="button" class="filter-chip active" data-status="active">🔥 รอดำเนินการ <span id="chip-cnt-active" class="chip-cnt">0</span></button>
+        <!-- Compact Request Status Filter Bar -->
+        <div class="filter-bar compact-filter-bar">
+          <div class="filter-chips scrollable-chips" id="req-status-chips">
+            <button type="button" class="filter-chip active" data-status="active">🔥 รอเติม <span id="chip-cnt-active" class="chip-cnt">0</span></button>
             <button type="button" class="filter-chip" data-status="fulfilled">✅ เติมแล้ว <span id="chip-cnt-fulfilled" class="chip-cnt">0</span></button>
             <button type="button" class="filter-chip" data-status="all">🌐 ทั้งหมด <span id="chip-cnt-all" class="chip-cnt">0</span></button>
           </div>
           <div class="req-app-filter-indicator" id="req-app-filter-pill" style="display:none;">
-            <span>กำลังกรอง: <strong id="req-app-filter-name"></strong></span>
+            <span>กรอง: <strong id="req-app-filter-name"></strong></span>
             <button type="button" id="btn-clear-req-app-filter">✕</button>
           </div>
         </div>
@@ -412,40 +394,28 @@
       </section>
 
       <!-- ================================================================= -->
-      <!-- TAB 4: 🛠️ BROKEN ACCOUNTS & FUTURE ISSUE TICKETS                  -->
+      <!-- TAB 4: 🛠️ BROKEN ACCOUNTS & FUTURE ISSUE TICKETS (COMPACT)        -->
       <!-- ================================================================= -->
       <section id="tab-issues" class="tab-view">
-        <div class="view-hero-bar">
-          <div>
-            <h2 class="view-title">🛠️ ศูนย์ติดตามบัญชีมีปัญหา</h2>
-            <p class="view-desc">ติดตามบัญชีที่ถูกทำเครื่องหมายว่าติดปัญหาแบบเรียลไทม์ และรองรับคำร้องปัญหาจากแอดมินในเฟสถัดไป</p>
-          </div>
-          <span class="roadmap-badge">🚀 พร้อมขยายระบบคำร้องเต็มรูปแบบ</span>
-        </div>
-
-        <!-- Issue Tickets Placeholder / Active Feed -->
-        <div class="glass-card future-module-card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">📩 คำร้องบัญชีที่มีปัญหาจากแอดมิน (Admin Issue Tickets)</h3>
-              <p class="card-subtitle">พื้นที่แยกเฉพาะสำหรับเคสแจ้งซ่อม/เคลม/รหัสเด้งจากแอดมิน (กำลังพัฒนาเพิ่มปุ่มส่งฝั่งแอดมินในเฟสถัดไป)</p>
-            </div>
-            <span id="issue-tickets-count-badge" class="pill-count violet">0 เคส</span>
-          </div>
-          <div id="issue-tickets-list" class="requests-feed-list"></div>
-        </div>
-
-        <!-- Live Snapshot of Currently Broken Accounts in DB -->
-        <div class="glass-card broken-snapshot-card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">⚠️ บัญชีที่ติดสถานะ "มีปัญหา (Broken)" ในคลังขณะนี้</h3>
-              <p class="card-subtitle">ซิงก์ตรงจากสถานะในฐานข้อมูล (ไม่ถูกนับรวมในสต็อกพร้อมขาย)</p>
-            </div>
+        <div class="compact-section-head">
+          <div class="compact-head-left">
+            <h2 class="view-title">🛠️ บัญชีมีปัญหา</h2>
             <span id="broken-accounts-count-badge" class="pill-count amber">0 บัญชี</span>
           </div>
+          <span class="roadmap-badge">📩 คำร้องแอดมิน: <strong id="issue-tickets-count-badge">0 เคส</strong></span>
+        </div>
+
+        <!-- Compact Future Issue Tickets Strip / List -->
+        <div id="issue-tickets-list" class="issue-tickets-wrap"></div>
+
+        <!-- Live Snapshot of Currently Broken Accounts in DB -->
+        <div class="glass-card broken-snapshot-card compact-card">
+          <div class="card-header compact-head">
+            <h3 class="card-title">⚠️ รายการบัญชีติดสถานะ Broken</h3>
+            <input type="search" id="broken-search-input" class="compact-input broken-search-compact" placeholder="ค้นหาแอป / อีเมล..." autocomplete="off">
+          </div>
           <div id="broken-accounts-list" class="broken-accounts-list">
-            <div class="empty-mini">✅ ยอดเยี่ยม! ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</div>
+            <div class="empty-mini">✅ ไม่มีบัญชีติดสถานะมีปัญหาในคลังขณะนี้</div>
           </div>
         </div>
       </section>
@@ -625,7 +595,7 @@
     </div>
   </div>
 
-  <script src="/amin/app.js?v=1.1"></script>
+  <script src="/amin/app.js?v=1.2"></script>
 </body>
 
 </html>
