@@ -1678,3 +1678,339 @@ html, body {
   .requests-feed-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .broken-accounts-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ============================================================================
+   ⚡ FUTURISTIC LIVE-UPDATE MOTION & ANIMATION ENGINE
+   ============================================================================ */
+
+/* 1. Header Neon Sync Laser Bar + Live 12s Heartbeat Track */
+.sync-laser-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(56, 189, 248, 0.08);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sync-countdown-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.25) 0%, rgba(56, 189, 248, 0.72) 70%, rgba(52, 211, 153, 0.95) 100%);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.65);
+  transform-origin: left center;
+}
+
+.sync-countdown-fill.running {
+  animation: syncHeartbeatFill 12s linear forwards;
+}
+
+@keyframes syncHeartbeatFill {
+  from { width: 0%; opacity: 0.45; }
+  to { width: 100%; opacity: 0.95; }
+}
+
+.sync-laser-bar.is-sweeping::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -38%;
+  width: 38%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #22d3ee 45%, #a855f7 80%, #34d399 100%);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.9), 0 0 24px rgba(168, 85, 247, 0.65);
+  animation: syncLaserSweep 0.75s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes syncLaserSweep {
+  0% { left: -40%; }
+  100% { left: 105%; }
+}
+
+/* 2. Live Pill Radar Ring Pulse on Sync Hit */
+.live-pill {
+  position: relative;
+}
+
+.live-pill.pulse-hit {
+  animation: livePillPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.live-pill.pulse-hit::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid rgba(52, 211, 153, 0.85);
+  animation: radarRingOut 0.75s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes livePillPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.09); box-shadow: 0 0 18px rgba(52, 211, 153, 0.55); }
+  100% { transform: scale(1); }
+}
+
+@keyframes radarRingOut {
+  0% { opacity: 0.95; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.42); }
+}
+
+/* 3. Hero Card Breathing Aurora + Holographic Shimmer Sweep */
+.hero-card-glow {
+  animation: auroraBreathe 7s ease-in-out infinite alternate;
+}
+
+@keyframes auroraBreathe {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.72; }
+  100% { transform: translate(-18px, 14px) scale(1.16); opacity: 1; }
+}
+
+.glass-card.card-live-flash::before,
+.glass-card.scan-sweep::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -85%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(108deg, transparent 15%, rgba(34, 211, 238, 0.16) 45%, rgba(52, 211, 153, 0.26) 52%, transparent 82%);
+  transform: skewX(-18deg);
+  pointer-events: none;
+  z-index: 3;
+  animation: holoShimmerSweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.glass-card.card-live-flash {
+  animation: cardBorderGlow 0.95s ease-out;
+}
+
+@keyframes holoShimmerSweep {
+  0% { left: -80%; opacity: 0; }
+  20% { opacity: 1; }
+  100% { left: 135%; opacity: 0; }
+}
+
+@keyframes cardBorderGlow {
+  0% { box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.7), 0 0 34px rgba(34, 211, 238, 0.32); }
+  100% { box-shadow: var(--shadow-glass); }
+}
+
+/* 4. Hero Revenue Rolling Glow + Floating "+฿99" Delta Pop-up */
+.hero-amount-wrap {
+  position: relative;
+}
+
+.hero-amount {
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.22s ease, filter 0.28s ease;
+}
+
+.hero-amount.tick-glow {
+  animation: heroNumberPulse 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes heroNumberPulse {
+  0% { transform: scale(1); filter: drop-shadow(0 0 18px rgba(52, 211, 153, 0.22)); }
+  35% { transform: scale(1.045); filter: drop-shadow(0 0 28px rgba(52, 211, 153, 0.72)); }
+  100% { transform: scale(1); filter: drop-shadow(0 0 18px rgba(52, 211, 153, 0.22)); }
+}
+
+.hero-delta-layer {
+  position: absolute;
+  left: 100%;
+  top: -4px;
+  margin-left: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.delta-pop-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(34, 211, 238, 0.32));
+  border: 1px solid rgba(52, 211, 153, 0.75);
+  color: #a7f3d0;
+  font-family: 'JetBrains Mono', sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.45);
+  animation: floatDeltaUp 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes floatDeltaUp {
+  0% { opacity: 0; transform: translateY(8px) scale(0.8); }
+  16% { opacity: 1; transform: translateY(-2px) scale(1.06); }
+  65% { opacity: 1; transform: translateY(-14px) scale(1); }
+  100% { opacity: 0; transform: translateY(-26px) scale(0.95); }
+}
+
+.num-pop-up {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: miniNumPop 0.48s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+@keyframes miniNumPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.16); filter: brightness(1.3); }
+  100% { transform: scale(1); }
+}
+
+/* 5. Wave-Staggered Spring Chart Bars + Glowing Peak Cap */
+.chart-bar-fill {
+  transform-origin: bottom center;
+  position: relative;
+  overflow: hidden;
+  transition: height 0.58s cubic-bezier(0.22, 1.15, 0.36, 1), opacity 0.2s ease, filter 0.2s ease, box-shadow 0.25s ease;
+}
+
+.chart-bar-fill.bar-rise-in {
+  animation: barSpringUp 0.56s cubic-bezier(0.22, 1.18, 0.36, 1) backwards;
+  animation-delay: calc(var(--bar-i, 0) * 16ms);
+}
+
+@keyframes barSpringUp {
+  0% { transform: scaleY(0.04); opacity: 0.15; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+
+.chart-bar-fill.peak::after,
+.chart-col.is-now .chart-bar-fill:not(.zero)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #ffffff;
+  box-shadow: 0 0 10px #fff, 0 0 18px #34d399;
+  opacity: 0.9;
+}
+
+.chart-bar-fill.bar-pulse-hit {
+  animation: barLivePulse 1.1s ease-out;
+}
+
+@keyframes barLivePulse {
+  0% { filter: brightness(1.6); box-shadow: 0 0 24px rgba(52, 211, 153, 0.95); transform: scaleX(1.18); }
+  100% { filter: brightness(1); transform: scaleX(1); }
+}
+
+/* 6. App Revenue Bars Animated Fill + Top-App Traveling Neon Sheen */
+.neon-bar-fill {
+  position: relative;
+  overflow: hidden;
+  transform-origin: left center;
+}
+
+.neon-bar-fill.bar-grow-x {
+  animation: barGrowX 0.58s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--stagger-i, 0), 10) * 32ms);
+}
+
+@keyframes barGrowX {
+  from { transform: scaleX(0); opacity: 0.3; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
+.app-rev-row.is-top-app .neon-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+  width: 40%;
+  animation: barSheenGlide 2.8s ease-in-out infinite;
+}
+
+@keyframes barSheenGlide {
+  0% { transform: translateX(-140%); }
+  65%, 100% { transform: translateX(320%); }
+}
+
+.app-rev-row.row-live-hit {
+  border-radius: 9px;
+  animation: rowFlashHit 1.2s ease-out;
+}
+
+@keyframes rowFlashHit {
+  0% { background: rgba(52, 211, 153, 0.22); }
+  100% { background: transparent; }
+}
+
+/* 7. Staggered Spring Entrance for Cards & Feed Rows */
+.stagger-in {
+  animation: cardStaggerIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(min(var(--stagger-i, 0), 10) * 24ms);
+}
+
+@keyframes cardStaggerIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 8. New Live Sale Arrival Animation + NEW Badge */
+.sale-tx-row.tx-new-arrive {
+  animation: txSlideArrive 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.48);
+  box-shadow: 0 0 22px rgba(16, 185, 129, 0.22);
+}
+
+@keyframes txSlideArrive {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  45% { opacity: 1; transform: translateY(1px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tx-new-tag {
+  padding: 0.5px 5px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #031512;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+/* 9. Smooth Package Accordion Reveal + PIN Unlock Dissolve */
+.stock-pkg-list.expanded {
+  animation: pkgAccordionIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pkgAccordionIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.pin-lock-screen {
+  transition: opacity 0.32s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pin-lock-screen.unlocking {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.req-card.status-updating {
+  opacity: 0.65;
+  transform: scale(0.985);
+  transition: all 0.22s ease;
+}
+
+/* Accessibility: Respect OS Reduced Motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -56,6 +56,13 @@ const state = {
   lastFingerprint: "",
   lastTodayRevenue: 0,
   knownRequestIds: new Set(),
+  knownSaleIds: new Set(),
+  newlyArrivedSaleIds: new Set(),
+  lastAppRevenueMap: new Map(),
+  lastChartRange: "",
+  lastChartSlotAmounts: new Map(),
+  lastReadyAccounts: null,
+  lastPendingReqQty: null,
   isFetching: false,
   syncTimer: null,
 
@@ -175,6 +182,101 @@ function formatRelativeTime(rawDate) {
 
 function formatBaht(num) {
   return Math.round(Number(num) || 0).toLocaleString("th-TH");
+}
+
+// ============================================================================
+// ⚡ Cyber Motion Engine: Smooth Number Rollers, Laser Sync, Holographic Flash
+// ============================================================================
+const animNumericState = new Map();
+const animNumericRaf = new Map();
+
+function animateNumericElement(elId, targetValue, formatter, opts = {}) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const target = Number(targetValue) || 0;
+  const hasPrev = animNumericState.has(elId);
+  const start = opts.fromZero ? 0 : (hasPrev ? animNumericState.get(elId) : 0);
+  const duration = opts.duration || (hasPrev ? 480 : 680);
+
+  if (animNumericRaf.has(elId)) {
+    cancelAnimationFrame(animNumericRaf.get(elId));
+    animNumericRaf.delete(elId);
+  }
+
+  animNumericState.set(elId, target);
+
+  if (start === target) {
+    el.textContent = formatter(target);
+    return;
+  }
+
+  // Trigger glow/pop micro-pulse on live change
+  if (hasPrev && start !== target) {
+    const cls = opts.popClass || "num-pop-up";
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  const startTime = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - startTime) / duration);
+    // Cubic ease-out for silky deceleration
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = start + (target - start) * eased;
+    el.textContent = formatter(progress < 1 ? Math.round(current) : target);
+    if (progress < 1) {
+      animNumericRaf.set(elId, requestAnimationFrame(step));
+    } else {
+      animNumericRaf.delete(elId);
+    }
+  };
+  animNumericRaf.set(elId, requestAnimationFrame(step));
+}
+
+function triggerElementPulse(elOrId, className, durationMs = 950) {
+  const el = typeof elOrId === "string" ? document.getElementById(elOrId) : elOrId;
+  if (!el) return;
+  el.classList.remove(className);
+  void el.offsetWidth;
+  el.classList.add(className);
+  setTimeout(() => el.classList.remove(className), durationMs);
+}
+
+function spawnHeroDelta(diffAmount) {
+  if (!diffAmount || diffAmount <= 0) return;
+  const layer = document.getElementById("hero-delta-layer");
+  if (!layer) return;
+  const badge = document.createElement("span");
+  badge.className = "delta-pop-badge";
+  badge.textContent = `+฿${formatBaht(diffAmount)}`;
+  layer.appendChild(badge);
+  setTimeout(() => badge.remove(), 2200);
+}
+
+function setSyncLaserActive(active) {
+  const bar = document.getElementById("sync-laser-bar");
+  if (!bar) return;
+  bar.classList.toggle("is-sweeping", Boolean(active));
+}
+
+function restartSyncCountdown() {
+  const fill = document.getElementById("sync-countdown-fill");
+  if (!fill) return;
+  fill.classList.remove("running");
+  void fill.offsetWidth;
+  if (state.isUnlocked && !document.hidden) {
+    fill.classList.add("running");
+  }
+}
+
+function pulseVisibleDashboardScan() {
+  const activeTabEl = document.querySelector(".tab-view.active");
+  if (!activeTabEl) return;
+  const cards = activeTabEl.querySelectorAll(".glass-card");
+  cards.forEach((card, i) => {
+    setTimeout(() => triggerElementPulse(card, "scan-sweep", 900), Math.min(i, 4) * 70);
+  });
 }
 
 function showToast(message, type = "info") {
@@ -329,7 +431,13 @@ function unlockApp(remember) {
   if (remember) {
     localStorage.setItem(LS_UNLOCK_UNTIL_KEY, String(Date.now() + 12 * 60 * 60 * 1000));
   }
-  document.getElementById("pin-lock-screen")?.classList.remove("active");
+  const lockScreen = document.getElementById("pin-lock-screen");
+  if (lockScreen && lockScreen.classList.contains("active")) {
+    lockScreen.classList.add("unlocking");
+    setTimeout(() => {
+      lockScreen.classList.remove("active", "unlocking");
+    }, 300);
+  }
   document.getElementById("app-shell")?.classList.remove("is-locked");
 
   if (!state.hasLoadedOnce) {
@@ -631,6 +739,7 @@ async function loadAllData(force = false) {
   state.isFetching = true;
 
   const refreshBtn = document.getElementById("btn-manual-refresh");
+  setSyncLaserActive(true);
   if (force) {
     refreshBtn?.classList.add("spinning");
     setLiveStatus("syncing", "กำลังซิงก์...");
@@ -662,30 +771,45 @@ async function loadAllData(force = false) {
     const pkgsArr = Array.isArray(newPackages) ? newPackages : [];
     const bindingsArr = Array.isArray(newBindings) ? newBindings : [];
 
-    // Compute live alerts on subsequent polls
+    // Compute live alerts & diff highlights on subsequent polls
     const newTodayMetrics = computeSalesStats(bindingsArr, appsArr, pkgsArr, "today");
     const newActiveRequests = reqList.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
 
+    let liveRevenueDelta = 0;
+    let hasNewRequestLive = false;
+
     if (state.hasLoadedOnce) {
+      // Track brand-new sale IDs for animated slide-in in Live Feed
+      const incomingNewSales = bindingsArr.filter(b => b && b.id && !b.reverted && !state.knownSaleIds.has(b.id));
+      if (incomingNewSales.length > 0) {
+        incomingNewSales.forEach(b => state.newlyArrivedSaleIds.add(b.id));
+        setTimeout(() => {
+          incomingNewSales.forEach(b => state.newlyArrivedSaleIds.delete(b.id));
+        }, 12000);
+      }
+
       // Check for newly arrived restock requests
       const newlyArrived = newActiveRequests.filter(r => !state.knownRequestIds.has(r.id));
       if (newlyArrived.length > 0) {
+        hasNewRequestLive = true;
         const first = newlyArrived[0];
         playNotificationChime("request");
         showToast(`คำขอใหม่! ${first.app_name} ขอเพิ่ม ${first.quantity} บัญชี (${first.requested_by})`, "warning");
       } else if (newTodayMetrics.totalRevenue > state.lastTodayRevenue) {
-        const diff = newTodayMetrics.totalRevenue - state.lastTodayRevenue;
+        liveRevenueDelta = newTodayMetrics.totalRevenue - state.lastTodayRevenue;
         playNotificationChime("sale");
-        showToast(`ยอดขายเข้าใหม่ +฿${formatBaht(diff)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
+        showToast(`ยอดขายเข้าใหม่ +฿${formatBaht(liveRevenueDelta)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
       }
     }
 
     state.lastTodayRevenue = newTodayMetrics.totalRevenue;
     state.knownRequestIds = new Set(reqList.map(r => r.id));
+    state.knownSaleIds = new Set(bindingsArr.filter(b => b && b.id).map(b => b.id));
 
     const latestBindId = bindingsArr[0]?.id || "";
     const fp = `${accountsArr.length}:${bindingsArr.length}:${latestBindId}:${reqList.map(r => r.id + r.status + r.updated_at).join(",")}`;
-    const changed = force || !state.hasLoadedOnce || fp !== state.lastFingerprint;
+    const isInitialLoad = !state.hasLoadedOnce;
+    const changed = force || isInitialLoad || fp !== state.lastFingerprint;
 
     state.accounts = accountsArr;
     state.apps = appsArr;
@@ -696,17 +820,30 @@ async function loadAllData(force = false) {
     state.hasLoadedOnce = true;
 
     if (changed) {
-      renderAllViews();
+      renderAllViews({ animateEntrance: isInitialLoad || force });
+      if (liveRevenueDelta > 0 && state.salesRange === "today") {
+        spawnHeroDelta(liveRevenueDelta);
+        triggerElementPulse("hero-revenue-card", "card-live-flash", 1000);
+      }
+      if (hasNewRequestLive) {
+        triggerElementPulse("kpi-card-requests", "card-live-flash", 1000);
+      }
+      if (force && !isInitialLoad) {
+        pulseVisibleDashboardScan();
+      }
     }
 
     const now = new Date();
     setLiveStatus("live", `LIVE • ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`);
+    triggerElementPulse("live-sync-pill", "pulse-hit", 780);
+    restartSyncCountdown();
   } catch (err) {
     console.error("[OwnerHub] Load error:", err);
     setLiveStatus("error", "เชื่อมต่อขัดข้อง");
     if (force) showToast("โหลดข้อมูลไม่สำเร็จ: " + (err.message || err), "error");
   } finally {
     state.isFetching = false;
+    setSyncLaserActive(false);
     refreshBtn?.classList.remove("spinning");
   }
 }
@@ -981,17 +1118,17 @@ function computeReadyStockStats() {
 // ============================================================================
 // Render Master Function
 // ============================================================================
-function renderAllViews() {
+function renderAllViews(opts = {}) {
   const stockStats = computeReadyStockStats();
   const restockReqs = state.requests.filter(r => r.request_type !== "issue");
   const issueReqs = state.requests.filter(r => r.request_type === "issue");
   const activeRestockReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
 
   updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs);
-  renderOverviewTab(stockStats, activeRestockReqs);
-  renderStockTab(stockStats);
-  renderRequestsTab(restockReqs, activeRestockReqs);
-  renderIssuesTab(stockStats, issueReqs);
+  renderOverviewTab(stockStats, activeRestockReqs, opts);
+  renderStockTab(stockStats, opts);
+  renderRequestsTab(restockReqs, activeRestockReqs, opts);
+  renderIssuesTab(stockStats, issueReqs, opts);
   populateOwnerRequestAppSelect();
 }
 
@@ -1022,9 +1159,10 @@ function updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs) {
 // ============================================================================
 // Render TAB 1: Real-Time Sales Dashboard
 // ============================================================================
-function renderOverviewTab(stockStats, activeRestockReqs) {
+function renderOverviewTab(stockStats, activeRestockReqs, opts = {}) {
   const stats = computeSalesStats(state.bindings, state.apps, state.packages, state.salesRange);
   const yesterdayStats = computeSalesStats(state.bindings, state.apps, state.packages, "yesterday");
+  const animateEntrance = Boolean(opts.animateEntrance);
 
   const rangeTitles = {
     today: "ยอดขายวันนี้ (LIVE)",
@@ -1038,10 +1176,17 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
   document.getElementById("hero-period-label").textContent = rangeTitles[state.salesRange] || rangeTitles.today;
   document.getElementById("hero-date-label").textContent = thaiDateShort;
 
-  // Revenue KPI
-  document.getElementById("kpi-total-revenue").textContent = formatBaht(stats.totalRevenue);
-  document.getElementById("kpi-total-orders").textContent = `${stats.totalOrders.toLocaleString()} จอ`;
-  document.getElementById("kpi-avg-price").textContent = `฿${formatBaht(stats.avgPrice)}`;
+  // Smooth Animated Number Rollers for Hero KPIs
+  animateNumericElement("kpi-total-revenue", stats.totalRevenue, (v) => formatBaht(v), {
+    duration: animateEntrance ? 720 : 520,
+    popClass: "tick-glow"
+  });
+  animateNumericElement("kpi-total-orders", stats.totalOrders, (v) => `${v.toLocaleString("th-TH")} จอ`, {
+    duration: 520
+  });
+  animateNumericElement("kpi-avg-price", stats.avgPrice, (v) => `฿${formatBaht(v)}`, {
+    duration: 520
+  });
 
   // Trend pill (Today vs Yesterday)
   const trendEl = document.getElementById("hero-trend-pill");
@@ -1060,14 +1205,24 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
     trendEl.innerHTML = `<span>${stats.totalOrders} รายการ</span>`;
   }
 
-  // Secondary Executive Tiles
-  document.getElementById("kpi-ready-accounts").textContent = stockStats.totalReadyAccounts.toLocaleString();
+  // Secondary Executive Tiles (Animated Rollers + Flash on Live Change)
+  if (state.lastReadyAccounts !== null && state.lastReadyAccounts !== stockStats.totalReadyAccounts) {
+    triggerElementPulse("kpi-card-stock", "card-live-flash", 950);
+  }
+  state.lastReadyAccounts = stockStats.totalReadyAccounts;
+
+  animateNumericElement("kpi-ready-accounts", stockStats.totalReadyAccounts, (v) => v.toLocaleString("th-TH"), { duration: 540 });
   document.getElementById("kpi-ready-screens").textContent = `${stockStats.totalReadyScreens.toLocaleString()} จอ`;
   document.getElementById("kpi-low-apps").textContent = `${stockStats.lowAppsCount} ใกล้หมด`;
 
   const totalPendingQty = activeRestockReqs.reduce((s, r) => s + (r.quantity || 1), 0);
   const urgentCnt = activeRestockReqs.filter(r => r.urgency === "urgent").length;
-  document.getElementById("kpi-pending-req-qty").textContent = totalPendingQty.toLocaleString();
+  if (state.lastPendingReqQty !== null && state.lastPendingReqQty !== totalPendingQty) {
+    triggerElementPulse("kpi-card-requests", "card-live-flash", 950);
+  }
+  state.lastPendingReqQty = totalPendingQty;
+
+  animateNumericElement("kpi-pending-req-qty", totalPendingQty, (v) => v.toLocaleString("th-TH"), { duration: 540 });
   document.getElementById("kpi-pending-req-count").textContent = `${activeRestockReqs.length} คำขอ`;
   document.getElementById("kpi-urgent-req-count").textContent = `${urgentCnt} ด่วน`;
 
@@ -1085,16 +1240,16 @@ function renderOverviewTab(stockStats, activeRestockReqs) {
   }
 
   // Render Interactive Chart
-  renderSalesChart(stats);
+  renderSalesChart(stats, animateEntrance);
 
   // Render App Revenue Share
-  renderAppRevenueBreakdown(stats);
+  renderAppRevenueBreakdown(stats, animateEntrance);
 
   // Render Live Sales Feed
-  renderSalesFeed(stats.items);
+  renderSalesFeed(stats.items, animateEntrance);
 }
 
-function renderSalesChart(stats) {
+function renderSalesChart(stats, animateWave = false) {
   const container = document.getElementById("sales-chart-container");
   const titleEl = document.getElementById("chart-title");
   const tooltipEl = document.getElementById("chart-active-tooltip");
@@ -1174,22 +1329,50 @@ function renderSalesChart(stats) {
       : "ยังไม่มีรายการขาย";
   }
 
-  const barsHtml = slots.map((s, idx) => {
-    const pct = maxVal > 0 ? Math.max(s.amount > 0 ? 8 : 2, Math.round((s.amount / maxVal) * 100)) : 3;
-    const isPeak = peakSlot && s.key === peakSlot.key && s.amount > 0;
-    return `
-      <div class="chart-col ${s.isNow ? "is-now" : ""}" data-slot-idx="${idx}" title="${escapeHtml(s.fullLabel)}: ฿${formatBaht(s.amount)} (${s.count} จอ)">
-        <div class="chart-bar-track">
-          <div class="chart-bar-fill ${s.amount === 0 ? "zero" : ""} ${isPeak ? "peak" : ""}" style="height: ${pct}%;"></div>
+  const shouldWaveRise = animateWave || state.lastChartRange !== state.salesRange || !container.querySelector(".chart-bars-stage");
+  const existingCols = container.querySelectorAll(".chart-col");
+
+  // Smooth in-place height transition + pulse on changed bar when polling in the SAME range!
+  if (!shouldWaveRise && existingCols.length === slots.length) {
+    slots.forEach((s, idx) => {
+      const col = existingCols[idx];
+      const bar = col.querySelector(".chart-bar-fill");
+      if (!bar) return;
+      const pct = maxVal > 0 ? Math.max(s.amount > 0 ? 8 : 2, Math.round((s.amount / maxVal) * 100)) : 3;
+      const isPeak = peakSlot && s.key === peakSlot.key && s.amount > 0;
+      const prevAmt = state.lastChartSlotAmounts.get(s.key) || 0;
+
+      col.classList.toggle("is-now", Boolean(s.isNow));
+      col.title = `${s.fullLabel}: ฿${formatBaht(s.amount)} (${s.count} จอ)`;
+      bar.classList.toggle("zero", s.amount === 0);
+      bar.classList.toggle("peak", Boolean(isPeak));
+      bar.style.height = `${pct}%`;
+
+      if (s.amount > prevAmt) {
+        triggerElementPulse(bar, "bar-pulse-hit", 1150);
+      }
+    });
+  } else {
+    const barsHtml = slots.map((s, idx) => {
+      const pct = maxVal > 0 ? Math.max(s.amount > 0 ? 8 : 2, Math.round((s.amount / maxVal) * 100)) : 3;
+      const isPeak = peakSlot && s.key === peakSlot.key && s.amount > 0;
+      return `
+        <div class="chart-col ${s.isNow ? "is-now" : ""}" data-slot-idx="${idx}" title="${escapeHtml(s.fullLabel)}: ฿${formatBaht(s.amount)} (${s.count} จอ)">
+          <div class="chart-bar-track">
+            <div class="chart-bar-fill bar-rise-in ${s.amount === 0 ? "zero" : ""} ${isPeak ? "peak" : ""}" style="height: ${pct}%; --bar-i: ${idx};"></div>
+          </div>
+          <span class="chart-lbl">${escapeHtml(s.label)}</span>
         </div>
-        <span class="chart-lbl">${escapeHtml(s.label)}</span>
-      </div>
-    `;
-  }).join("");
+      `;
+    }).join("");
 
-  container.innerHTML = `<div class="chart-bars-stage">${barsHtml}</div>`;
+    container.innerHTML = `<div class="chart-bars-stage">${barsHtml}</div>`;
+  }
 
-  // Interactive hover/tap readout
+  state.lastChartRange = state.salesRange;
+  state.lastChartSlotAmounts = new Map(slots.map(s => [s.key, s.amount]));
+
+  // Interactive hover/tap readout (bound dynamically against latest slots)
   container.querySelectorAll(".chart-col").forEach(col => {
     const activate = () => {
       const idx = parseInt(col.dataset.slotIdx, 10);
@@ -1201,12 +1384,12 @@ function renderSalesChart(stats) {
         tooltipEl.textContent = `${s.fullLabel} • ฿${formatBaht(s.amount)} (${s.count} จอ)`;
       }
     };
-    col.addEventListener("mouseenter", activate);
-    col.addEventListener("click", activate);
+    col.onmouseenter = activate;
+    col.onclick = activate;
   });
 }
 
-function renderAppRevenueBreakdown(stats) {
+function renderAppRevenueBreakdown(stats, animateEntrance = false) {
   const listEl = document.getElementById("app-revenue-list");
   const badgeEl = document.getElementById("app-rev-count-badge");
   if (!listEl) return;
@@ -1219,10 +1402,13 @@ function renderAppRevenueBreakdown(stats) {
     return;
   }
 
-  listEl.innerHTML = sorted.map(row => {
+  listEl.innerHTML = sorted.map((row, idx) => {
     const pct = stats.totalRevenue > 0 ? Math.round((row.amount / stats.totalRevenue) * 100) : 0;
+    const prevAmt = state.lastAppRevenueMap.get(row.appName);
+    const justGrew = !animateEntrance && prevAmt !== undefined && row.amount > prevAmt;
+    const rowCls = `${idx === 0 ? "is-top-app" : ""} ${animateEntrance ? "stagger-in" : ""} ${justGrew ? "row-live-hit" : ""}`;
     return `
-      <div class="app-rev-row">
+      <div class="app-rev-row ${rowCls}" style="--stagger-i:${idx};">
         <div class="app-rev-top">
           <div class="app-rev-left">
             ${renderAppLogo(row.appObj || row.appName)}
@@ -1235,14 +1421,16 @@ function renderAppRevenueBreakdown(stats) {
           </div>
         </div>
         <div class="neon-bar-bg">
-          <div class="neon-bar-fill" style="width:${Math.max(pct, 2)}%; background: linear-gradient(90deg, ${row.color}, #38bdf8); box-shadow: 0 0 12px ${row.color}66;"></div>
+          <div class="neon-bar-fill ${animateEntrance ? "bar-grow-x" : ""}" style="width:${Math.max(pct, 2)}%; --stagger-i:${idx}; background: linear-gradient(90deg, ${row.color}, #38bdf8); box-shadow: 0 0 12px ${row.color}66;"></div>
         </div>
       </div>
     `;
   }).join("");
+
+  state.lastAppRevenueMap = new Map(sorted.map(r => [r.appName, r.amount]));
 }
 
-function renderSalesFeed(items) {
+function renderSalesFeed(items, animateEntrance = false) {
   const listEl = document.getElementById("sales-feed-list");
   const countEl = document.getElementById("sales-feed-count");
   const moreWrap = document.getElementById("sales-feed-more-wrap");
@@ -1264,15 +1452,18 @@ function renderSalesFeed(items) {
   }
 
   const sliced = filtered.slice(0, state.salesFeedLimit);
-  listEl.innerHTML = sliced.map(b => {
+  listEl.innerHTML = sliced.map((b, idx) => {
     const appObj = state.apps.find(a => a.display_name === b.app_name || a.name === b.app_name);
     const theme = getAppTheme(appObj || b.app_name);
+    const isNewLive = b.id && state.newlyArrivedSaleIds.has(b.id);
+    const animCls = isNewLive ? "tx-new-arrive" : (animateEntrance ? "stagger-in" : "");
     return `
-      <div class="sale-tx-row" style="border-left-color: ${theme.color};">
+      <div class="sale-tx-row ${animCls}" style="border-left-color: ${theme.color}; --stagger-i:${idx};">
         <div class="sale-tx-left">
           ${renderAppLogo(appObj || b.app_name, "md")}
           <div class="sale-tx-info">
             <div class="sale-tx-title-line">
+              ${isNewLive ? `<span class="tx-new-tag">NEW</span>` : ""}
               <span class="sale-tx-app">${escapeHtml(b.app_name || "อื่นๆ")}</span>
               <span class="sale-tx-pkg">${escapeHtml(b.package_name || "-")}</span>
             </div>
@@ -1295,11 +1486,12 @@ function renderSalesFeed(items) {
 // ============================================================================
 // Render TAB 2: Ready-to-Sell Stock per App (Excludes Broken)
 // ============================================================================
-function renderStockTab(stockStats) {
-  document.getElementById("stock-total-accounts").textContent = stockStats.totalReadyAccounts.toLocaleString();
-  document.getElementById("stock-total-screens").textContent = stockStats.totalReadyScreens.toLocaleString();
-  document.getElementById("stock-ready-apps").textContent = stockStats.readyAppsCount.toLocaleString();
-  document.getElementById("stock-low-apps").textContent = stockStats.lowAppsCount.toLocaleString();
+function renderStockTab(stockStats, opts = {}) {
+  const animateEntrance = Boolean(opts.animateEntrance);
+  animateNumericElement("stock-total-accounts", stockStats.totalReadyAccounts, (v) => v.toLocaleString("th-TH"), { duration: 500 });
+  animateNumericElement("stock-total-screens", stockStats.totalReadyScreens, (v) => v.toLocaleString("th-TH"), { duration: 500 });
+  animateNumericElement("stock-ready-apps", stockStats.readyAppsCount, (v) => v.toLocaleString("th-TH"), { duration: 480 });
+  animateNumericElement("stock-low-apps", stockStats.lowAppsCount, (v) => v.toLocaleString("th-TH"), { duration: 480 });
   document.getElementById("stock-broken-excluded-pill").innerHTML =
     `${ico("shieldCheck", "amber", 13)}<span>ตัด ${stockStats.totalBrokenAccounts} มีปัญหา</span>`;
 
@@ -1320,7 +1512,7 @@ function renderStockTab(stockStats) {
     return;
   }
 
-  grid.innerHTML = filtered.map(app => {
+  grid.innerHTML = filtered.map((app, idx) => {
     const isEmpty = app.accountCount === 0;
     const isLow = !isEmpty && app.accountCount <= state.lowStockThreshold;
     const cardState = isEmpty ? "status-empty" : (isLow ? "status-low" : "");
@@ -1353,7 +1545,7 @@ function renderStockTab(stockStats) {
       : `<span class="stock-pkg-toggle-btn" style="cursor:default; opacity:0.65;">${app.brokenCount > 0 ? `ตัดเสีย ${app.brokenCount}` : "ไม่มีจอว่าง"}</span>`;
 
     return `
-      <div class="stock-app-card ${cardState}">
+      <div class="stock-app-card ${cardState} ${animateEntrance ? "stagger-in" : ""}" style="--stagger-i:${idx};">
         <div class="stock-app-head">
           ${renderAppLogo(app.appObj || app.appName, "lg")}
           <div class="stock-app-meta">
@@ -1496,13 +1688,13 @@ function renderRequestsTab(allRestockReqs, activeRestockReqs) {
     owner_dashboard: "เจ้าของร้าน"
   };
 
-  feedEl.innerHTML = list.map(r => {
+  feedEl.innerHTML = list.map((r, idx) => {
     const appObj = state.apps.find(a => a.id === r.app_id || a.display_name === r.app_name || a.name === r.app_name);
     const isFulfilled = r.status === "fulfilled";
     const isProcessing = r.status === "processing";
 
     return `
-      <div class="req-card urg-${escapeHtml(r.urgency)} status-${escapeHtml(r.status)}" data-req-id="${escapeHtml(r.id)}">
+      <div class="req-card stagger-in urg-${escapeHtml(r.urgency)} status-${escapeHtml(r.status)}" style="--stagger-i:${idx};" data-req-id="${escapeHtml(r.id)}">
         <div class="req-card-top">
           <div class="req-card-app">
             ${renderAppLogo(appObj || r.app_name, "lg")}
@@ -1613,6 +1805,7 @@ function closeModal(id) {
 }
 
 function switchTab(tabName) {
+  const prevTab = state.activeTab;
   state.activeTab = tabName;
   document.querySelectorAll(".tab-view").forEach(sec => sec.classList.remove("active"));
   document.getElementById(`tab-${tabName}`)?.classList.add("active");
@@ -1620,6 +1813,17 @@ function switchTab(tabName) {
   document.querySelectorAll("#desktop-nav .nav-pill, #mobile-bottom-nav .mnav-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
   });
+
+  // Trigger crisp staggered entrance when switching to a tab
+  if (state.hasLoadedOnce && prevTab !== tabName) {
+    const stockStats = computeReadyStockStats();
+    if (tabName === "overview") {
+      const activeReqs = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
+      renderOverviewTab(stockStats, activeReqs, { animateEntrance: true });
+    } else if (tabName === "stock") {
+      renderStockTab(stockStats, { animateEntrance: true });
+    }
+  }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1677,6 +1881,9 @@ async function handleRequestStatusAction(reqId, action) {
     openReplyModal(reqObj);
     return;
   }
+
+  const cardEl = document.querySelector(`.req-card[data-req-id="${CSS.escape(reqId)}"]`);
+  if (cardEl && action !== "delete") cardEl.classList.add("status-updating");
 
   try {
     if (action === "processing") {
@@ -1830,16 +2037,18 @@ function bindEvents() {
     });
   });
 
-  // Sales Range Tabs
+  // Sales Range Tabs (animated number roll + wave chart rise + holographic sweep)
   document.getElementById("sales-range-tabs")?.addEventListener("click", (e) => {
     const btn = e.target.closest(".range-btn");
     if (!btn) return;
+    if (state.salesRange === btn.dataset.range) return;
     state.salesRange = btn.dataset.range;
     state.salesFeedLimit = 30;
     document.querySelectorAll("#sales-range-tabs .range-btn").forEach(b => b.classList.toggle("active", b === btn));
     const stockStats = computeReadyStockStats();
     const activeReqs = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
-    renderOverviewTab(stockStats, activeReqs);
+    renderOverviewTab(stockStats, activeReqs, { animateEntrance: true });
+    triggerElementPulse("hero-revenue-card", "scan-sweep", 850);
   });
 
   // Overview Sub-Tabs (App Revenue Breakdown vs Live Sales Feed)
@@ -1853,6 +2062,11 @@ function bindEvents() {
     document.getElementById("overview-subpane-feed")?.classList.toggle("active", sub === "feed");
     const searchEl = document.getElementById("sales-search-input");
     if (searchEl) searchEl.style.display = sub === "feed" ? "block" : "none";
+
+    // Replay sleek staggered entrance on sub-tab switch
+    const stats = computeSalesStats(state.bindings, state.apps, state.packages, state.salesRange);
+    if (sub === "apps") renderAppRevenueBreakdown(stats, true);
+    else renderSalesFeed(stats.items, true);
   });
 
   // Sales Search & Load More
@@ -1874,7 +2088,7 @@ function bindEvents() {
     if (!chip) return;
     state.stockFilter = chip.dataset.filter;
     document.querySelectorAll("#stock-filter-chips .filter-chip").forEach(c => c.classList.toggle("active", c === chip));
-    renderStockTab(computeReadyStockStats());
+    renderStockTab(computeReadyStockStats(), { animateEntrance: true });
   });
   document.getElementById("stock-search-input")?.addEventListener("input", (e) => {
     state.stockSearch = e.target.value;
