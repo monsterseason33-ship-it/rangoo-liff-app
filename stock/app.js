@@ -41,6 +41,7 @@ let bindingDateMode = "none"; // "none" | "exact" | "today" | "tomorrow" | "3day
 let bindingDateExactKey = ""; // "YYYY-MM-DD" in local timezone when bindingDateMode === "exact"
 let isPasswordHidden = false;
 let appGroups = {};
+let allAppGroups = {}; // Complete index across allAccountList (available, expired<=24h, broken, used, pending_verify) for guaranteed search lookup
 let targetBindingForSwap = null;
 let targetBindingForExtend = null;
 let targetBindingForEditCreds = null;
@@ -1622,9 +1623,12 @@ function processData() {
   });
 
   // 2. Group by App and Package
+  // - appGroups: sellable available (>24h) + broken (keeps stock metrics & normal browsing clean)
+  // - allAppGroups: ALL accounts in allAccountsList (including expired<=24h, used, pending_verify) for instant search lookup
   appGroups = {};
+  allAppGroups = {};
 
-  validAccounts.forEach(acc => {
+  const pushAccountToGroupMap = (targetMap, acc) => {
     const app = rawApps.find(a => a.id === acc.app_id);
     const appName = app ? (app.display_name || app.name) : "อื่นๆ";
     const appId = app ? app.id : (acc.app_id || "other");
@@ -1634,8 +1638,8 @@ function processData() {
 
     const groupKey = `${appId}____${pkgName}`;
 
-    if (!appGroups[groupKey]) {
-      appGroups[groupKey] = {
+    if (!targetMap[groupKey]) {
+      targetMap[groupKey] = {
         appId: appId,
         appName: appName,
         pkgName: pkgName,
@@ -1645,8 +1649,8 @@ function processData() {
     }
 
     const emailKey = (acc.email || "no_email").trim();
-    if (!appGroups[groupKey].accountsByEmail[emailKey]) {
-      appGroups[groupKey].accountsByEmail[emailKey] = {
+    if (!targetMap[groupKey].accountsByEmail[emailKey]) {
+      targetMap[groupKey].accountsByEmail[emailKey] = {
         email: acc.email || "-",
         password: acc.password || "-",
         expiry_date: acc.expiry_date,
@@ -1656,13 +1660,24 @@ function processData() {
     }
 
     if (acc.status === "available") {
-      appGroups[groupKey].totalScreens++;
+      targetMap[groupKey].totalScreens++;
     } else if (acc.status === "broken") {
-      appGroups[groupKey].accountsByEmail[emailKey].hasBroken = true;
+      targetMap[groupKey].accountsByEmail[emailKey].hasBroken = true;
     }
 
-    appGroups[groupKey].accountsByEmail[emailKey].screens.push(acc);
-  });
+    targetMap[groupKey].accountsByEmail[emailKey].screens.push(acc);
+  };
+
+  validAccounts.forEach(acc => pushAccountToGroupMap(appGroups, acc));
+  (allAccountsList || []).forEach(acc => pushAccountToGroupMap(allAppGroups, acc));
+}
+
+function getStockGroupByKey(groupKey, emailKey = null) {
+  const g = appGroups[groupKey];
+  if (g && (!emailKey || g.accountsByEmail[emailKey])) return g;
+  const allG = allAppGroups[groupKey];
+  if (allG && (!emailKey || allG.accountsByEmail[emailKey])) return allG;
+  return g || allG || null;
 }
 
 // ----------------------------------------------------------------------------
@@ -2491,10 +2506,13 @@ function renderStockFeed() {
   };
 
   // Pre-evaluate every group & account for exact per-category counts + filtering
+  // When searching under status "all", search across allAppGroups so expired(<=24h), used & pending_verify accounts are always found!
+  const sourceGroupsForFeed = (q && activeStockStatusFilter === "all") ? allAppGroups : appGroups;
   const filteredGroups = [];
   let hiddenStatusMatchCount = 0;
+  const seenVisibleKeys = new Set();
 
-  Object.entries(appGroups).forEach(([groupKey, group]) => {
+  Object.entries(sourceGroupsForFeed).forEach(([groupKey, group]) => {
     if (activeAppFilter !== "all" && group.appId !== activeAppFilter) return;
 
     const emailKeys = Object.keys(group.accountsByEmail);
@@ -2527,6 +2545,7 @@ function renderStockFeed() {
 
       if (flags[activeSearchCategory]) {
         matchingEmails.push(emailKey);
+        seenVisibleKeys.add(`${groupKey}::${emailKey.toLowerCase()}`);
       }
     });
 
@@ -2535,6 +2554,25 @@ function renderStockFeed() {
       filteredGroups.push([groupKey, group]);
     }
   });
+
+  // When searching under "available" or "broken", also count expired/used/pending_verify matches hidden in allAppGroups
+  // so the 1-tap "พบ X รายการในสถานะ ทั้งหมด" button always appears!
+  if (q && activeStockStatusFilter !== "all") {
+    Object.entries(allAppGroups).forEach(([groupKey, group]) => {
+      if (activeAppFilter !== "all" && group.appId !== activeAppFilter) return;
+      Object.keys(group.accountsByEmail).forEach(emailKey => {
+        const keyLower = `${groupKey}::${emailKey.toLowerCase()}`;
+        if (seenVisibleKeys.has(keyLower)) return;
+        const alreadyInAppGroups = Boolean(appGroups[groupKey] && appGroups[groupKey].accountsByEmail[emailKey]);
+        if (alreadyInAppGroups) return;
+        const acc = group.accountsByEmail[emailKey];
+        const flags = getStockAccountMatchFlags(group, acc, emailKey, q, custLookup);
+        if (flags[activeSearchCategory] || flags.any) {
+          hiddenStatusMatchCount++;
+        }
+      });
+    });
+  }
 
   if (currentView === "stock") {
     renderSearchFacetsBar(q, facetCounts);
@@ -2776,7 +2814,7 @@ function renderStockFeed() {
           <div class="screens-section">
             <div class="screens-title">
               <span class="live-pulse-dot"></span>
-              <span>${isAccountBroken ? 'จอในบัญชีที่มีปัญหา' : 'จอว่างพร้อมส่ง'} (${sortedScreens.length} จอ)</span>
+              <span>${isAccountBroken ? 'จอในบัญชีที่มีปัญหา' : (sortedScreens.every(s => s.status === 'available' && (!s.expiry_date || (new Date(s.expiry_date).getTime() - now.getTime()) > 24 * 60 * 60 * 1000)) ? 'จอว่างพร้อมส่ง' : 'รายการจอทั้งหมดในบัญชี')} (${sortedScreens.length} จอ)</span>
             </div>
             <div class="screens-grid">
               ${sortedScreens.map(s => {
@@ -2785,11 +2823,24 @@ function renderStockFeed() {
                 const pinTxt = hasPin ? `🔒 PIN: ${s.pin_code}` : "🔓 ไม่มี PIN";
                 const screenId = s.display_id || s.id || "";
                 const isBrokenScreen = s.status === "broken";
+                const isUsedScreen = s.status === "used";
+                const isPendingVerifyScreen = s.status === "pending_verify";
+                const sExpMs = s.expiry_date ? new Date(s.expiry_date).getTime() : NaN;
+                const isExpiredAvailScreen = s.status === "available" && Number.isFinite(sExpMs) && (sExpMs - now.getTime()) <= (24 * 60 * 60 * 1000);
+                const nonSellableTagHtml = isBrokenScreen
+                  ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้ติดสถานะมีปัญหา">⚠️ มีปัญหา</button>`
+                  : isUsedScreen
+                    ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.4); color: #fde047; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้ถูกใช้งานแล้ว">🟡 ใช้แล้ว</button>`
+                    : isPendingVerifyScreen
+                      ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(139, 92, 246, 0.16); border: 1px solid rgba(167, 139, 250, 0.45); color: #c4b5fd; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้รอตรวจสอบในคิว">⏳ รอเช็ก</button>`
+                      : isExpiredAvailScreen
+                        ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="บัญชีนี้หมดอายุแล้วหรือเหลือน้อยกว่า 24 ชม.">⏰ หมดอายุ</button>`
+                        : "";
                 return `
                   <div class="screen-item ${isBrokenScreen ? 'broken' : ''}">
                     <div class="screen-info-col">
                       <div class="screen-primary-info">
-                        <span class="live-pulse-dot" style="${isBrokenScreen ? 'background: #f59e0b;' : ''}"></span>
+                        <span class="live-pulse-dot" style="${isBrokenScreen ? 'background: #f59e0b;' : (isExpiredAvailScreen ? 'background: #ef4444;' : (isUsedScreen ? 'background: #eab308;' : (isPendingVerifyScreen ? 'background: #a78bfa;' : '')))}"></span>
                         <span class="screen-slot-badge" style="${isBrokenScreen ? 'background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.5); color: #fbbf24;' : ''}">
                           ${isBrokenScreen ? '⚠️ ' : ''}${escapeHtml(pName)}
                         </span>
@@ -2809,11 +2860,7 @@ function renderStockFeed() {
                         title="แก้ไขจอนี้: เปลี่ยน/สุ่ม PIN, แก้ไขรหัสผ่าน, ชื่อจอ, อุปกรณ์">
                         ✏️
                       </button>
-                      ${isBrokenScreen ? `
-                      <button type="button" class="btn-screen-broken-tag" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้ติดสถานะมีปัญหา">
-                        ⚠️ มีปัญหา
-                      </button>
-                      ` : `
+                      ${nonSellableTagHtml ? nonSellableTagHtml : `
                       <button type="button" class="btn-screen-send"
                         data-account-id="${s.id}"
                         data-app-name="${escapeHtml(group.appName)}"
@@ -2900,7 +2947,7 @@ window.toggleInlinePwd = function(btnEl) {
 // 1. Copy Account Script (Exact Format)
 window.copyAccountScript = async function(groupKey, emailKey, btnEl) {
   haptic();
-  const group = appGroups[groupKey];
+  const group = getStockGroupByKey(groupKey, emailKey);
   if (!group) return;
   const acc = group.accountsByEmail[emailKey];
   if (!acc) return;
@@ -6428,17 +6475,40 @@ function viewExistingDuplicateAccountInStock() {
   toggleStockForm(false);
   if (currentView !== "stock") switchView("stock");
 
-  const hasAvailable = targetMatches.some(a => a.status === "available");
-  const hasBroken = targetMatches.some(a => a.status === "broken");
-  if (hasAvailable) {
-    setStockStatusFilter("available");
-  } else if (hasBroken && targetMatches.every(a => a.status === "broken")) {
-    setStockStatusFilter("broken");
-  } else {
-    setStockStatusFilter("all");
+  const nowMs = Date.now();
+  const MS_IN_24_HOURS = 24 * 60 * 60 * 1000;
+  const isSellableAvailable = (a) => {
+    if (!a || a.status !== "available") return false;
+    if (!a.expiry_date) return true;
+    const expMs = new Date(a.expiry_date).getTime();
+    return Number.isNaN(expMs) || (expMs - nowMs) > MS_IN_24_HOURS;
+  };
+
+  const allSellableAvailable = targetMatches.length > 0 && targetMatches.every(isSellableAvailable);
+  const allBroken = targetMatches.length > 0 && targetMatches.every(a => a.status === "broken");
+  const hasAnyBroken = targetMatches.some(a => a.status === "broken");
+
+  // Auto-select the exact status filter guaranteed to display the matched account(s):
+  // - Only sellable available (>24h) -> "available"
+  // - Only broken -> "broken"
+  // - Expired (<=24h), used, pending_verify, or mixed -> "all" (searches complete allAppGroups!)
+  const desiredStatus = allSellableAvailable
+    ? "available"
+    : (allBroken ? "broken" : "all");
+
+  // Auto-expand collapsed broken cards for this email so details appear immediately
+  if (hasAnyBroken) {
+    const emailLower = email.toLowerCase();
+    Object.entries(allAppGroups).forEach(([gKey, grp]) => {
+      if (Object.keys(grp.accountsByEmail || {}).some(ek => ek.toLowerCase() === emailLower)) {
+        expandedBrokenCardKeys.add(`${gKey}::${emailLower}`);
+      }
+    });
   }
 
-  selectChip("all");
+  // Configure search category strictly to "email", reset app filter, set search query BEFORE rendering
+  activeSearchCategory = "email";
+  activeAppFilter = "all";
 
   const searchInput = document.getElementById("search-input");
   const searchClear = document.getElementById("search-clear");
@@ -6447,7 +6517,8 @@ function viewExistingDuplicateAccountInStock() {
     searchQuery = email;
     if (searchClear) searchClear.style.display = "block";
   }
-  renderStockFeed();
+
+  setStockStatusFilter(desiredStatus);
 
   setTimeout(() => {
     const feedEl = document.getElementById("stock-feed");
@@ -6463,7 +6534,8 @@ function viewExistingDuplicateAccountInStock() {
     }
   }, 220);
 
-  showToast(`🔍 แสดงบัญชีเดิม: ${email}`);
+  const statusLabelMap = { available: "เฉพาะจอว่าง", broken: "มีปัญหา", all: "ทั้งหมด" };
+  showToast(`🔍 พบบัญชีเดิม: ${email} (ประเภท: อีเมล • สถานะ: ${statusLabelMap[desiredStatus] || "ทั้งหมด"})`);
 }
 
 async function quickUpdateDuplicateAccountPassword() {
@@ -10263,7 +10335,7 @@ function renderScreenSelectOptions(screens, activeScreenId) {
 // 5.1 Open for Stock Account & Screens
 function openEditStockAccountModal(groupKey, emailKey, targetAccountId = null) {
   haptic();
-  const group = appGroups[groupKey];
+  const group = getStockGroupByKey(groupKey, emailKey);
   if (!group) return;
   const acc = group.accountsByEmail[emailKey];
   if (!acc) return;
@@ -10687,7 +10759,7 @@ let targetAccountGroupToDelete = null;
 
 function openDeleteAccountModal(groupKey, emailKey) {
   haptic();
-  const group = appGroups[groupKey];
+  const group = getStockGroupByKey(groupKey, emailKey);
   if (!group) return;
   const acc = group.accountsByEmail[emailKey];
   if (!acc) return;
@@ -11167,7 +11239,7 @@ function openChangePackageModal(groupKey, specificEmail = null) {
   currentPkgModalGroupKey = groupKey;
   currentPkgModalEmail = specificEmail;
 
-  const group = appGroups[groupKey];
+  const group = getStockGroupByKey(groupKey, specificEmail);
   if (!group) return;
 
   const modal = document.getElementById("modal-change-package");
@@ -11277,7 +11349,7 @@ function closeChangePackageModal() {
 
 async function applyPackageChange(targetPkgId, targetPkgName, targetScreensCount) {
   if (!currentPkgModalGroupKey) return;
-  const group = appGroups[currentPkgModalGroupKey];
+  const group = getStockGroupByKey(currentPkgModalGroupKey, currentPkgModalEmail);
   if (!group) return;
 
   const specificEmail = currentPkgModalEmail;
