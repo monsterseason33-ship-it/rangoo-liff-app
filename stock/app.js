@@ -4068,6 +4068,16 @@ function openThaiDatePicker(options = {}) {
     tempMinute = 59;
   }
 
+  let baseMode = "today"; // "today" | "selected"
+  let includeStartDay = true; // true = นับวันเริ่มเป็นวันแรก (days - 1)
+  let customDaysValue = "";
+
+  const thaiShortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  function formatShortThaiBE(d) {
+    const yy = String(d.getFullYear() + 543).slice(-2);
+    return `${d.getDate()} ${thaiShortMonths[d.getMonth()]} ${yy}`;
+  }
+
   // Close any existing datepicker modals
   document.querySelectorAll(".thai-datepicker-modal").forEach(m => m.remove());
 
@@ -4135,9 +4145,12 @@ function openThaiDatePicker(options = {}) {
       daysHtml += `<div class="thai-datepicker-day inactive empty" data-day="${i}">${i}</div>`;
     }
 
+    const selectedShortLabel = formatShortThaiBE(new Date(tempYear, tempMonth, tempDay));
+    const isSelectedMode = baseMode === "selected";
+
     modal.innerHTML = `
       <div class="thai-datepicker-backdrop"></div>
-      <div class="thai-datepicker-content">
+      <div class="thai-datepicker-content" style="max-height: 92vh; overflow-y: auto;">
         <div class="thai-datepicker-header">
           <span class="thai-datepicker-title">
             <span>📅</span>
@@ -4183,6 +4196,28 @@ function openThaiDatePicker(options = {}) {
         </div>
 
         <div class="thai-datepicker-duration-info"></div>
+
+        <!-- Base-date mode & Custom days calculator -->
+        <div class="thai-datepicker-calc-box" style="display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.22);">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+            <button type="button" class="dp-base-mode-btn" data-mode="today" style="height: 26px; font-size: 10.5px; font-weight: 700; border-radius: 6px; cursor: pointer; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: all 0.15s; ${!isSelectedMode ? 'background: rgba(16, 185, 129, 0.22); border: 1px solid rgba(52, 211, 153, 0.65); color: #6ee7b7;' : 'background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8;'}">
+              📌 บวกจากวันนี้
+            </button>
+            <button type="button" class="dp-base-mode-btn dp-base-selected-btn" data-mode="selected" title="บวกจำนวนวันต่อจากวันที่ที่คลิกเลือกบนปฏิทิน" style="height: 26px; font-size: 10.5px; font-weight: 700; border-radius: 6px; cursor: pointer; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: all 0.15s; ${isSelectedMode ? 'background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.7); color: #7dd3fc;' : 'background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8;'}">
+              📅 บวกจาก ${selectedShortLabel}
+            </button>
+          </div>
+          <div style="display: flex; align-items: center; gap: 5px;">
+            <input type="number" class="dp-custom-days-input" inputmode="numeric" min="1" max="3650" placeholder="จำนวนวัน (เช่น 90)" value="${escapeHtml(customDaysValue)}" style="flex: 1; min-width: 0; height: 27px; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 11px; outline: none;">
+            <button type="button" class="dp-apply-custom-days-btn" style="height: 27px; padding: 0 10px; border-radius: 6px; border: 1px solid rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.22); color: #7dd3fc; font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap;">
+              + คำนวณ
+            </button>
+            <label title="นับวันเริ่มต้นเป็นวันที่ 1 (เช่น 2 พ.ย. + 90 วัน = 30 ม.ค.)" style="display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: #cbd5e1; cursor: pointer; white-space: nowrap; user-select: none;">
+              <input type="checkbox" class="dp-include-start-day" ${includeStartDay ? 'checked' : ''} style="accent-color: #10b981; margin: 0; cursor: pointer;">
+              <span>นับวันแรก</span>
+            </label>
+          </div>
+        </div>
 
         <div class="thai-datepicker-presets">
           <button type="button" class="preset-btn" data-days="0">วันนี้ (Today)</button>
@@ -4249,12 +4284,90 @@ function openThaiDatePicker(options = {}) {
       updateDurationInfo();
     });
 
+    const syncBaseModeButtons = () => {
+      const selBtn = modal.querySelector(".dp-base-selected-btn");
+      const todayBtn = modal.querySelector('.dp-base-mode-btn[data-mode="today"]');
+      if (selBtn) {
+        selBtn.textContent = `📅 บวกจาก ${formatShortThaiBE(new Date(tempYear, tempMonth, tempDay))}`;
+        selBtn.style.background = baseMode === "selected" ? "rgba(56, 189, 248, 0.22)" : "rgba(255, 255, 255, 0.04)";
+        selBtn.style.borderColor = baseMode === "selected" ? "rgba(56, 189, 248, 0.7)" : "rgba(255, 255, 255, 0.1)";
+        selBtn.style.color = baseMode === "selected" ? "#7dd3fc" : "#94a3b8";
+      }
+      if (todayBtn) {
+        todayBtn.style.background = baseMode === "today" ? "rgba(16, 185, 129, 0.22)" : "rgba(255, 255, 255, 0.04)";
+        todayBtn.style.borderColor = baseMode === "today" ? "rgba(52, 211, 153, 0.65)" : "rgba(255, 255, 255, 0.1)";
+        todayBtn.style.color = baseMode === "today" ? "#6ee7b7" : "#94a3b8";
+      }
+    };
+
+    const applyDaysFromBase = (daysToAdd) => {
+      if (!daysToAdd || isNaN(daysToAdd) || daysToAdd < 1) {
+        showToast("⚠️ กรุณาระบุจำนวนวันที่มากกว่า 0");
+        return;
+      }
+      const baseD = baseMode === "selected"
+        ? new Date(tempYear, tempMonth, tempDay, 23, 59, 0, 0)
+        : new Date();
+      const baseLabel = baseMode === "selected" ? formatShortThaiBE(baseD) : "วันนี้";
+      const offsetDays = includeStartDay ? Math.max(0, daysToAdd - 1) : daysToAdd;
+      const targetD = new Date(baseD.getFullYear(), baseD.getMonth(), baseD.getDate() + offsetDays, 23, 59, 0, 0);
+
+      tempYear = targetD.getFullYear();
+      tempMonth = targetD.getMonth();
+      tempDay = targetD.getDate();
+      tempHour = 23;
+      tempMinute = 59;
+
+      render();
+      showToast(`🟢 ${baseLabel} + ${daysToAdd} วัน${includeStartDay ? " (นับวันแรก)" : ""} → ${formatShortThaiBE(targetD)} (23:59)`);
+    };
+
+    modal.querySelectorAll(".dp-base-mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        baseMode = btn.getAttribute("data-mode") === "selected" ? "selected" : "today";
+        syncBaseModeButtons();
+      });
+    });
+
+    const includeStartCb = modal.querySelector(".dp-include-start-day");
+    if (includeStartCb) {
+      includeStartCb.addEventListener("change", (e) => {
+        includeStartDay = Boolean(e.target.checked);
+      });
+    }
+
+    const customDaysInput = modal.querySelector(".dp-custom-days-input");
+    const applyCustomBtn = modal.querySelector(".dp-apply-custom-days-btn");
+    if (customDaysInput) {
+      customDaysInput.addEventListener("input", (e) => {
+        customDaysValue = e.target.value;
+      });
+      customDaysInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          haptic();
+          applyDaysFromBase(parseInt(customDaysInput.value, 10));
+        }
+      });
+    }
+    if (applyCustomBtn && customDaysInput) {
+      applyCustomBtn.addEventListener("click", () => {
+        haptic();
+        applyDaysFromBase(parseInt(customDaysInput.value, 10));
+      });
+    }
+
     modal.querySelectorAll(".current-month-day").forEach(el => {
       el.addEventListener("click", () => {
         haptic();
         tempDay = parseInt(el.getAttribute("data-day"), 10);
         modal.querySelectorAll(".current-month-day").forEach(dEl => dEl.classList.remove("selected"));
         el.classList.add("selected");
+        const nowCheck = new Date();
+        const clickedIsToday = tempYear === nowCheck.getFullYear() && tempMonth === nowCheck.getMonth() && tempDay === nowCheck.getDate();
+        baseMode = clickedIsToday ? "today" : "selected";
+        syncBaseModeButtons();
         updateDurationInfo();
       });
     });
@@ -4283,23 +4396,12 @@ function openThaiDatePicker(options = {}) {
           tempDay = today.getDate();
           tempHour = today.getHours();
           tempMinute = today.getMinutes();
+          baseMode = "today";
           render();
           showToast("🟢 ปรับเวลาเป็นวันนี้สำเร็จ");
           return;
         }
-        const targetD = new Date();
-        const offsetDays = Math.max(0, daysToAdd - 1);
-        targetD.setDate(targetD.getDate() + offsetDays);
-        targetD.setHours(23, 59, 0, 0);
-
-        tempYear = targetD.getFullYear();
-        tempMonth = targetD.getMonth();
-        tempDay = targetD.getDate();
-        tempHour = 23;
-        tempMinute = 59;
-
-        render();
-        showToast(`🟢 ปรับวันที่เป็น +${daysToAdd} วัน (23:59)`);
+        applyDaysFromBase(daysToAdd);
       });
     });
 
