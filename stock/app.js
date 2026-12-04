@@ -5150,6 +5150,7 @@ function renderMultiAccountCardsOnly() {
   const dbSourceList = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
   const seenEmailsInBatch = new Set();
   let batchDupInDbCount = 0;
+  let batchRecycledCount = 0;
   let batchDupSelfCount = 0;
 
   parsedBatchAccounts.forEach((acc, idx) => {
@@ -5172,12 +5173,23 @@ function renderMultiAccountCardsOnly() {
     const existingDbMatches = accEmailTrimmed
       ? dbSourceList.filter(a => (a.email || "").trim().toLowerCase() === accEmailTrimmed)
       : [];
-    const existingDbAcc = existingDbMatches.find(a => !currentAppId || String(a.app_id) === String(currentAppId)) || existingDbMatches[0] || null;
-    const isAlreadyInDb = !!existingDbAcc;
+    const sameAppDbMatches = currentAppId
+      ? existingDbMatches.filter(a => String(a.app_id) === String(currentAppId))
+      : existingDbMatches;
+    const otherAppDbMatches = currentAppId
+      ? existingDbMatches.filter(a => String(a.app_id) !== String(currentAppId))
+      : [];
+    const recycleInfo = (sameAppDbMatches.length > 0 && otherAppDbMatches.length === 0)
+      ? analyzeExpiredRecycledAccounts(sameAppDbMatches)
+      : { canSafeRecycle: false, allExpired: false, expiredMatches: [] };
+    const isRecycledExpired = Boolean(recycleInfo.canSafeRecycle);
+    const existingDbAcc = sameAppDbMatches[0] || existingDbMatches[0] || null;
+    const isAlreadyInDb = Boolean(existingDbAcc && !isRecycledExpired);
     const isDupInBatch = Boolean(accEmailTrimmed && seenEmailsInBatch.has(accEmailTrimmed));
     if (accEmailTrimmed) seenEmailsInBatch.add(accEmailTrimmed);
     if (isAlreadyInDb) batchDupInDbCount++;
-    else if (isDupInBatch) batchDupSelfCount++;
+    else if (isRecycledExpired) batchRecycledCount++;
+    if (isDupInBatch && !isAlreadyInDb) batchDupSelfCount++;
 
     const currentPkg = acc.package_id ? rawPackages.find(p => p.id === acc.package_id) : null;
     const pkgName = currentPkg ? currentPkg.name : (isFlexible ? `${isNetflix ? "🍿" : "🏰"} แพ็กเกจอิสระ (เลือกตอนส่งมอบ)` : "-- ยังไม่กำหนดแพ็กเกจ --");
@@ -5197,19 +5209,26 @@ function renderMultiAccountCardsOnly() {
     if (isFlaggedDup) {
       row.style.background = isAlreadyInDb ? "rgba(239, 68, 68, 0.06)" : "rgba(245, 158, 11, 0.05)";
       row.style.borderColor = isAlreadyInDb ? "rgba(239, 68, 68, 0.42)" : "rgba(245, 158, 11, 0.4)";
+    } else if (isRecycledExpired) {
+      row.style.background = "rgba(14, 165, 233, 0.07)";
+      row.style.borderColor = "rgba(56, 189, 248, 0.42)";
     }
 
     const existingAppObj = existingDbAcc ? rawApps.find(a => String(a.id) === String(existingDbAcc.app_id)) : null;
     const existingAppLabel = existingAppObj ? cleanAppDisplayName(existingAppObj.display_name || existingAppObj.name) : "";
     const dupBadgeLabel = isAlreadyInDb
       ? `⚠️ มีในคลังแล้ว (${existingDbMatches.length} จอ${existingAppLabel ? ' • ' + existingAppLabel : ''})`
-      : (isDupInBatch ? `⚠️ ซ้ำกันในชุดนี้` : '✨ บัญชีใหม่');
+      : (isDupInBatch
+        ? `⚠️ ซ้ำกันในชุดนี้`
+        : (isRecycledExpired
+          ? `♻️ รอบเก่าหมดอายุ (${sameAppDbMatches.length} จอ • ล้างเก่าเพิ่มใหม่)`
+          : '✨ บัญชีใหม่'));
 
     row.innerHTML = `
       <div class="multi-acc-row-header">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span class="multi-acc-index-label">📦 บัญชีที่ ${idx + 1}</span>
-          <span class="multi-acc-inventory-badge ${isFlaggedDup ? 'in-db' : 'new'}">
+          <span class="multi-acc-inventory-badge ${isFlaggedDup ? 'in-db' : (isRecycledExpired ? 'recycled' : 'new')}">
             ${escapeHtml(dupBadgeLabel)}
           </span>
           ${multiAccountEditMode === 'individual' ? `
@@ -5521,8 +5540,10 @@ function renderMultiAccountCardsOnly() {
           const kept = [];
           parsedBatchAccounts.forEach(item => {
             const em = (item.email || "").trim().toLowerCase();
-            const inDb = em && dbSourceList.some(a => (a.email || "").trim().toLowerCase() === em);
-            if (inDb || (em && seen.has(em))) return;
+            const dInfo = em ? findExistingAccountsByEmail(em, currentAppId) : { allMatches: [], sameAppMatches: [], otherAppMatches: [] };
+            const isSafeRecycled = dInfo.sameAppMatches.length > 0 && dInfo.otherAppMatches.length === 0 && analyzeExpiredRecycledAccounts(dInfo.sameAppMatches).canSafeRecycle;
+            const inDbBlocking = dInfo.allMatches.length > 0 && !isSafeRecycled;
+            if (inDbBlocking || (em && seen.has(em))) return;
             if (em) seen.add(em);
             kept.push(item);
           });
@@ -5534,9 +5555,15 @@ function renderMultiAccountCardsOnly() {
             if (pwEl) pwEl.value = "";
           }
           renderMultiAccountEditor();
-          showToast(`🧹 ลบรายการซ้ำออก ${totalDup} บัญชี เหลือบัญชีใหม่ ${kept.length} บัญชี`);
+          showToast(`🧹 ลบรายการซ้ำออก ${totalDup} บัญชี เหลือพร้อมบันทึก ${kept.length} บัญชี`);
         });
       }
+    } else if (batchRecycledCount > 0) {
+      batchInfoEl.style.display = "block";
+      batchInfoEl.style.background = "rgba(14, 165, 233, 0.14)";
+      batchInfoEl.style.borderColor = "rgba(56, 189, 248, 0.42)";
+      batchInfoEl.style.color = "#7dd3fc";
+      batchInfoEl.textContent = `♻️ ตรวจพบ ${parsedBatchAccounts.length} บัญชี (มีบัญชีรอบเก่าหมดอายุ ${batchRecycledCount} บัญชี — ระบบจะล้างสต็อกรอบเก่าและเพิ่มเป็นบัญชีใหม่ให้อัตโนมัติ)`;
     } else {
       batchInfoEl.style.display = "block";
       batchInfoEl.style.background = "rgba(16, 185, 129, 0.12)";
@@ -5681,18 +5708,31 @@ async function saveSingleBatchAccount(idx, btnEl) {
   }
 
   const dupInfo = findExistingAccountsByEmail(acc.email, currentAppId);
+  let expiredToArchiveSingle = [];
   if (dupInfo.allMatches.length > 0) {
-    const summary = summarizeExistingAccountStatuses(dupInfo.allMatches);
-    const okDup = confirm(`⚠️ แจ้งเตือนบัญชีซ้ำ!\n\nอีเมล: ${acc.email.trim()}\nพบอยู่ในคลังแล้ว ${dupInfo.allMatches.length} จอ (${summary.summaryText})\n\nต้องการยืนยันบันทึกซ้ำลงคลังหรือไม่?`);
-    if (!okDup) {
-      showToast("🛡️ ยกเลิกการบันทึกบัญชีซ้ำแล้ว");
-      return;
+    const recycleInfo = (dupInfo.sameAppMatches.length > 0 && dupInfo.otherAppMatches.length === 0)
+      ? analyzeExpiredRecycledAccounts(dupInfo.sameAppMatches)
+      : { canSafeRecycle: false, expiredMatches: [] };
+
+    if (recycleInfo.canSafeRecycle) {
+      expiredToArchiveSingle = recycleInfo.expiredMatches;
+    } else {
+      const summary = summarizeExistingAccountStatuses(dupInfo.allMatches);
+      const okDup = confirm(`⚠️ แจ้งเตือนบัญชีซ้ำ!\n\nอีเมล: ${acc.email.trim()}\nพบอยู่ในคลังแล้ว ${dupInfo.allMatches.length} จอ (${summary.summaryText})\n\nต้องการยืนยันบันทึกซ้ำลงคลังหรือไม่?`);
+      if (!okDup) {
+        showToast("🛡️ ยกเลิกการบันทึกบัญชีซ้ำแล้ว");
+        return;
+      }
     }
   }
 
   if (btnEl) {
     btnEl.disabled = true;
-    btnEl.innerText = "⏳ บันทึก...";
+    btnEl.innerText = expiredToArchiveSingle.length > 0 ? "♻️ ล้างเก่า & บันทึก..." : "⏳ บันทึก...";
+  }
+
+  if (expiredToArchiveSingle.length > 0) {
+    await archiveExpiredAccountsForRecycle(expiredToArchiveSingle);
   }
 
   const records = [];
@@ -6221,6 +6261,55 @@ function findExistingAccountsByEmail(email, targetAppId = null) {
   return { allMatches, sameAppMatches, otherAppMatches };
 }
 
+// Check if all existing accounts for this email+app are EXPIRED (safe supplier recycle into a fresh account cycle!)
+function analyzeExpiredRecycledAccounts(sameAppMatches = []) {
+  if (!Array.isArray(sameAppMatches) || sameAppMatches.length === 0) {
+    return { allExpired: false, activeBindingsOnOld: [], canSafeRecycle: false, expiredMatches: [] };
+  }
+  const nowMs = Date.now();
+  const isAccExpired = (a) => {
+    if (!a || !a.expiry_date) return false;
+    const expMs = new Date(a.expiry_date).getTime();
+    return Number.isFinite(expMs) && expMs <= nowMs;
+  };
+  const allExpired = sameAppMatches.every(isAccExpired);
+  if (!allExpired) {
+    return { allExpired: false, activeBindingsOnOld: [], canSafeRecycle: false, expiredMatches: [] };
+  }
+
+  const oldIds = new Set(sameAppMatches.map(a => String(a.id)));
+  const activeBindingsOnOld = (rawBindings || []).filter(b => {
+    if (!b || b._isReverted || b.reverted) return false;
+    if (!b.account_id || !oldIds.has(String(b.account_id))) return false;
+    if (!b.expiry_date) return true;
+    const bExpMs = new Date(b.expiry_date).getTime();
+    return Number.isFinite(bExpMs) && bExpMs > nowMs;
+  });
+
+  return {
+    allExpired: true,
+    activeBindingsOnOld,
+    canSafeRecycle: activeBindingsOnOld.length === 0,
+    expiredMatches: sameAppMatches
+  };
+}
+
+// Safely archive expired old account rows (unlinks customer_bindings via account_id=null preserving 100% customer history, then removes dead stock rows)
+async function archiveExpiredAccountsForRecycle(expiredMatches = []) {
+  if (!Array.isArray(expiredMatches) || expiredMatches.length === 0) return 0;
+  let archivedCount = 0;
+  const uniqueIds = Array.from(new Set(expiredMatches.map(a => a && a.id).filter(Boolean)));
+  for (const oldId of uniqueIds) {
+    try {
+      await deleteAccountRecord(oldId);
+      archivedCount++;
+    } catch (err) {
+      console.warn("[RecycleArchive] Failed to archive expired account id:", oldId, err);
+    }
+  }
+  return archivedCount;
+}
+
 function summarizeExistingAccountStatuses(accList = []) {
   const counts = { available: 0, used: 0, pending_verify: 0, broken: 0 };
   (accList || []).forEach(a => {
@@ -6275,7 +6364,7 @@ function checkSingleAccountDuplicate(options = {}) {
     if (dupActions) dupActions.style.display = "none";
     if (emailInput) emailInput.classList.remove("is-dup-danger", "is-dup-warning", "is-dup-info");
     if (submitBtn && !submitBtn.disabled) {
-      submitBtn.classList.remove("is-dup-warn");
+      submitBtn.classList.remove("is-dup-warn", "is-dup-recycle");
       submitBtn.textContent = "💾 บันทึกสต็อกเข้าคลัง";
     }
   };
@@ -6343,9 +6432,33 @@ function checkSingleAccountDuplicate(options = {}) {
   let detail = "";
   let canAddProfile = false;
   let canUpdatePassword = true;
+  let isExpiredRecycled = false;
+  let expiredMatchesToArchive = [];
 
   if (sameAppMatches.length > 0) {
-    if (isNetflixApp && sameAppMatches.length >= 5) {
+    const recycleInfo = analyzeExpiredRecycledAccounts(sameAppMatches);
+
+    if (recycleInfo.canSafeRecycle) {
+      status = "expired_recycled";
+      isExpiredRecycled = true;
+      expiredMatchesToArchive = recycleInfo.expiredMatches;
+      alertVariant = "info";
+      icon = "♻️";
+      title = "บัญชีเดิมหมดอายุแล้ว — พร้อมเพิ่มเป็นบัญชีใหม่รอบใหม่";
+      badgeText = `${matchedAppName} • เดิม ${sameAppMatches.length} จอ (หมดอายุแล้ว)`;
+      detail = `พบ [${matchedAppName}] ${displayIdInfo} หมดอายุไปแล้วและไม่มีลูกค้าใช้งานค้างอยู่ — กดบันทึกได้เลย ระบบจะล้างสต็อกรอบเก่าออกและเพิ่มเป็นบัญชีใหม่แยกขาดจากของเดิม (ประวัติลูกค้าเก่าไม่หาย)`;
+      metaChips.push(`<span class="acc-dup-meta-chip st-avail">✅ ไม่มีลูกค้าค้างอยู่</span>`);
+      canAddProfile = false;
+      canUpdatePassword = false;
+    } else if (recycleInfo.allExpired && recycleInfo.activeBindingsOnOld.length > 0) {
+      status = "conflict";
+      alertVariant = "warning";
+      icon = "⚠️";
+      title = `บัญชีเดิมหมดอายุแล้ว แต่ยังมีลูกค้ายังไม่หมดอายุ ${recycleInfo.activeBindingsOnOld.length} คนผูกอยู่`;
+      detail = `พบ [${matchedAppName}] ${displayIdInfo} หมดอายุแล้ว แต่มีลูกค้าที่ยังไม่หมดอายุผูกอยู่กับบัญชีเดิม แนะนำกดดูบัญชีเดิมหรือตรวจสอบสิทธิ์ลูกค้าก่อนบันทึก`;
+      canAddProfile = false;
+      canUpdatePassword = true;
+    } else if (isNetflixApp && sameAppMatches.length >= 5) {
       status = "conflict";
       title = "บัญชีนี้มีอยู่ในคลังแล้ว (โควตาเต็ม 5/5 จอ)";
       detail = `พบ [${matchedAppName}] ${displayIdInfo} มีครบ 5 โปรไฟล์ในระบบแล้ว ไม่ควรบันทึกซ้ำ`;
@@ -6417,7 +6530,7 @@ function checkSingleAccountDuplicate(options = {}) {
   emailInput.classList.add(alertVariant === "info" ? "is-dup-info" : (alertVariant === "warning" ? "is-dup-warning" : "is-dup-danger"));
 
   if (dupActions) {
-    const showAnyAction = status === "conflict" || status === "cross_app";
+    const showAnyAction = status === "conflict" || status === "cross_app" || status === "expired_recycled";
     dupActions.style.display = showAnyAction ? "flex" : "none";
     if (btnViewExisting) btnViewExisting.style.display = showAnyAction ? "inline-flex" : "none";
     if (btnAddProf) {
@@ -6436,21 +6549,30 @@ function checkSingleAccountDuplicate(options = {}) {
   }
 
   if (submitBtn && !submitBtn.disabled) {
+    submitBtn.classList.remove("is-dup-warn", "is-dup-recycle");
     if (status === "conflict" || status === "cross_app") {
       submitBtn.classList.add("is-dup-warn");
       submitBtn.textContent = "⚠️ บันทึกซ้ำลงคลัง (พบอีเมลซ้ำ)";
+    } else if (status === "expired_recycled") {
+      submitBtn.classList.add("is-dup-recycle");
+      submitBtn.textContent = "♻️ ล้างรอบเก่า & เพิ่มเป็นบัญชีใหม่";
     } else {
-      submitBtn.classList.remove("is-dup-warn");
       submitBtn.textContent = "💾 บันทึกสต็อกเข้าคลัง";
     }
   }
 
-  if (options.showToastOnDup && (status === "conflict" || status === "cross_app")) {
-    showToast(`⚠️ แจ้งเตือนบัญชีซ้ำ! ${email} มีอยู่ในคลังแล้ว (${matchedAppName} • ${primaryMatches.length} จอ)`);
+  if (options.showToastOnDup) {
+    if (status === "conflict" || status === "cross_app") {
+      showToast(`⚠️ แจ้งเตือนบัญชีซ้ำ! ${email} มีอยู่ในคลังแล้ว (${matchedAppName} • ${primaryMatches.length} จอ)`);
+    } else if (status === "expired_recycled") {
+      showToast(`♻️ บัญชีเดิม ${email} หมดอายุแล้ว — กดบันทึกเพื่อล้างรอบเก่าและเพิ่มเป็นบัญชีใหม่ได้เลย`);
+    }
   }
 
   return {
     hasDuplicate: status === "conflict" || status === "cross_app",
+    isExpiredRecycled,
+    expiredMatchesToArchive,
     status,
     title,
     detail,
@@ -6731,6 +6853,7 @@ async function submitAccountForm() {
   const isMultiBatch = parsedBatchAccounts && parsedBatchAccounts.length > 1;
   let batchAccountsToSave = parsedBatchAccounts;
   let skippedBatchDupCount = 0;
+  let expiredAccountsToArchiveBeforeSave = [];
 
   if (isMultiBatch) {
     let allFilled = true;
@@ -6746,16 +6869,26 @@ async function submitAccountForm() {
     }
 
     // Check duplicates in DB & within the same batch before saving
+    // Expired old accounts with 0 active customers are treated as safe recycled new accounts!
     const seenEmails = new Set();
     const newOnly = [];
     const dupEmails = [];
+    const recycledExpiredRows = [];
     parsedBatchAccounts.forEach(acc => {
       const em = (acc.email || "").trim().toLowerCase();
-      const existsInDb = findExistingAccountsByEmail(em, appId).allMatches.length > 0;
-      if (existsInDb || (em && seenEmails.has(em))) {
+      const dInfo = findExistingAccountsByEmail(em, appId);
+      const recycleInfo = (dInfo.sameAppMatches.length > 0 && dInfo.otherAppMatches.length === 0)
+        ? analyzeExpiredRecycledAccounts(dInfo.sameAppMatches)
+        : { canSafeRecycle: false, expiredMatches: [] };
+      const isBlockingDbDup = dInfo.allMatches.length > 0 && !recycleInfo.canSafeRecycle;
+
+      if (isBlockingDbDup || (em && seenEmails.has(em))) {
         dupEmails.push(acc.email.trim());
       } else {
         if (em) seenEmails.add(em);
+        if (recycleInfo.canSafeRecycle) {
+          recycledExpiredRows.push(...recycleInfo.expiredMatches);
+        }
         newOnly.push(acc);
       }
     });
@@ -6783,6 +6916,7 @@ async function submitAccountForm() {
         skippedBatchDupCount = dupEmails.length;
       }
     }
+    expiredAccountsToArchiveBeforeSave = recycledExpiredRows;
   } else {
     if (!email) {
       showToast("❌ กรุณากรอกอีเมลหรือบัญชีผู้ใช้!");
@@ -6795,9 +6929,11 @@ async function submitAccountForm() {
       return;
     }
 
-    // Single-account duplicate safeguard
+    // Single-account duplicate safeguard (expired recycled accounts proceed cleanly as fresh new accounts!)
     const dupCheck = checkSingleAccountDuplicate();
-    if (dupCheck.hasDuplicate) {
+    if (dupCheck.isExpiredRecycled && dupCheck.expiredMatchesToArchive && dupCheck.expiredMatchesToArchive.length > 0) {
+      expiredAccountsToArchiveBeforeSave = dupCheck.expiredMatchesToArchive;
+    } else if (dupCheck.hasDuplicate) {
       const dupBox = document.getElementById("acc-email-dup-warning");
       if (dupBox) {
         dupBox.classList.remove("dup-shake");
@@ -6818,7 +6954,14 @@ async function submitAccountForm() {
   const submitBtn = document.getElementById("btn-submit-account");
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.innerText = "⏳ กำลังบันทึกสต็อก...";
+    submitBtn.innerText = expiredAccountsToArchiveBeforeSave.length > 0
+      ? "♻️ กำลังล้างรอบเก่า & บันทึกบัญชีใหม่..."
+      : "⏳ กำลังบันทึกสต็อก...";
+  }
+
+  let archivedOldScreensCount = 0;
+  if (expiredAccountsToArchiveBeforeSave.length > 0) {
+    archivedOldScreensCount = await archiveExpiredAccountsForRecycle(expiredAccountsToArchiveBeforeSave);
   }
 
   const expiryISO = expiryRaw ? new Date(expiryRaw).toISOString() : null;
@@ -6940,7 +7083,8 @@ async function submitAccountForm() {
       : [email.trim().toLowerCase()].filter(Boolean);
 
     const skippedMsg = skippedBatchDupCount > 0 ? ` • ข้ามบัญชีซ้ำ ${skippedBatchDupCount} บัญชี` : "";
-    showToast(`🟢 เพิ่มสต็อกสำเร็จ ${isMultiBatch ? `(${batchAccountsToSave.length} บัญชี, รวม ${records.length} จอ${skippedMsg})` : `(สร้าง ${records.length} หน้าจอ)`}! ✨`);
+    const recycledMsg = archivedOldScreensCount > 0 ? `♻️ ล้างสต็อกเก่าที่หมดอายุ (${archivedOldScreensCount} จอ) และ` : "🟢 ";
+    showToast(`${recycledMsg}เพิ่มสต็อกสำเร็จ ${isMultiBatch ? `(${batchAccountsToSave.length} บัญชี, รวม ${records.length} จอ${skippedMsg})` : `(สร้าง ${records.length} หน้าจอใหม่)`}! ✨`);
     toggleStockForm(false);
     resetStockForm();
     await loadData(true);
@@ -7962,8 +8106,16 @@ function preprocessBindings() {
       const k = `email:::${bEmail}:::${bProfile}`;
       const matches = emailProfileGroupMap.get(k);
       if (matches) {
+        const bIsLiveLinked = Boolean(b.account_id) && (!b.expiry_date || new Date(b.expiry_date).getTime() > Date.now());
         for (let i = 0; i < matches.length; i++) {
-          if (matches[i].id !== b.id) coSharersMap.set(matches[i].id, matches[i]);
+          const other = matches[i];
+          if (other.id === b.id) continue;
+          // Cycle isolation: never pair a live linked binding with an archived/unlinked expired binding from an older supplier cycle!
+          const otherIsArchivedExpired = !other.account_id && Boolean(other.expiry_date && new Date(other.expiry_date).getTime() <= Date.now());
+          const bIsArchivedExpired = !b.account_id && Boolean(b.expiry_date && new Date(b.expiry_date).getTime() <= Date.now());
+          const otherIsLiveLinked = Boolean(other.account_id) && (!other.expiry_date || new Date(other.expiry_date).getTime() > Date.now());
+          if ((bIsLiveLinked && otherIsArchivedExpired) || (bIsArchivedExpired && otherIsLiveLinked)) continue;
+          coSharersMap.set(other.id, other);
         }
       }
     }
@@ -8072,10 +8224,17 @@ function getMasterAccountForBinding(bindObj) {
   const emailVal = (details.email || "").toLowerCase().trim();
   const appNameLower = (bindObj.app_name || "").toLowerCase().trim();
   if (emailVal && emailVal !== "-" && emailVal.includes("@")) {
+    const bindExpMs = bindObj.expiry_date ? new Date(bindObj.expiry_date).getTime() : NaN;
     const found = allAccountsList.find(a => {
       const aEmail = (a.email || "").toLowerCase().trim();
       const aApp = (a.app_name || "").toLowerCase().trim();
-      return aEmail === emailVal && (!appNameLower || aApp === appNameLower);
+      if (aEmail !== emailVal || (appNameLower && aApp !== appNameLower)) return false;
+      // Cycle isolation: never link an old expired binding to a brand-new recycled account created AFTER that binding expired!
+      if (!bindObj.account_id && Number.isFinite(bindExpMs) && a.created_at) {
+        const accCreatedMs = new Date(a.created_at).getTime();
+        if (Number.isFinite(accCreatedMs) && accCreatedMs > bindExpMs) return false;
+      }
+      return true;
     });
     if (found) return found;
   }

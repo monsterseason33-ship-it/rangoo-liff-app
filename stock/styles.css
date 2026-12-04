@@ -12247,6 +12247,18 @@ html, body {
   box-shadow: 0 4px 16px rgba(220, 38, 38, 0.35) !important;
 }
 
+#btn-submit-account.is-dup-recycle {
+  background: linear-gradient(135deg, #0284c7 0%, #059669 100%) !important;
+  border-color: rgba(110, 231, 183, 0.55) !important;
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.35) !important;
+}
+
+.multi-acc-inventory-badge.recycled {
+  background: rgba(14, 165, 233, 0.18) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+}
+
 .batch-dup-summary-bar {
   display: flex;
   align-items: center;
