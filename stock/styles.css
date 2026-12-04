@@ -10604,15 +10604,93 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   gap: 8px;
 }
 
+.studio-pkg-sale-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.studio-pkg-sale-summary.has-closed {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.studio-pkg-sale-summary-closed {
+  color: #fca5a5;
+}
+
+.studio-pkg-head-row {
+  display: grid;
+  grid-template-columns: 1.8fr 0.72fr 0.56fr 0.48fr 154px;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+}
+
 .studio-pkg-row {
   display: grid;
-  grid-template-columns: 1.8fr 0.85fr 0.7fr 0.65fr auto;
+  grid-template-columns: 1.8fr 0.72fr 0.56fr 0.48fr 154px;
   gap: 6px;
   align-items: center;
   padding: 7px 8px;
   border-radius: 9px;
   background: rgba(2, 6, 23, 0.75);
   border: 1px solid rgba(148, 163, 184, 0.18);
+  transition: opacity 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.studio-pkg-row.is-sale-off {
+  opacity: 0.68;
+  background: rgba(239, 68, 68, 0.06);
+  border-color: rgba(239, 68, 68, 0.32);
+}
+
+.studio-pkg-row.is-sale-off .studio-pkg-name {
+  text-decoration: line-through;
+  color: #94a3b8;
+}
+
+.studio-pkg-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.studio-pkg-sale-switch {
+  flex-shrink: 0;
+}
+
+.studio-pkg-sale-pill {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  min-width: 44px;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.studio-pkg-sale-pill.is-on {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.studio-pkg-sale-pill.is-off {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.42);
 }
 
 .studio-pkg-input {
@@ -11025,8 +11103,20 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   .studio-workspace[data-mobile-pane="preview"] .studio-editor-pane {
     display: none;
   }
+  .studio-pkg-head-row {
+    display: none;
+  }
   .studio-pkg-row {
     grid-template-columns: 1fr 1fr;
+  }
+  .studio-pkg-row .studio-pkg-name {
+    grid-column: 1 / -1;
+  }
+  .studio-pkg-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding-top: 2px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.15);
   }
 }
 

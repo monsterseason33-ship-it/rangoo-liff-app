@@ -28,6 +28,33 @@ let allAccountsList = [];
 let rawBindings = [];
 let rawApps = [];
 let rawPackages = [];
+
+// ----------------------------------------------------------------------------
+// Package Sale Status Helpers (D1-synced via packages.details [SALE_OFF] tag)
+// ----------------------------------------------------------------------------
+const PKG_SALE_OFF_TAG = "[SALE_OFF]";
+
+function isPackageSaleDisabled(pkg) {
+  if (!pkg) return false;
+  if (pkg.is_active === false || pkg.is_active === 0 || pkg.is_active === "0" || pkg.sale_disabled === true) {
+    return true;
+  }
+  return /\[SALE_OFF\]/i.test(String(pkg.details || ""));
+}
+
+function getCleanPackageDetails(details) {
+  return String(details || "").replace(/\s*\[SALE_OFF\]\s*/gi, " ").trim();
+}
+
+function buildPackageDetailsWithSaleFlag(details, isDisabled) {
+  const clean = getCleanPackageDetails(details);
+  if (!isDisabled) return clean || null;
+  return clean ? `${clean} ${PKG_SALE_OFF_TAG}` : PKG_SALE_OFF_TAG;
+}
+
+function getSaleablePackages(pkgs = rawPackages) {
+  return (Array.isArray(pkgs) ? pkgs : []).filter(p => !isPackageSaleDisabled(p));
+}
 let activeAppFilter = "all";
 let activeStockStatusFilter = "available"; // "available" (เฉพาะจอว่าง) | "broken" (มีปัญหา) | "all" (ทั้งหมด)
 const expandedBrokenCardKeys = new Set(); // Track expanded broken account cards across re-renders
@@ -1544,10 +1571,16 @@ async function loadCoreFromSupabase() {
     "Content-Type": "application/json"
   };
 
+  const noCacheHeaders = {
+    ...headers,
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache"
+  };
+
   const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/rest/v1/accounts?select=*`, { headers }),
     fetch(`${currentShop.url}/rest/v1/apps?select=*`, { headers }),
-    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers })
+    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers: noCacheHeaders })
   ]);
 
   if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
@@ -1584,10 +1617,16 @@ async function loadCoreFromCloudflare() {
     "Content-Type": "application/json"
   };
 
+  const noCacheHeaders = {
+    ...headers,
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache"
+  };
+
   const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/api/accounts`, { headers }),
     fetch(`${currentShop.url}/api/apps`, { headers }),
-    fetch(`${currentShop.url}/api/packages`, { headers })
+    fetch(`${currentShop.url}/api/packages?cache=false`, { headers: noCacheHeaders })
   ]);
 
   if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
@@ -3643,7 +3682,7 @@ function syncAccAppCustomSelect() {
   if (selectedApp) {
     const label = selectedApp.display_name || selectedApp.name || "แอป";
     const theme = getAppTheme(label, selectedApp.name || "");
-    const pkgCount = rawPackages.filter(p => p.app_id === selectedApp.id).length;
+    const pkgCount = rawPackages.filter(p => p.app_id === selectedApp.id && !isPackageSaleDisabled(p)).length;
 
     trigger.style.setProperty("--app-color", theme.color);
     trigger.style.setProperty("--app-gradient", theme.gradient);
@@ -3736,7 +3775,7 @@ function renderAccAppCustomOptions(filterText = "") {
   grid.innerHTML = filtered.map(app => {
     const label = app.display_name || app.name || "แอป";
     const theme = getAppTheme(label, app.name || "");
-    const pkgCount = rawPackages.filter(p => p.app_id === app.id).length;
+    const pkgCount = rawPackages.filter(p => p.app_id === app.id && !isPackageSaleDisabled(p)).length;
     const isSelected = app.id === selectedId;
 
     return `
@@ -3812,7 +3851,7 @@ function updateStockFormPackages() {
   }
 
   pkgSelect.disabled = false;
-  const filteredPkgs = rawPackages.filter(p => p.app_id === appId);
+  const filteredPkgs = rawPackages.filter(p => p.app_id === appId && !isPackageSaleDisabled(p));
 
   filteredPkgs.forEach(pkg => {
     const opt = document.createElement("option");
@@ -4649,7 +4688,9 @@ function handleQuickPaste() {
     const isNetflix = isNetflixAppObj(selectedApp);
     const isDisneyMulti = isDisneyAppObj(selectedApp);
     const isFlexibleMulti = isFlexibleStockAppObj(selectedApp);
-    const appPackages = currentAppId ? rawPackages.filter(p => p.app_id === currentAppId) : rawPackages;
+    const appPackages = currentAppId
+      ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
+      : getSaleablePackages(rawPackages);
     const defaultPkg = isFlexibleMulti ? null : (appPackages[0] || null);
     const defaultPkgId = defaultPkg ? defaultPkg.id : "";
     const defaultScreensCount = isFlexibleMulti ? 5 : (defaultPkg ? (defaultPkg.screens || 1) : 1);
@@ -5055,7 +5096,9 @@ function renderMultiAccountEditor() {
   }
 
   const currentAppId = document.getElementById("acc-app-select")?.value;
-  const activeAppPackages = currentAppId ? rawPackages.filter(p => p.app_id === currentAppId) : rawPackages;
+  const activeAppPackages = currentAppId
+    ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
+    : getSaleablePackages(rawPackages);
   const selectedApp = currentAppId ? rawApps.find(a => a.id === currentAppId) : null;
   const isNetflix = isNetflixAppObj(selectedApp);
   const isDisney = isDisneyAppObj(selectedApp);
@@ -5141,7 +5184,9 @@ function renderMultiAccountCardsOnly() {
   container.innerHTML = "";
 
   const currentAppId = document.getElementById("acc-app-select")?.value;
-  const activeAppPackages = currentAppId ? rawPackages.filter(p => p.app_id === currentAppId) : rawPackages;
+  const activeAppPackages = currentAppId
+    ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
+    : getSaleablePackages(rawPackages);
   const selectedApp = currentAppId ? rawApps.find(a => a.id === currentAppId) : null;
   const isNetflix = isNetflixAppObj(selectedApp);
   const isDisney = isDisneyAppObj(selectedApp);
@@ -5655,7 +5700,9 @@ function addNewMultiAccountRow() {
   const isNetflix = isNetflixAppObj(selectedApp);
   const isDisney = isDisneyAppObj(selectedApp);
   const isFlexible = isFlexibleStockAppObj(selectedApp);
-  const appPackages = currentAppId ? rawPackages.filter(p => p.app_id === currentAppId) : rawPackages;
+  const appPackages = currentAppId
+    ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
+    : getSaleablePackages(rawPackages);
   const defaultPkgId = isFlexible ? "" : (batchMasterConfig.package_id || (appPackages[0] ? appPackages[0].id : ""));
   const defaultPkg = (!isFlexible && defaultPkgId) ? rawPackages.find(p => p.id === defaultPkgId) : (!isFlexible ? (appPackages[0] || null) : null);
   const defaultScreensCount = isFlexible ? 5 : (defaultPkg ? (defaultPkg.screens || 1) : (batchMasterConfig.screens_count || 1));
@@ -7240,7 +7287,7 @@ function initStockFormEventListeners() {
         const isDisneyNew = isDisneyAppObj(newAppObj);
         const isNetflixNew = isNetflixAppObj(newAppObj);
         const isFlexibleNew = isFlexibleStockAppObj(newAppObj);
-        const appPkgs = rawPackages.filter(p => p.app_id === appSelect.value);
+        const appPkgs = rawPackages.filter(p => p.app_id === appSelect.value && !isPackageSaleDisabled(p));
         const nextPkgId = isFlexibleNew ? "" : (appPkgs[0]?.id || "");
         const nextPkg = (!isFlexibleNew && nextPkgId) ? appPkgs[0] : null;
         const nextCount = isFlexibleNew ? 5 : (nextPkg ? (nextPkg.screens || 1) : 1);
@@ -11500,8 +11547,11 @@ function openChangePackageModal(groupKey, specificEmail = null) {
     `;
   }
 
-  // Filter packages for this app
-  const appPkgs = rawPackages.filter(p => p.app_id === group.appId);
+  // Filter saleable packages for this app (keep currently assigned package visible if closed)
+  const appPkgs = rawPackages.filter(p =>
+    p.app_id === group.appId &&
+    (!isPackageSaleDisabled(p) || (group.pkgName && group.pkgName.trim() === (p.name || "").trim()))
+  );
   const isCurrentlyUnassigned = !group.pkgName;
   const unassignedCardHtml = `
     <div class="pkg-picker-card ${isCurrentlyUnassigned ? 'current-active' : ''}" 
@@ -13253,9 +13303,10 @@ function resolvePackageForDaysAndDevice(appId, appName, basePkgName, daysVal, de
     (!devLower && /ทีวี|tv|คอม/.test(baseLower))
   );
 
-  // Idea 2: Match real package in rawPackages by same app + days + device category
+  // Idea 2: Match real saleable package in rawPackages by same app + days + device category
   if (Array.isArray(rawPackages) && rawPackages.length > 0) {
     const appPackages = rawPackages.filter(p => {
+      if (isPackageSaleDisabled(p)) return false;
       if (appId && p.app_id === appId) return true;
       if (appLower && Array.isArray(rawApps)) {
         const pApp = rawApps.find(a => a.id === p.app_id);
@@ -13345,6 +13396,7 @@ function getSendBindAppPackages(appId, appName) {
   if (!Array.isArray(rawPackages) || rawPackages.length === 0) return [];
   const appLower = (appName || "").trim().toLowerCase();
   return rawPackages.filter(p => {
+    if (isPackageSaleDisabled(p)) return false;
     if (appId && p.app_id === appId) return true;
     if (appLower && Array.isArray(rawApps)) {
       const pApp = rawApps.find(a => a.id === p.app_id);
@@ -14189,7 +14241,7 @@ function formatGroupedPackagesList(activePkgsList, app, defaultEmoji, isSmartMod
 
 function generateNormalSalesScript(app) {
   if (!app) return "";
-  const appPkgs = rawPackages.filter(p => p.app_id === app.id);
+  const appPkgs = rawPackages.filter(p => p.app_id === app.id && !isPackageSaleDisabled(p));
   const segments = parseSalesScriptConfig(app.sales_script);
   const emoji = segments.emoji || "🔹";
 
@@ -14245,7 +14297,7 @@ function generateNormalSalesScript(app) {
 
 function generateSalesScriptBasedOnStock(app) {
   if (!app) return "";
-  const appPkgs = rawPackages.filter(p => p.app_id === app.id);
+  const appPkgs = rawPackages.filter(p => p.app_id === app.id && !isPackageSaleDisabled(p));
   const segments = parseSalesScriptConfig(app.sales_script);
   const emoji = segments.emoji || "🔹";
 
@@ -14352,7 +14404,7 @@ function openSalesScriptModal(preferredAppId = null) {
   // Populate app dropdown
   appSelect.innerHTML = "";
   const appsWithPkgs = rawApps.filter(app => {
-    return rawPackages.some(pkg => pkg.app_id === app.id) || app.sales_script;
+    return rawPackages.some(pkg => pkg.app_id === app.id && !isPackageSaleDisabled(pkg)) || app.sales_script;
   });
 
   const listToRender = appsWithPkgs.length > 0 ? appsWithPkgs : rawApps;
@@ -14710,17 +14762,19 @@ async function syncDisneyPackagePurchaseLinks() {
       const pkgSelect = document.getElementById("disney-wizard-pkg-select");
       const currentVal = pkgSelect ? pkgSelect.value : "";
 
-      // Re-populate package selector options
+      // Re-populate package selector options (only sale-enabled packages)
       if (pkgSelect) {
         pkgSelect.innerHTML = `<option value="">-- ออโต้ / ตามสต็อก --</option>`;
-        const matchingPkgs = rawPackages.filter(p => !disneyWizardState.appId || p.app_id === disneyWizardState.appId);
+        const matchingPkgs = rawPackages.filter(p => (!disneyWizardState.appId || p.app_id === disneyWizardState.appId) && !isPackageSaleDisabled(p));
         matchingPkgs.forEach(p => {
           const opt = document.createElement("option");
           opt.value = p.name;
           opt.textContent = p.name + (p.price ? ` (${p.price}฿)` : "");
           pkgSelect.appendChild(opt);
         });
-        if (currentVal) pkgSelect.value = currentVal;
+        if (currentVal && matchingPkgs.some(p => p.name === currentVal)) {
+          pkgSelect.value = currentVal;
+        }
       }
 
       // Re-evaluate purchase button UI
@@ -14990,11 +15044,11 @@ function openDisneyOverlayWizard(appId = null) {
     disneyWizardState.appName = disneyApp.display_name || disneyApp.name || "Disney+ Hotstar";
   }
 
-  // Populate Package Selector
+  // Populate Package Selector (only sale-enabled packages)
   const pkgSelect = document.getElementById("disney-wizard-pkg-select");
   if (pkgSelect) {
     pkgSelect.innerHTML = `<option value="">-- ออโต้ / ตามสต็อก --</option>`;
-    const matchingPkgs = rawPackages.filter(p => !disneyWizardState.appId || p.app_id === disneyWizardState.appId);
+    const matchingPkgs = rawPackages.filter(p => (!disneyWizardState.appId || p.app_id === disneyWizardState.appId) && !isPackageSaleDisabled(p));
     matchingPkgs.forEach(p => {
       const opt = document.createElement("option");
       opt.value = p.name;
@@ -16735,7 +16789,10 @@ function renderSmartFetchPkgChips() {
   const container = document.getElementById("smart-fetch-pkg-chips");
   if (!container) return;
 
-  const appPkgs = (rawPackages || []).filter(p => !smartFetchState.appId || p.app_id === smartFetchState.appId);
+  const appPkgs = (rawPackages || []).filter(p => (!smartFetchState.appId || p.app_id === smartFetchState.appId) && !isPackageSaleDisabled(p));
+  if (smartFetchState.pkgId && !appPkgs.some(p => String(p.id) === String(smartFetchState.pkgId))) {
+    smartFetchState.pkgId = null;
+  }
 
   let html = `
     <button type="button" class="smart-pkg-chip ${!smartFetchState.pkgId ? 'active' : ''}" data-pkg-id="">
@@ -17297,12 +17354,21 @@ function getRecentModalApps() {
 
 function getPackagesForModalApp(app) {
   let pkgs = [];
+  let hasConfiguredDbPkgs = false;
   if (rawPackages && rawPackages.length > 0) {
-    pkgs = rawPackages.filter(p => {
+    const matchedDbPkgs = rawPackages.filter(p => {
       if (p.app_id && (String(p.app_id) === String(app.id) || String(p.app_id) === app.name)) return true;
       if (p.app_name && p.app_name.toLowerCase() === app.name.toLowerCase()) return true;
       return false;
     });
+    if (matchedDbPkgs.length > 0) {
+      hasConfiguredDbPkgs = true;
+      pkgs = matchedDbPkgs.filter(p => !isPackageSaleDisabled(p));
+    }
+  }
+
+  if (hasConfiguredDbPkgs) {
+    return pkgs;
   }
 
   if (pkgs.length === 0) {
@@ -18935,7 +19001,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         const cls = classifyStudioPackage(p.name, p);
         const typeIcon = cls.isPrivate ? "👑" : "👥";
         const priceTxt = (p.price !== undefined && p.price !== null) ? ` (${p.price}฿)` : "";
-        optHtml += `<option value="${escapeHtml(p.id)}">${typeIcon} ${escapeHtml(p.name)}${priceTxt}</option>`;
+        const offTag = isPackageSaleDisabled(p) ? " [ปิดขาย]" : "";
+        optHtml += `<option value="${escapeHtml(p.id)}">${typeIcon} ${escapeHtml(p.name)}${priceTxt}${offTag}</option>`;
       });
       optHtml += `</optgroup>`;
     }
@@ -18963,10 +19030,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   const buildPackagesListText = (appObj) => {
     if (!appObj) return "• แพ็กเกจ 30 วัน — 99 บาท\n• แพ็กเกจ 90 วัน — 279 บาท";
-    const appPkgs = (rawPackages || [])
+    const allAppPkgs = (rawPackages || [])
       .filter(p => String(p.app_id) === String(appObj.id))
       .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
-    if (appPkgs.length === 0) return "• (ยังไม่มีแพ็กเกจสำหรับแอปนี้ — เพิ่มได้ในกล่องด้านบน)";
+    const appPkgs = allAppPkgs.filter(p => !isPackageSaleDisabled(p));
+    if (allAppPkgs.length === 0) return "• (ยังไม่มีแพ็กเกจสำหรับแอปนี้ — เพิ่มได้ในกล่องด้านบน)";
+    if (appPkgs.length === 0) return "• (ปิดการขายแพ็กเกจทั้งหมดของแอปนี้อยู่ชั่วคราว)";
     return appPkgs.map(p => {
       const daysTxt = p.days ? ` (${p.days} วัน)` : "";
       const screensTxt = p.screens ? ` • ${p.screens} จอ` : "";
@@ -19141,32 +19210,64 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       .filter(p => String(p.app_id) === String(appObj.id))
       .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
 
+    const computeSaleSummaryHtml = () => {
+      const openCount = appPkgs.filter(p => !isPackageSaleDisabled(p)).length;
+      const closedCount = appPkgs.length - openCount;
+      if (appPkgs.length === 0) return "";
+      return `
+        <span class="studio-pkg-sale-summary ${closedCount > 0 ? "has-closed" : ""}">
+          <span>🟢 เปิดขาย ${openCount}/${appPkgs.length}</span>
+          ${closedCount > 0 ? `<span class="studio-pkg-sale-summary-closed">• 🔴 ปิด ${closedCount}</span>` : ""}
+        </span>
+      `;
+    };
+
     pkgsContainerEl.innerHTML = `
       <div class="studio-packages-section">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-          <div style="font-size: 12px; font-weight: 800; color: #34d399;">
-            💰 จัดการชื่อ & ราคาแพ็กเกจ: ${escapeHtml(appObj.display_name || appObj.name)} (ซิงค์ D1)
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div style="font-size: 12px; font-weight: 800; color: #34d399;">
+              💰 จัดการชื่อ & ราคาแพ็กเกจ: ${escapeHtml(appObj.display_name || appObj.name)} (ซิงค์ D1)
+            </div>
+            <span id="studio-pkg-sale-summary-slot">${computeSaleSummaryHtml()}</span>
           </div>
           <button type="button" id="studio-add-pkg-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 11px; font-weight: 700; cursor: pointer;">
             ➕ เพิ่มแพ็กเกจใหม่
           </button>
         </div>
         <div style="font-size: 10.5px; color: #94a3b8;">
-          พิมพ์แก้ชื่อ / ราคา / วัน / จอ แล้วพรีวิวแชทด้านขวาจะอัปเดตทันที — กด 💾 เพื่อบันทึกลงฐานข้อมูล D1
+          สลับสวิตช์ เปิด/ปิดขาย เพื่อซ่อนแพ็กเกจจากหน้าขายและหน้าผูกสิทธิ์ทันที (ซิงค์ D1 อัตโนมัติ) — แก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึก
         </div>
+        ${appPkgs.length > 0 ? `
+          <div class="studio-pkg-head-row">
+            <span>ชื่อแพ็กเกจ</span>
+            <span>ราคา (฿)</span>
+            <span>วัน</span>
+            <span>จอ</span>
+            <span style="text-align: right;">เปิดขาย / จัดการ</span>
+          </div>
+        ` : ""}
         <div id="studio-pkg-rows" style="display: flex; flex-direction: column; gap: 6px;">
-          ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจใหม่" ได้เลย</div>` : appPkgs.map(pkg => `
-            <div class="studio-pkg-row" data-pkg-id="${escapeHtml(pkg.id)}">
+          ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจใหม่" ได้เลย</div>` : appPkgs.map(pkg => {
+            const isSaleOff = isPackageSaleDisabled(pkg);
+            return `
+            <div class="studio-pkg-row ${isSaleOff ? "is-sale-off" : ""}" data-pkg-id="${escapeHtml(pkg.id)}">
               <input type="text" class="studio-pkg-input studio-pkg-name" value="${escapeHtml(pkg.name || "")}" placeholder="ชื่อแพ็กเกจ">
               <input type="number" class="studio-pkg-input studio-pkg-price" value="${Number(pkg.price || 0)}" placeholder="ราคา (฿)" min="0">
               <input type="number" class="studio-pkg-input studio-pkg-days" value="${pkg.days || 30}" placeholder="วัน" min="1" title="จำนวนวัน">
               <input type="number" class="studio-pkg-input studio-pkg-screens" value="${pkg.screens || 1}" placeholder="จอ" min="1" title="จำนวนจอ">
-              <div style="display: flex; gap: 4px;">
+              <div class="studio-pkg-row-actions">
+                <label class="studio-toggle-switch studio-pkg-sale-switch" title="${isSaleOff ? "ปิดการขายอยู่ — แตะเพื่อเปิดขาย" : "เปิดการขายอยู่ — แตะเพื่อปิดขาย"}">
+                  <input type="checkbox" class="studio-pkg-sale-toggle" ${isSaleOff ? "" : "checked"}>
+                  <span class="studio-toggle-slider"></span>
+                </label>
+                <span class="studio-pkg-sale-pill ${isSaleOff ? "is-off" : "is-on"}">${isSaleOff ? "ปิดขาย" : "เปิดขาย"}</span>
                 <button type="button" class="studio-icon-mini-btn studio-pkg-save-btn" title="💾 บันทึกแพ็กเกจนี้ลง D1" style="border-color: rgba(52,211,153,0.45); color: #34d399;">💾</button>
                 <button type="button" class="studio-icon-mini-btn danger studio-pkg-del-btn" title="🗑️ ลบแพ็กเกจนี้">🗑️</button>
               </div>
             </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       </div>
     `;
@@ -19175,6 +19276,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       "apikey": currentShop.key,
       "Authorization": `Bearer ${currentShop.key}`,
       "Content-Type": "application/json"
+    };
+
+    const refreshSaleSummarySlot = () => {
+      const slot = pkgsContainerEl.querySelector("#studio-pkg-sale-summary-slot");
+      if (slot) slot.innerHTML = computeSaleSummaryHtml();
     };
 
     // Live input sync to preview
@@ -19187,6 +19293,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       const priceEl = row.querySelector(".studio-pkg-price");
       const daysEl = row.querySelector(".studio-pkg-days");
       const screensEl = row.querySelector(".studio-pkg-screens");
+      const saleToggleEl = row.querySelector(".studio-pkg-sale-toggle");
+      const saleSwitchWrap = row.querySelector(".studio-pkg-sale-switch");
+      const salePillEl = row.querySelector(".studio-pkg-sale-pill");
 
       const syncLocalPkg = () => {
         pkgObj.name = nameEl.value.trim();
@@ -19197,6 +19306,62 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       };
 
       [nameEl, priceEl, daysEl, screensEl].forEach(inp => inp.addEventListener("input", syncLocalPkg));
+
+      // Instant Sale Enable/Disable Toggle (synced immediately to Cloudflare D1)
+      if (saleToggleEl) {
+        saleToggleEl.addEventListener("change", async () => {
+          const prevDetails = pkgObj.details;
+          const nextDisabled = !saleToggleEl.checked;
+          const nextDetails = buildPackageDetailsWithSaleFlag(pkgObj.details, nextDisabled);
+
+          const applyRowSaleVisual = (disabledFlag) => {
+            row.classList.toggle("is-sale-off", disabledFlag);
+            if (salePillEl) {
+              salePillEl.className = `studio-pkg-sale-pill ${disabledFlag ? "is-off" : "is-on"}`;
+              salePillEl.textContent = disabledFlag ? "ปิดขาย" : "เปิดขาย";
+            }
+            if (saleSwitchWrap) {
+              saleSwitchWrap.title = disabledFlag
+                ? "ปิดการขายอยู่ — แตะเพื่อเปิดขาย"
+                : "เปิดการขายอยู่ — แตะเพื่อปิดขาย";
+            }
+          };
+
+          pkgObj.details = nextDetails;
+          applyRowSaleVisual(nextDisabled);
+          refreshSaleSummarySlot();
+          renderPreview();
+          saleToggleEl.disabled = true;
+
+          try {
+            const res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(pkgId)}`, {
+              method: "PATCH",
+              headers: d1Headers,
+              body: JSON.stringify({ details: nextDetails })
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            haptic();
+            if (typeof syncAccAppCustomSelect === "function") syncAccAppCustomSelect();
+            if (typeof updateStockFormPackages === "function") updateStockFormPackages();
+            if (typeof populateStockRestockPkgDropdown === "function") populateStockRestockPkgDropdown();
+            showToast(
+              nextDisabled
+                ? `🔴 ปิดการขาย "${pkgObj.name}" แล้ว — ซ่อนจากหน้าขายและผูกสิทธิ์ (ซิงค์ D1)`
+                : `🟢 เปิดการขาย "${pkgObj.name}" เรียบร้อยแล้ว (ซิงค์ D1)`
+            );
+          } catch (err) {
+            pkgObj.details = prevDetails;
+            const revertedDisabled = isPackageSaleDisabled(pkgObj);
+            saleToggleEl.checked = !revertedDisabled;
+            applyRowSaleVisual(revertedDisabled);
+            refreshSaleSummarySlot();
+            renderPreview();
+            showToast("❌ อัปเดตสถานะเปิด/ปิดขายล้มเหลว: " + err.message);
+          } finally {
+            saleToggleEl.disabled = false;
+          }
+        });
+      }
 
       // Save to Cloudflare D1
       row.querySelector(".studio-pkg-save-btn").addEventListener("click", async (e) => {
@@ -19216,7 +19381,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
               name: pkgObj.name,
               price: pkgObj.price,
               days: pkgObj.days,
-              screens: pkgObj.screens
+              screens: pkgObj.screens,
+              details: pkgObj.details ?? null
             })
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -19408,10 +19574,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                   const isSel = selectedPkgIds.has(String(p.id));
                   const cls = classifyStudioPackage(p.name, p);
                   const priceTxt = (p.price !== undefined && p.price !== null) ? ` • ${p.price}฿` : "";
+                  const offTag = isPackageSaleDisabled(p) ? " (ปิดขาย)" : "";
                   return `
-                    <button type="button" class="studio-app-target-chip studio-pkg-target-chip ${isSel ? 'selected' : ''}" data-${scopePrefix}-pkg-id="${escapeHtml(p.id)}">
+                    <button type="button" class="studio-app-target-chip studio-pkg-target-chip ${isSel ? 'selected' : ''}" data-${scopePrefix}-pkg-id="${escapeHtml(p.id)}" ${isPackageSaleDisabled(p) ? 'style="opacity: 0.65;"' : ""}>
                       <span>${isSel ? '✓' : (cls.isPrivate ? '👑' : '👥')}</span>
-                      <span>${escapeHtml(p.name)}${priceTxt}</span>
+                      <span>${escapeHtml(p.name)}${priceTxt}${offTag}</span>
                     </button>
                   `;
                 }).join("")}
@@ -20578,7 +20745,7 @@ function populateStockRestockPkgDropdown() {
   const appId = document.getElementById("restock-app-select")?.value || "";
   const pkgSel = document.getElementById("restock-pkg-select");
   if (!pkgSel) return;
-  const pkgs = (Array.isArray(rawPackages) ? rawPackages : []).filter(p => String(p.app_id) === String(appId));
+  const pkgs = (Array.isArray(rawPackages) ? rawPackages : []).filter(p => String(p.app_id) === String(appId) && !isPackageSaleDisabled(p));
   pkgSel.innerHTML = `<option value="">-- ไม่ระบุแพ็กเกจ / ทั่วไป --</option>` + pkgs.map(p =>
     `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.price ? ` (${p.price}฿)` : ""}</option>`
   ).join("");
