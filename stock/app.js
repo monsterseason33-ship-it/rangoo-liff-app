@@ -5813,6 +5813,66 @@ async function saveSingleBatchAccount(idx, btnEl) {
 }
 
 // ----------------------------------------------------------------------------
+// 🔑 Smart Labeled Password Extractor (ignores instructional phrases like "รหัส 6 หลัก")
+// ----------------------------------------------------------------------------
+function extractLabeledPassword(text, options = {}) {
+  if (!text) return "";
+  const stopBeforeMeta = Boolean(options.stopBeforeMeta);
+  const valPattern = stopBeforeMeta
+    ? "([a-zA-Z0-9_!@#$%^&*.\\-]+?)(?=(?:จอ|โปรไฟล์|pin|exp|หมด|♡|✬|\\s|$))"
+    : "([^\\s\\n\\r|/]+)";
+
+  const isInvalidPasswordToken = (val, trailingText, isGenericCodeLabel) => {
+    if (!val) return true;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed === "-" || trimmed === "ไม่มี") return true;
+    if (/^https?:\/\//i.test(trimmed) || /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return true;
+    // Reject code-length phrases like "รหัส 6 หลัก", "รหัส 4 หลัก", "รหัส 6 ตัว", "รหัส 8 digits"
+    if (/^\d{1,2}$/.test(trimmed) && /^\s*(?:หลัก|ตัว|digit)/i.test(trailingText || "")) return true;
+    // Reject overly short tokens (e.g. single digit "6") or pure Thai descriptive words
+    if (trimmed.length < 3) return true;
+    if (isGenericCodeLabel && trimmed.length < 4) return true;
+    if (/^[ก-๙]+$/.test(trimmed)) return true;
+    if (/^(?:otp|code|pin|mail|email|after|login|household|verification|screen|profile|exp|date|http|https|ผ่าน|ยืนยัน|ครัวเรือน|ชั่วคราว|เข้าสู่ระบบ|เข้าเว็บ|เมล|เมลล์|จอ|โปรไฟล์|คำสั่งซื้อ|ออเดอร์|อ้างอิง|สินค้า|แบบใช้ครั้งเดียว)$/i.test(trimmed)) {
+      return true;
+    }
+    return false;
+  };
+
+  // Pass 1: Explicit password labels (higher confidence)
+  const explicitPrefix = stopBeforeMeta
+    ? "(?:พาสเวิร์ด|พาส|password|รหัสผ่าน|พินเมล|pin\\s*mail|pinmail|(?:^|[\\s\\r\\n\\(\\[\\{>]|(?<![-a-zA-Z0-9_]))(?:pass|pw))"
+    : "(?:^|[\\s\\r\\n\\(\\[\\{>]|(?<![-a-zA-Z0-9_]))(?:พาสเวิร์ด|พาส|password|pass|pw|รหัสผ่าน|พินเมล|pin\\s*mail|pinmail)";
+  const explicitRe = new RegExp(
+    explicitPrefix + "(?:\\s*[:=\\t\\-|]+\\s*|\\s+)" + valPattern,
+    "gi"
+  );
+  let m;
+  while ((m = explicitRe.exec(text)) !== null) {
+    const candidate = (m[1] || "").trim();
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
+    if (!isInvalidPasswordToken(candidate, after, false)) {
+      return candidate;
+    }
+  }
+
+  // Pass 2: Generic "รหัส" / "พิน" / "pin" / "key" label (strictly filtered against instructional phrases)
+  const genericRe = new RegExp(
+    "(?:^|[\\s\\r\\n\\(\\[\\{>]|(?<![-a-zA-Z0-9_]))(?:รหัส(?!ผ่าน|ยืนยัน|ครัวเรือน|ชั่วคราว|คำสั่งซื้อ|ออเดอร์|อ้างอิง|สินค้า|เข้าเว็บ|เข้าสู่ระบบ|เมล)|พิน(?!จอ)|pin(?!จอ)|key)(?:\\s*[:=\\t\\-|]+\\s*|\\s+)" + valPattern,
+    "gi"
+  );
+  while ((m = genericRe.exec(text)) !== null) {
+    const candidate = (m[1] || "").trim();
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 24);
+    if (!isInvalidPasswordToken(candidate, after, true)) {
+      return candidate;
+    }
+  }
+
+  return "";
+}
+
+// ----------------------------------------------------------------------------
 // 📋 Parse multi-line / batch accounts pasted in text (same-line & 2-line sequential)
 // ----------------------------------------------------------------------------
 function parseMultiAccountText(text) {
@@ -5834,11 +5894,15 @@ function parseMultiAccountText(text) {
   // Helper to extract clean password from string
   const extractPassword = (str) => {
     if (!str) return "";
-    const pwMatch = str.match(/(?:พาสเวิร์ด|พาส|pass(?:word)?|pw|รหัสผ่าน|พินเมล|พิน|pin(?:mail)?|key)\s*[:\s\t\-=|]+\s*([^\s\n\r|/]+)/i) ||
-      str.match(/(?:รหัส)\s*[:\s\t\-=|]+\s*([^\s\n\r|/]+)/i);
-    if (pwMatch) return pwMatch[1].trim();
+    const labeledPw = extractLabeledPassword(str);
+    if (labeledPw) return labeledPw;
+    // Ignore OTP portal / instruction lines when looking for an unlabeled standalone password
+    if (/https?:\/\//i.test(str) || /verification\s*code|household|ยืนยันครัวเรือน|เข้าระบบยืนยัน|รหัส\s*\d+\s*(?:หลัก|ตัว)/i.test(str)) {
+      return "";
+    }
     let cleaned = str.replace(/^(?:\d+[\.\)]\s*|[-*•|:\s\t\-=/,;]+)+/i, "").trim();
     cleaned = cleaned.replace(/[|:\s\t\-=/,;]+$/i, "").trim();
+    if (!cleaned || cleaned.length < 3 || (/\s/.test(cleaned) && /[ก-๙]/.test(cleaned))) return "";
     return cleaned;
   };
 
@@ -6118,10 +6182,10 @@ function parseRawAccountText(cleanText) {
     emailOrPhone = phoneLabelMatch[1].replace(/[^0-9]/g, '').trim();
   }
 
-  // 4.2 Explicit Password label
-  const pwLabelMatch = rawText.match(/(?:^|[\s\r\n\(\[\{>]|(?<![-a-zA-Z0-9_]))(?:พาสเวิร์ด|พาส|Password|pass(?:word)?|รหัสผ่าน|รหัส|pw|pinmail|พินเมล)(?:[:=]\s*|\s*-\s+|\s+)([^\s\n\r|/]+)/i);
-  if (pwLabelMatch) {
-    password = pwLabelMatch[1].trim();
+  // 4.2 Explicit Password label (ignores instructional phrases like "รหัส 6 หลัก")
+  const labeledPw = extractLabeledPassword(rawText);
+  if (labeledPw) {
+    password = labeledPw;
   }
 
   // 5. Line-by-line Separator / Delimiter parsing (Space, Tab, Colon, Pipe)
@@ -6169,7 +6233,7 @@ function parseRawAccountText(cleanText) {
     const escaped = emailOrPhone.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
     const regex = new RegExp(escaped + '\\s*[:|\\s\\t\\-=]+\\s*([^\\s\\n\\r|:]+)', 'i');
     const match = rawText.match(regex);
-    if (match && match[1] && !/^(?:exp|date|pin|http)/i.test(match[1])) {
+    if (match && match[1] && match[1].trim().length >= 3 && !/^(?:exp|date|pin|http|[ก-๙𓈒♡])/i.test(match[1].trim())) {
       password = match[1].trim();
     } else {
       // Look at the line immediately following emailOrPhone
@@ -6178,7 +6242,7 @@ function parseRawAccountText(cleanText) {
           const candidate = lines[i + 1].trim();
           if (!candidate.startsWith("http") && !/^(?:exp|หมดอายุ|date)/i.test(candidate)) {
             const cleanCand = candidate.replace(/^(?:พาสเวิร์ด|พาส|Password|pass(?:word)?|รหัสผ่าน|รหัส)[:\s\t\-=]+/i, '').trim();
-            if (cleanCand.length >= 4) {
+            if (cleanCand.length >= 3 && !/^[ก-๙𓈒♡]/.test(cleanCand)) {
               password = cleanCand.split(/\s+/)[0];
               break;
             }
