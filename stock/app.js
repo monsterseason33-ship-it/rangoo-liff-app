@@ -8169,13 +8169,39 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
     `;
   }
 
+  // Detect if the linked account / master account is currently marked as "broken" (มีปัญหา)
+  const detailsEmailLower = (details.email || "").trim().toLowerCase();
+  const isAccountBroken = Boolean(
+    !b.reverted && (
+      (linkedAcc && linkedAcc.status === "broken") ||
+      (masterAcc && masterAcc.status === "broken") ||
+      (detailsEmailLower && detailsEmailLower !== "-" && typeof brokenEmailsSet !== "undefined" && brokenEmailsSet.has(detailsEmailLower))
+    )
+  );
+
   const isClusterMember = memberIndex >= 0 && totalMembers > 1;
 
   const card = document.createElement("div");
-  card.className = `binding-card ${b.reverted ? 'reverted-card' : ''} ${isClusterMember ? 'binding-shared-member-card' : ''}`;
+  card.className = `binding-card ${b.reverted ? 'reverted-card' : ''} ${isAccountBroken ? 'broken-account-card' : ''} ${isClusterMember ? 'binding-shared-member-card' : ''}`;
   card.dataset.bindingId = b.id;
   if (isClusterMember) {
-    card.style.borderLeft = `4px solid ${statusColor}`;
+    card.style.borderLeft = `4px solid ${isAccountBroken ? '#ef4444' : statusColor}`;
+  }
+
+  let brokenNoticeHtml = "";
+  if (isAccountBroken) {
+    brokenNoticeHtml = `
+      <div class="binding-broken-alert-banner" role="alert">
+        <span class="binding-broken-alert-icon">🚨</span>
+        <div class="binding-broken-alert-text">
+          <span class="binding-broken-alert-title">⚠️ บัญชีนี้ติดสถานะ "มีปัญหา"</span>
+          <span class="binding-broken-alert-sub">กรุณาตรวจสอบ แก้ไข หรือกดเคลมจอเปลี่ยนบัญชีใหม่ให้ลูกค้า</span>
+        </div>
+        <button type="button" class="binding-broken-quick-claim btn-action-swap" data-binding-id="${b.id}" title="เคลมจอเปลี่ยนบัญชีใหม่ให้ลูกค้าทันที">
+          <span>🛠️</span><span>เคลมจอ</span>
+        </button>
+      </div>
+    `;
   }
 
   let topNoticeHtml = "";
@@ -8199,6 +8225,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
   }
 
   card.innerHTML = `
+    ${brokenNoticeHtml}
     ${topNoticeHtml}
 
     <!-- Header: Customer Info & Status -->
@@ -8218,6 +8245,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
           <span>📺</span>
           <span>${details.displayId ? '#' + escapeHtml(details.displayId) : 'จอสต็อก'}</span>
         </span>
+        ${isAccountBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : ''}
         <span class="binding-status-pill ${statusClass}">${statusLabel}</span>
       </div>
     </div>
@@ -8346,8 +8374,8 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       <button type="button" class="binding-action-btn revert btn-action-revert" data-binding-id="${b.id}" title="ดีดคืนสต็อก / ปลดสิทธิ์ออกจากลูกค้า">
         <span>↩️</span><span>ดีดคืนคลัง</span>
       </button>
-      <button type="button" class="binding-action-btn broken btn-action-broken" data-binding-id="${b.id}" title="ทำเครื่องหมายว่าจอมีปัญหา">
-        <span>⚠️</span><span>แจ้งเสีย</span>
+      <button type="button" class="binding-action-btn broken btn-action-broken ${isAccountBroken ? 'is-broken-active' : ''}" data-binding-id="${b.id}" title="${isAccountBroken ? 'บัญชีนี้ติดสถานะมีปัญหาอยู่แล้ว' : 'ทำเครื่องหมายว่าจอมีปัญหา'}">
+        <span>${isAccountBroken ? '🚨' : '⚠️'}</span><span>${isAccountBroken ? 'ติดสถานะเสีย' : 'แจ้งเสีย'}</span>
       </button>
       <button type="button" class="binding-action-btn add-bind btn-action-add-bind" data-binding-id="${b.id}" title="ผูกสิทธิ์ลูกค้าเพิ่มเติมเข้ากับจอ/บัญชีนี้ (แชร์จอเดียวกันโดยไม่ลบสิทธิ์เดิม)">
         <span>👥</span><span>ผูกสิทธิ์เพิ่ม</span>
@@ -8557,21 +8585,26 @@ function renderBindingsFeed() {
       const firstB = g.items[0];
       const linkedAcc = firstB.account_id ? (accountsByIdMap.get(firstB.account_id) || null) : null;
       const details = extractBindingDetails(firstB, linkedAcc);
+      const clusterEmailLower = (details.email || "").trim().toLowerCase();
+      const isClusterBroken = Boolean(
+        (linkedAcc && linkedAcc.status === "broken") ||
+        (clusterEmailLower && clusterEmailLower !== "-" && typeof brokenEmailsSet !== "undefined" && brokenEmailsSet.has(clusterEmailLower))
+      );
 
       const cluster = document.createElement("div");
-      cluster.className = "binding-shared-group-container";
+      cluster.className = `binding-shared-group-container ${isClusterBroken ? 'broken-cluster' : ''}`;
 
       cluster.innerHTML = `
         <div class="binding-shared-group-header">
           <div class="binding-shared-header-left">
             <div class="binding-shared-icon-pulse">
-              <span>👥</span>
+              <span>${isClusterBroken ? '🚨' : '👥'}</span>
             </div>
             <div class="binding-shared-title-wrap">
               <div class="binding-shared-main-title">
                 <span>ลูกค้าแชร์โปรไฟล์เดียวกัน</span>
                 <span class="binding-shared-count-pill">${g.items.length} ท่าน</span>
-                <span class="binding-shared-warning-pill">⚠️ โปรไฟล์เดียว มีหลายลูกค้า</span>
+                ${isClusterBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : `<span class="binding-shared-warning-pill">⚠️ โปรไฟล์เดียว มีหลายลูกค้า</span>`}
               </div>
               <div class="binding-shared-sub-info">
                 <span class="binding-shared-info-chip">📺 จอ ${details.displayId ? '#' + escapeHtml(details.displayId) : 'สต็อก'}</span>

@@ -2959,6 +2959,111 @@ body {
   border-style: dashed;
 }
 
+/* Prominent Broken Account Alert Styling on div.binding-card */
+@keyframes binding-broken-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45), 0 8px 24px rgba(185, 28, 28, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0), 0 10px 28px rgba(239, 68, 68, 0.38);
+  }
+}
+
+.binding-card.broken-account-card {
+  background: linear-gradient(145deg, rgba(69, 10, 10, 0.48) 0%, rgba(28, 13, 20, 0.92) 52%, rgba(12, 18, 36, 0.96) 100%);
+  border: 1.5px solid rgba(239, 68, 68, 0.72);
+  border-left: 4px solid #ef4444;
+  box-shadow: 0 8px 26px rgba(185, 28, 28, 0.26), inset 0 1px 0 rgba(248, 113, 113, 0.2);
+}
+
+.binding-card.broken-account-card:hover {
+  border-color: rgba(248, 113, 113, 0.95);
+  box-shadow: 0 12px 32px rgba(220, 38, 38, 0.38), 0 0 22px rgba(245, 158, 11, 0.2);
+}
+
+.binding-shared-group-container.broken-cluster {
+  border-color: rgba(239, 68, 68, 0.75) !important;
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.22) !important;
+}
+
+.binding-broken-alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.32) 0%, rgba(234, 88, 12, 0.24) 100%);
+  border: 1px solid rgba(248, 113, 113, 0.62);
+  box-shadow: 0 3px 12px rgba(220, 38, 38, 0.22);
+}
+
+.binding-broken-alert-icon {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.28);
+  border: 1px solid rgba(254, 202, 202, 0.45);
+  animation: binding-broken-pulse 1.7s infinite ease-in-out;
+}
+
+.binding-broken-alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.binding-broken-alert-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fecaca;
+  line-height: 1.25;
+}
+
+.binding-broken-alert-sub {
+  font-size: 10px;
+  color: #fde68a;
+  line-height: 1.3;
+}
+
+.binding-broken-quick-claim {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(254, 202, 202, 0.6);
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.45);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.binding-broken-quick-claim:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+}
+
+.binding-action-btn.broken.is-broken-active {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.35) 0%, rgba(234, 88, 12, 0.28) 100%) !important;
+  border-color: rgba(248, 113, 113, 0.72) !important;
+  color: #fecaca !important;
+}
+
 .binding-card-header {
   display: flex;
   justify-content: space-between;
@@ -3087,6 +3192,15 @@ body {
   background: rgba(148, 163, 184, 0.15);
   color: #94a3b8;
   border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.binding-status-pill.broken {
+  background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%);
+  color: #ffffff;
+  border: 1px solid rgba(254, 202, 202, 0.75);
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(220, 38, 38, 0.48);
+  animation: binding-broken-pulse 1.7s infinite ease-in-out;
 }
 
 .binding-app-banner {
