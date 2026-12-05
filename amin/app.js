@@ -55,6 +55,7 @@ const state = {
   hasLoadedOnce: false,
   lastFingerprint: "",
   lastTodayRevenue: 0,
+  lastTodayOrders: 0,
   knownRequestIds: new Set(),
   knownSaleIds: new Set(),
   newlyArrivedSaleIds: new Set(),
@@ -300,29 +301,162 @@ function showToast(message, type = "info") {
   }, 3600);
 }
 
-function playNotificationChime(kind = "sale") {
-  if (!state.soundEnabled) return;
+// ============================================================================
+// 🪙 Realistic Metal Coin-Drop Synthesizer ("กริ๊ง... กริ๊ง.. กริ้งๆ!")
+// Persistent unlocked AudioContext so live async 12s polls ALWAYS play audio!
+// ============================================================================
+let sharedAudioCtx = null;
+let cachedCoinNoiseBuffer = null;
+
+function getOrCreateAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+function unlockAudioEngine() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = kind === "request" ? [587.33, 880, 1046.5] : [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    // Silent 1-sample unlock for iOS Safari / Mobile Chrome
+    const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch (e) {}
+}
+
+function getCoinImpactNoiseBuffer(ctx) {
+  if (cachedCoinNoiseBuffer && cachedCoinNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return cachedCoinNoiseBuffer;
+  }
+  const len = Math.floor(ctx.sampleRate * 0.035);
+  const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    // Fast exponential decay noise burst for metallic surface contact
+    const env = Math.exp(-i / (ctx.sampleRate * 0.0045));
+    data[i] = (Math.random() * 2 - 1) * env;
+  }
+  cachedCoinNoiseBuffer = buffer;
+  return buffer;
+}
+
+function playCoinDropSound(ctx) {
+  const now = ctx.currentTime + 0.01;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.42, now);
+  master.connect(ctx.destination);
+
+  // Authentic metallic alloy coin overtone partials (inharmonic ring ratios)
+  const basePartials = [
+    { freq: 2960, amp: 0.34, decay: 0.34 },
+    { freq: 4435, amp: 0.28, decay: 0.28 },
+    { freq: 6190, amp: 0.22, decay: 0.22 },
+    { freq: 7850, amp: 0.14, decay: 0.17 },
+    { freq: 9420, amp: 0.08, decay: 0.12 }
+  ];
+
+  // 5 physics-based accelerating coin bounces on hard surface ("กริ๊ง... กริ๊ง.. กริ้งๆ!")
+  const bounces = [
+    { delay: 0.000, vol: 1.00, pitch: 1.00, ringScale: 1.00 },
+    { delay: 0.138, vol: 0.84, pitch: 1.12, ringScale: 1.08 },
+    { delay: 0.236, vol: 0.56, pitch: 1.18, ringScale: 0.85 },
+    { delay: 0.302, vol: 0.36, pitch: 1.23, ringScale: 0.72 },
+    { delay: 0.352, vol: 0.22, pitch: 1.27, ringScale: 1.15 }
+  ];
+
+  const noiseBuf = getCoinImpactNoiseBuffer(ctx);
+
+  bounces.forEach((b) => {
+    const t0 = now + b.delay;
+
+    // 1. Crisp metallic surface strike transient ("คลิก/ติ๊ง")
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(6400 * b.pitch, t0);
+    bp.Q.setValueAtTime(3.2, t0);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.28 * b.vol, t0);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.028);
+
+    noiseSrc.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(master);
+    noiseSrc.start(t0);
+    noiseSrc.stop(t0 + 0.032);
+
+    // 2. Shimmering metallic coin bell partials ("กริ้งๆ")
+    basePartials.forEach((p, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.085;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.09, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.type = idx % 2 === 0 ? "sine" : "triangle";
+
+      const startFreq = p.freq * b.pitch;
+      // Subtle micro-pitch wobble simulating spinning/settling metal coin
+      osc.frequency.setValueAtTime(startFreq, t0);
+      osc.frequency.exponentialRampToValueAtTime(startFreq * 1.004, t0 + 0.06);
+
+      const dur = p.decay * b.ringScale;
+      const peak = p.amp * b.vol;
+      gain.gain.setValueAtTime(0.0005, t0);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 0.0025);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.26);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
     });
+  });
+}
+
+function playNotificationChime(kind = "sale", forcePlay = false) {
+  if (!forcePlay && !state.soundEnabled) return;
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+
+    const triggerSound = () => {
+      if (kind === "sale") {
+        playCoinDropSound(ctx);
+      } else {
+        // Crisp futuristic 3-note chime for incoming admin requests
+        const notes = [659.25, 880, 1174.66];
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = freq;
+          const start = ctx.currentTime + i * 0.08;
+          gain.gain.setValueAtTime(0.001, start);
+          gain.gain.exponentialRampToValueAtTime(0.11, start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.26);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.28);
+        });
+      }
+    };
+
+    if (ctx.state === "suspended") {
+      ctx.resume().then(triggerSound).catch(() => {});
+    } else {
+      triggerSound();
+    }
   } catch (e) {
-    // Ignore autoplay restrictions before interaction
+    // Ignore audio errors if blocked before interaction
   }
 }
 
@@ -827,14 +961,24 @@ async function loadAllData(force = false) {
         const first = newlyArrived[0];
         playNotificationChime("request");
         showToast(`คำขอใหม่! ${first.app_name} ขอเพิ่ม ${first.quantity} บัญชี (${first.requested_by})`, "warning");
-      } else if (newTodayMetrics.totalRevenue > state.lastTodayRevenue) {
-        liveRevenueDelta = newTodayMetrics.totalRevenue - state.lastTodayRevenue;
+      }
+
+      // Check for live sales update (revenue increased or new order arrived today)
+      const revIncreased = newTodayMetrics.totalRevenue > state.lastTodayRevenue;
+      const ordersIncreased = newTodayMetrics.totalOrders > state.lastTodayOrders;
+      if (revIncreased || ordersIncreased) {
+        liveRevenueDelta = Math.max(0, newTodayMetrics.totalRevenue - state.lastTodayRevenue);
         playNotificationChime("sale");
-        showToast(`ยอดขายเข้าใหม่ +฿${formatBaht(liveRevenueDelta)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
+        if (liveRevenueDelta > 0) {
+          showToast(`ยอดขายเข้าใหม่ +฿${formatBaht(liveRevenueDelta)} (รวมวันนี้ ฿${formatBaht(newTodayMetrics.totalRevenue)})`, "success");
+        } else {
+          showToast(`มีรายการขายใหม่เข้า (+${newTodayMetrics.totalOrders - state.lastTodayOrders} จอ)`, "success");
+        }
       }
     }
 
     state.lastTodayRevenue = newTodayMetrics.totalRevenue;
+    state.lastTodayOrders = newTodayMetrics.totalOrders;
     state.knownRequestIds = new Set(reqList.map(r => r.id));
     state.knownSaleIds = new Set(bindingsArr.filter(b => b && b.id).map(b => b.id));
 
@@ -1462,6 +1606,75 @@ function renderAppRevenueBreakdown(stats, animateEntrance = false) {
   state.lastAppRevenueMap = new Map(sorted.map(r => [r.appName, r.amount]));
 }
 
+function renderModernSaleTimeHtml(dateObj) {
+  const d = parseUtcDate(dateObj);
+  if (!d) return `<span class="tx-time-pill is-past"><span class="tx-t-clock">-</span></span>`;
+
+  const now = new Date();
+  const diffMs = Math.max(0, now.getTime() - d.getTime());
+  const diffMin = Math.floor(diffMs / 60000);
+
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  const clockStr = `${hh}:${mm}`;
+
+  const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const fullTooltip = `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear() + 543} • ${hh}:${mm}:${ss} น.`;
+
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterdayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+
+  if (diffMin < 2) {
+    return `
+      <span class="tx-time-pill is-just-now" title="${escapeHtml(fullTooltip)}">
+        <span class="tx-live-mini-dot"></span>
+        <span class="tx-t-rel">${diffMin < 1 ? "สดๆ" : "1 นาที"}</span>
+        <span class="tx-t-sep"></span>
+        <span class="tx-t-clock">${clockStr}</span>
+      </span>
+    `;
+  }
+
+  if (diffMin < 60 && d >= todayStart) {
+    return `
+      <span class="tx-time-pill is-recent" title="${escapeHtml(fullTooltip)}">
+        <span class="tx-t-rel">${diffMin} นาทีที่แล้ว</span>
+        <span class="tx-t-sep"></span>
+        <span class="tx-t-clock">${clockStr}</span>
+      </span>
+    `;
+  }
+
+  if (d >= todayStart) {
+    return `
+      <span class="tx-time-pill is-today" title="${escapeHtml(fullTooltip)}">
+        <span class="tx-t-rel">วันนี้</span>
+        <span class="tx-t-sep"></span>
+        <span class="tx-t-clock">${clockStr}</span>
+      </span>
+    `;
+  }
+
+  const dayLabel = d >= yesterdayStart ? "เมื่อวาน" : `${d.getDate()} ${months[d.getMonth()]}`;
+  return `
+    <span class="tx-time-pill is-past" title="${escapeHtml(fullTooltip)}">
+      <span class="tx-t-rel">${escapeHtml(dayLabel)}</span>
+      <span class="tx-t-sep"></span>
+      <span class="tx-t-clock">${clockStr}</span>
+    </span>
+  `;
+}
+
+function refreshRelativeTimePills() {
+  document.querySelectorAll(".sale-tx-time[data-ts]").forEach(el => {
+    const ts = Number(el.dataset.ts);
+    if (!isNaN(ts) && ts > 0) {
+      el.innerHTML = renderModernSaleTimeHtml(new Date(ts));
+    }
+  });
+}
+
 function renderSalesFeed(items, animateEntrance = false) {
   const listEl = document.getElementById("sales-feed-list");
   const countEl = document.getElementById("sales-feed-count");
@@ -1489,6 +1702,7 @@ function renderSalesFeed(items, animateEntrance = false) {
     const theme = getAppTheme(appObj || b.app_name);
     const isNewLive = b.id && state.newlyArrivedSaleIds.has(b.id);
     const animCls = isNewLive ? "tx-new-arrive" : (animateEntrance ? "stagger-in" : "");
+    const tsMs = b._dateObj ? b._dateObj.getTime() : 0;
     return `
       <div class="sale-tx-row ${animCls}" style="border-left-color: ${theme.color}; --stagger-i:${idx};">
         <div class="sale-tx-left">
@@ -1504,7 +1718,7 @@ function renderSalesFeed(items, animateEntrance = false) {
         </div>
         <div class="sale-tx-right">
           <div class="sale-tx-price">+฿${formatBaht(b._price)}</div>
-          <div class="sale-tx-time">${ico("clock", "slate", 10)}<span>${escapeHtml(formatThaiDateTime(b._dateObj))}</span></div>
+          <div class="sale-tx-time" data-ts="${tsMs}">${renderModernSaleTimeHtml(b._dateObj)}</div>
         </div>
       </div>
     `;
@@ -2040,12 +2254,37 @@ function bindEvents() {
   };
   updateSoundBtnUI();
   soundBtn?.addEventListener("click", () => {
+    unlockAudioEngine();
     state.soundEnabled = !state.soundEnabled;
     localStorage.setItem(LS_SOUND_KEY, String(state.soundEnabled));
     updateSoundBtnUI();
-    showToast(state.soundEnabled ? "เปิดเสียงแจ้งเตือนแล้ว" : "ปิดเสียงแจ้งเตือนแล้ว", "info");
-    if (state.soundEnabled) playNotificationChime("sale");
+    showToast(state.soundEnabled ? "เปิดเสียงเหรียญตกเมื่อยอดขายเข้าแล้ว" : "ปิดเสียงแจ้งเตือนแล้ว", "info");
+    if (state.soundEnabled) playNotificationChime("sale", true);
   });
+
+  document.getElementById("btn-test-coin-sound")?.addEventListener("click", () => {
+    unlockAudioEngine();
+    playNotificationChime("sale", true);
+    showToast("ทดสอบเสียงเหรียญตก (กริ้งๆ)", "success");
+  });
+
+  // Unlock persistent AudioContext on first user gesture so background 12s live polls ALWAYS play coin audio
+  const handleFirstGestureAudioUnlock = () => {
+    unlockAudioEngine();
+    document.removeEventListener("pointerdown", handleFirstGestureAudioUnlock);
+    document.removeEventListener("touchstart", handleFirstGestureAudioUnlock);
+    document.removeEventListener("keydown", handleFirstGestureAudioUnlock);
+  };
+  document.addEventListener("pointerdown", handleFirstGestureAudioUnlock, { passive: true });
+  document.addEventListener("touchstart", handleFirstGestureAudioUnlock, { passive: true });
+  document.addEventListener("keydown", handleFirstGestureAudioUnlock, { passive: true });
+
+  // Live relative timestamp ticker every 30s
+  setInterval(() => {
+    if (!document.hidden && state.isUnlocked) {
+      refreshRelativeTimePills();
+    }
+  }, 30000);
 
   document.getElementById("btn-manual-refresh")?.addEventListener("click", () => loadAllData(true));
   document.getElementById("btn-lock-now")?.addEventListener("click", lockAppNow);

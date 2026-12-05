@@ -15,7 +15,7 @@
   <link rel="manifest" href="/amin/manifest.json">
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23050a18'/><path d='M12 44 L18 22 L32 32 L46 22 L52 44 Z' fill='%2338bdf8'/><rect x='12' y='47' width='40' height='5' rx='2.5' fill='%23a855f7'/><circle cx='32' cy='15' r='4' fill='%2334d399'/></svg>">
-  <link rel="stylesheet" href="/amin/styles.css?v=1.4">
+  <link rel="stylesheet" href="/amin/styles.css?v=1.6">
 </head>
 
 <body>
@@ -562,6 +562,23 @@
           </div>
         </div>
 
+        <div class="settings-block">
+          <div class="settings-block-title icon-heading">
+            <span class="ico-slot" data-ico="bell" data-tone="amber" data-size="15"></span>
+            <span>เสียงแจ้งเตือนเมื่อยอดขายอัปเดต</span>
+          </div>
+          <div class="sound-setting-row">
+            <div class="sound-setting-info">
+              <strong>เสียงเหรียญตกพื้น (กริ้งๆ)</strong>
+              <span>เล่นอัตโนมัติทุกครั้งที่มียอดขายใหม่เข้า</span>
+            </div>
+            <button type="button" id="btn-test-coin-sound" class="btn-secondary-glow compact-btn icon-btn-inline">
+              <span class="ico-slot" data-ico="sparkles" data-tone="amber" data-size="13"></span>
+              <span>ทดสอบเสียง</span>
+            </button>
+          </div>
+        </div>
+
         <div class="settings-block subtle-block">
           <div class="sys-info-row">
             <span>ฐานข้อมูลที่เชื่อมต่อ</span>
@@ -691,7 +708,7 @@
   </div>
 
   <script src="/amin/icons.js?v=1.0"></script>
-  <script src="/amin/app.js?v=1.5"></script>
+  <script src="/amin/app.js?v=1.6"></script>
 </body>
 
 </html>

@@ -985,9 +985,108 @@ html, body {
 .sale-tx-app { font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap; }
 .sale-tx-pkg { font-size: 10px; font-weight: 600; color: var(--sky); background: rgba(56, 189, 248, 0.12); padding: 0.5px 5px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sale-tx-cust { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sale-tx-right { text-align: right; flex-shrink: 0; }
-.sale-tx-price { font-size: 13px; font-weight: 800; color: var(--emerald-glow); font-family: 'JetBrains Mono', sans-serif; }
-.sale-tx-time { font-size: 9.5px; color: var(--text-dim); font-family: 'JetBrains Mono', 'Prompt', sans-serif; }
+.sale-tx-right { text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.sale-tx-price { font-size: 13.5px; font-weight: 800; color: var(--emerald-glow); font-family: 'JetBrains Mono', sans-serif; line-height: 1.1; }
+.sale-tx-time { display: inline-flex; align-items: center; justify-content: flex-end; }
+
+/* Modern Futuristic Time Pills */
+.tx-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-family: 'JetBrains Mono', 'Prompt', sans-serif;
+  font-size: 9.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  letter-spacing: 0.1px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.tx-time-pill .tx-t-rel {
+  font-family: 'Prompt', sans-serif;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.tx-time-pill .tx-t-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.45);
+  flex-shrink: 0;
+}
+
+.tx-time-pill .tx-t-clock {
+  font-family: 'JetBrains Mono', sans-serif;
+  font-weight: 700;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-time-pill.is-just-now {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(52, 211, 153, 0.48);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.18);
+}
+
+.tx-time-pill.is-just-now .tx-t-rel { color: var(--emerald-glow); }
+.tx-time-pill.is-just-now .tx-t-clock { color: #ecfdf5; }
+.tx-time-pill.is-just-now .tx-t-sep { background: rgba(52, 211, 153, 0.7); }
+
+.tx-time-pill.is-recent {
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(34, 211, 238, 0.34);
+}
+
+.tx-time-pill.is-recent .tx-t-rel { color: var(--cyan); }
+.tx-time-pill.is-recent .tx-t-clock { color: #e0f2fe; }
+.tx-time-pill.is-recent .tx-t-sep { background: rgba(34, 211, 238, 0.6); }
+
+.tx-time-pill.is-today {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.tx-time-pill.is-today .tx-t-rel { color: #94a3b8; font-weight: 600; }
+.tx-time-pill.is-today .tx-t-clock { color: #e2e8f0; }
+
+.tx-time-pill.is-past {
+  background: rgba(15, 23, 42, 0.48);
+  border-color: rgba(148, 163, 184, 0.13);
+}
+
+.tx-time-pill.is-past .tx-t-rel { color: var(--text-dim); font-weight: 600; }
+.tx-time-pill.is-past .tx-t-clock { color: var(--text-muted); }
+
+.tx-live-mini-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--emerald-glow);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.95);
+  animation: pulseDot 1.5s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.sound-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sound-setting-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sound-setting-info strong { font-size: 12.5px; color: #fff; }
+.sound-setting-info span { font-size: 11px; color: var(--text-muted); }
 .load-more-wrap { margin-top: 8px; text-align: center; }
 
 /* ============================================================================
