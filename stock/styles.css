@@ -10626,9 +10626,13 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   color: #fca5a5;
 }
 
+.studio-pkg-sale-summary-draft {
+  color: #7dd3fc;
+}
+
 .studio-pkg-head-row {
   display: grid;
-  grid-template-columns: 1.8fr 0.72fr 0.56fr 0.48fr 154px;
+  grid-template-columns: 1.7fr 0.64fr 0.5fr 0.44fr 186px;
   gap: 6px;
   padding: 0 8px;
   font-size: 10px;
@@ -10638,7 +10642,7 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 
 .studio-pkg-row {
   display: grid;
-  grid-template-columns: 1.8fr 0.72fr 0.56fr 0.48fr 154px;
+  grid-template-columns: 1.7fr 0.64fr 0.5fr 0.44fr 186px;
   gap: 6px;
   align-items: center;
   padding: 7px 8px;
@@ -10646,6 +10650,31 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   background: rgba(2, 6, 23, 0.75);
   border: 1px solid rgba(148, 163, 184, 0.18);
   transition: opacity 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.studio-pkg-row.is-draft {
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px dashed rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.14), 0 4px 14px rgba(14, 165, 233, 0.12);
+}
+
+.studio-pkg-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.studio-pkg-draft-badge {
+  align-self: flex-start;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
 .studio-pkg-row.is-sale-off {
@@ -10663,7 +10692,23 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
+}
+
+.studio-pkg-dup-btn {
+  border-color: rgba(56, 189, 248, 0.38) !important;
+  color: #7dd3fc !important;
+}
+
+.studio-pkg-dup-btn:hover {
+  background: rgba(14, 165, 233, 0.22) !important;
+  border-color: rgba(56, 189, 248, 0.7) !important;
+}
+
+.studio-pkg-save-btn.is-draft-save {
+  background: rgba(16, 185, 129, 0.24) !important;
+  border-color: rgba(52, 211, 153, 0.85) !important;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
 }
 
 .studio-pkg-sale-switch {
@@ -11109,6 +11154,7 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   .studio-pkg-row {
     grid-template-columns: 1fr 1fr;
   }
+  .studio-pkg-row .studio-pkg-name-wrap,
   .studio-pkg-row .studio-pkg-name {
     grid-column: 1 / -1;
   }

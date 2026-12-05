@@ -18823,6 +18823,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   let focusedBlockId = null;
   let lastFocusedEditor = null;
   let lastSavedRange = null;
+  let studioDraftPackages = []; // Unsaved cloned rows inside Script Studio (saved to D1 on 💾)
 
   const getTemplateKey = (tab, scopeId) => `${tab}::${scopeId || "global"}`;
 
@@ -19063,10 +19064,32 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     }
   };
 
+  const getEditorPackagesForApp = (appObj) => {
+    if (!appObj) return [];
+    const savedPkgs = (rawPackages || [])
+      .filter(p => String(p.app_id) === String(appObj.id))
+      .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    const appDrafts = studioDraftPackages.filter(d => String(d.app_id) === String(appObj.id));
+    if (appDrafts.length === 0) return savedPkgs;
+
+    const result = [...savedPkgs];
+    appDrafts.forEach(draft => {
+      const afterIdx = draft._afterPkgId
+        ? result.findIndex(item => String(item.id) === String(draft._afterPkgId))
+        : -1;
+      if (afterIdx >= 0) {
+        result.splice(afterIdx + 1, 0, draft);
+      } else {
+        result.push(draft);
+      }
+    });
+    return result;
+  };
+
   const buildPackagesListText = (appObj) => {
     if (!appObj) return "• แพ็กเกจ 30 วัน — 99 บาท\n• แพ็กเกจ 90 วัน — 279 บาท";
-    const allAppPkgs = (rawPackages || [])
-      .filter(p => String(p.app_id) === String(appObj.id))
+    const allAppPkgs = getEditorPackagesForApp(appObj)
+      .slice()
       .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
     const appPkgs = allAppPkgs.filter(p => !isPackageSaleDisabled(p));
     if (allAppPkgs.length === 0) return "• (ยังไม่มีแพ็กเกจสำหรับแอปนี้ — เพิ่มได้ในกล่องด้านบน)";
@@ -19241,18 +19264,19 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       return;
     }
 
-    const appPkgs = (rawPackages || [])
-      .filter(p => String(p.app_id) === String(appObj.id))
-      .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    const appPkgs = getEditorPackagesForApp(appObj);
 
     const computeSaleSummaryHtml = () => {
-      const openCount = appPkgs.filter(p => !isPackageSaleDisabled(p)).length;
-      const closedCount = appPkgs.length - openCount;
+      const savedOnly = appPkgs.filter(p => !p._isDraft);
+      const draftCount = appPkgs.length - savedOnly.length;
+      const openCount = savedOnly.filter(p => !isPackageSaleDisabled(p)).length;
+      const closedCount = savedOnly.length - openCount;
       if (appPkgs.length === 0) return "";
       return `
         <span class="studio-pkg-sale-summary ${closedCount > 0 ? "has-closed" : ""}">
-          <span>🟢 เปิดขาย ${openCount}/${appPkgs.length}</span>
+          <span>🟢 เปิดขาย ${openCount}/${savedOnly.length}</span>
           ${closedCount > 0 ? `<span class="studio-pkg-sale-summary-closed">• 🔴 ปิด ${closedCount}</span>` : ""}
+          ${draftCount > 0 ? `<span class="studio-pkg-sale-summary-draft">• ✨ รอบันทึก ${draftCount}</span>` : ""}
         </span>
       `;
     };
@@ -19271,7 +19295,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           </button>
         </div>
         <div style="font-size: 10.5px; color: #94a3b8;">
-          สลับสวิตช์ เปิด/ปิดขาย เพื่อซ่อนแพ็กเกจจากหน้าขายและหน้าผูกสิทธิ์ทันที (ซิงค์ D1 อัตโนมัติ) — แก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึก
+          สลับสวิตช์ เปิด/ปิดขาย เพื่อซ่อนแพ็กเกจทันที (ซิงค์ D1 อัตโนมัติ) — แตะ 📋 เพื่อคัดลอกแถว หรือแก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึก
         </div>
         ${appPkgs.length > 0 ? `
           <div class="studio-pkg-head-row">
@@ -19285,9 +19309,13 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         <div id="studio-pkg-rows" style="display: flex; flex-direction: column; gap: 6px;">
           ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจใหม่" ได้เลย</div>` : appPkgs.map(pkg => {
             const isSaleOff = isPackageSaleDisabled(pkg);
+            const isDraft = Boolean(pkg._isDraft);
             return `
-            <div class="studio-pkg-row ${isSaleOff ? "is-sale-off" : ""}" data-pkg-id="${escapeHtml(pkg.id)}">
-              <input type="text" class="studio-pkg-input studio-pkg-name" value="${escapeHtml(pkg.name || "")}" placeholder="ชื่อแพ็กเกจ">
+            <div class="studio-pkg-row ${isSaleOff ? "is-sale-off" : ""} ${isDraft ? "is-draft" : ""}" data-pkg-id="${escapeHtml(pkg.id)}" data-is-draft="${isDraft ? "1" : "0"}">
+              <div class="studio-pkg-name-wrap">
+                <input type="text" class="studio-pkg-input studio-pkg-name" value="${escapeHtml(pkg.name || "")}" placeholder="ชื่อแพ็กเกจ">
+                ${isDraft ? `<span class="studio-pkg-draft-badge" title="สำเนาใหม่ที่ยังไม่บันทึกลง D1 — แก้ไขแล้วกด 💾 เพื่อบันทึก">✨ สำเนาใหม่ • กด 💾 บันทึก</span>` : ""}
+              </div>
               <input type="number" class="studio-pkg-input studio-pkg-price" value="${Number(pkg.price || 0)}" placeholder="ราคา (฿)" min="0">
               <input type="number" class="studio-pkg-input studio-pkg-days" value="${pkg.days || 30}" placeholder="วัน" min="1" title="จำนวนวัน">
               <input type="number" class="studio-pkg-input studio-pkg-screens" value="${pkg.screens || 1}" placeholder="จอ" min="1" title="จำนวนจอ">
@@ -19297,8 +19325,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                   <span class="studio-toggle-slider"></span>
                 </label>
                 <span class="studio-pkg-sale-pill ${isSaleOff ? "is-off" : "is-on"}">${isSaleOff ? "ปิดขาย" : "เปิดขาย"}</span>
-                <button type="button" class="studio-icon-mini-btn studio-pkg-save-btn" title="💾 บันทึกแพ็กเกจนี้ลง D1" style="border-color: rgba(52,211,153,0.45); color: #34d399;">💾</button>
-                <button type="button" class="studio-icon-mini-btn danger studio-pkg-del-btn" title="🗑️ ลบแพ็กเกจนี้">🗑️</button>
+                <button type="button" class="studio-icon-mini-btn studio-pkg-dup-btn" title="📋 คัดลอกแถวแพ็กเกจนี้เพื่อสร้างแพ็กเกจใหม่">📋</button>
+                <button type="button" class="studio-icon-mini-btn studio-pkg-save-btn ${isDraft ? "is-draft-save" : ""}" title="${isDraft ? "💾 บันทึกแพ็กเกจใหม่นี้ลง D1" : "💾 บันทึกแพ็กเกจนี้ลง D1"}" style="border-color: rgba(52,211,153,0.45); color: #34d399;">💾</button>
+                <button type="button" class="studio-icon-mini-btn danger studio-pkg-del-btn" title="${isDraft ? "✕ ยกเลิกสำเนาที่ยังไม่บันทึก" : "🗑️ ลบแพ็กเกจนี้"}">${isDraft ? "✕" : "🗑️"}</button>
               </div>
             </div>
             `;
@@ -19321,7 +19350,10 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     // Live input sync to preview
     pkgsContainerEl.querySelectorAll(".studio-pkg-row").forEach(row => {
       const pkgId = row.dataset.pkgId;
-      const pkgObj = rawPackages.find(p => String(p.id) === String(pkgId));
+      const isDraft = row.dataset.isDraft === "1";
+      const pkgObj = isDraft
+        ? studioDraftPackages.find(p => String(p.id) === String(pkgId))
+        : rawPackages.find(p => String(p.id) === String(pkgId));
       if (!pkgObj) return;
 
       const nameEl = row.querySelector(".studio-pkg-name");
@@ -19342,7 +19374,42 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
       [nameEl, priceEl, daysEl, screensEl].forEach(inp => inp.addEventListener("input", syncLocalPkg));
 
-      // Instant Sale Enable/Disable Toggle (synced immediately to Cloudflare D1)
+      // Duplicate row inline as a ready-to-edit draft right below the source row
+      const dupBtn = row.querySelector(".studio-pkg-dup-btn");
+      if (dupBtn) {
+        dupBtn.addEventListener("click", () => {
+          syncLocalPkg();
+          haptic();
+          const draftId = `draft_pkg_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+          const clonedDraft = {
+            id: draftId,
+            app_id: appObj.id,
+            name: pkgObj.name || "",
+            price: Number(pkgObj.price) || 0,
+            days: parseInt(pkgObj.days, 10) || 30,
+            screens: parseInt(pkgObj.screens, 10) || 1,
+            details: pkgObj.details ?? null,
+            _isDraft: true,
+            _afterPkgId: String(pkgId)
+          };
+          studioDraftPackages.push(clonedDraft);
+          renderPackagesEditor();
+          renderPreview();
+
+          const newRow = pkgsContainerEl.querySelector(`.studio-pkg-row[data-pkg-id="${CSS.escape(draftId)}"]`);
+          if (newRow) {
+            newRow.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            const newNameInp = newRow.querySelector(".studio-pkg-name");
+            if (newNameInp) {
+              newNameInp.focus();
+              newNameInp.select();
+            }
+          }
+          showToast(`📋 คัดลอก "${clonedDraft.name || "แพ็กเกจ"}" แล้ว — แก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึกลง D1`);
+        });
+      }
+
+      // Instant Sale Enable/Disable Toggle (local-only for unsaved drafts; immediate D1 PATCH for saved packages)
       if (saleToggleEl) {
         saleToggleEl.addEventListener("change", async () => {
           const prevDetails = pkgObj.details;
@@ -19366,6 +19433,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           applyRowSaleVisual(nextDisabled);
           refreshSaleSummarySlot();
           renderPreview();
+
+          if (isDraft) {
+            haptic();
+            return;
+          }
+
           saleToggleEl.disabled = true;
 
           try {
@@ -19398,17 +19471,53 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         });
       }
 
-      // Save to Cloudflare D1
+      // Save to Cloudflare D1 (POST for cloned draft row, PATCH for existing saved row)
       row.querySelector(".studio-pkg-save-btn").addEventListener("click", async (e) => {
         const btn = e.currentTarget;
         syncLocalPkg();
         if (!pkgObj.name) {
           showToast("❌ กรุณาระบุชื่อแพ็กเกจ");
+          nameEl.focus();
           return;
         }
         btn.disabled = true;
         btn.textContent = "⏳";
         try {
+          if (isDraft) {
+            const res = await fetch(`${currentShop.url}/rest/v1/packages`, {
+              method: "POST",
+              headers: d1Headers,
+              body: JSON.stringify({
+                app_id: pkgObj.app_id,
+                name: pkgObj.name,
+                price: pkgObj.price,
+                days: pkgObj.days,
+                screens: pkgObj.screens,
+                details: pkgObj.details ?? null
+              })
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const created = await res.json();
+            const createdPkg = Array.isArray(created) ? created[0] : created;
+            studioDraftPackages = studioDraftPackages.filter(d => String(d.id) !== String(pkgId));
+            if (createdPkg) {
+              rawPackages.push(createdPkg);
+              studioDraftPackages.forEach(d => {
+                if (String(d._afterPkgId) === String(pkgId)) {
+                  d._afterPkgId = String(createdPkg.id);
+                }
+              });
+            }
+            haptic();
+            if (typeof syncAccAppCustomSelect === "function") syncAccAppCustomSelect();
+            if (typeof updateStockFormPackages === "function") updateStockFormPackages();
+            if (typeof populateStockRestockPkgDropdown === "function") populateStockRestockPkgDropdown();
+            showToast(`✅ สร้างแพ็กเกจใหม่ "${pkgObj.name}" (${pkgObj.price} ฿) ลง D1 เรียบร้อย!`);
+            renderPackagesEditor();
+            renderPreview();
+            return;
+          }
+
           const res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(pkgId)}`, {
             method: "PATCH",
             headers: d1Headers,
@@ -19422,6 +19531,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           haptic();
+          if (typeof syncAccAppCustomSelect === "function") syncAccAppCustomSelect();
+          if (typeof updateStockFormPackages === "function") updateStockFormPackages();
+          if (typeof populateStockRestockPkgDropdown === "function") populateStockRestockPkgDropdown();
           showToast(`✅ บันทึกแพ็กเกจ "${pkgObj.name}" (${pkgObj.price} ฿) ลง D1 เรียบร้อย!`);
           btn.textContent = "✅";
           setTimeout(() => { btn.textContent = "💾"; btn.disabled = false; }, 1200);
@@ -19432,8 +19544,16 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         }
       });
 
-      // Delete from Cloudflare D1
+      // Delete from Cloudflare D1 (or discard unsaved cloned draft immediately)
       row.querySelector(".studio-pkg-del-btn").addEventListener("click", async () => {
+        if (isDraft) {
+          haptic();
+          studioDraftPackages = studioDraftPackages.filter(d => String(d.id) !== String(pkgId));
+          showToast(`🗑️ ยกเลิกสำเนา "${pkgObj.name || "แพ็กเกจใหม่"}" แล้ว`);
+          renderPackagesEditor();
+          renderPreview();
+          return;
+        }
         if (!confirm(`⚠️ ต้องการลบแพ็กเกจ "${pkgObj.name}" ออกจากฐานข้อมูล D1 ใช่หรือไม่?`)) return;
         try {
           const res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(pkgId)}`, {
@@ -19443,6 +19563,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           rawPackages = rawPackages.filter(p => String(p.id) !== String(pkgId));
           haptic();
+          if (typeof syncAccAppCustomSelect === "function") syncAccAppCustomSelect();
+          if (typeof updateStockFormPackages === "function") updateStockFormPackages();
+          if (typeof populateStockRestockPkgDropdown === "function") populateStockRestockPkgDropdown();
           showToast(`🗑️ ลบแพ็กเกจ "${pkgObj.name}" เรียบร้อย!`);
           renderPackagesEditor();
           renderPreview();
