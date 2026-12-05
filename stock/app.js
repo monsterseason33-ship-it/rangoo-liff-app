@@ -1571,16 +1571,10 @@ async function loadCoreFromSupabase() {
     "Content-Type": "application/json"
   };
 
-  const noCacheHeaders = {
-    ...headers,
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache"
-  };
-
   const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/rest/v1/accounts?select=*`, { headers }),
     fetch(`${currentShop.url}/rest/v1/apps?select=*`, { headers }),
-    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers: noCacheHeaders })
+    fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers, cache: "no-store" })
   ]);
 
   if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
@@ -1617,16 +1611,10 @@ async function loadCoreFromCloudflare() {
     "Content-Type": "application/json"
   };
 
-  const noCacheHeaders = {
-    ...headers,
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache"
-  };
-
   const [accRes, appsRes, pkgsRes] = await Promise.all([
     fetch(`${currentShop.url}/api/accounts`, { headers }),
     fetch(`${currentShop.url}/api/apps`, { headers }),
-    fetch(`${currentShop.url}/api/packages?cache=false`, { headers: noCacheHeaders })
+    fetch(`${currentShop.url}/api/packages?cache=false`, { headers, cache: "no-store" })
   ]);
 
   if (!accRes.ok) throw new Error("Accounts API Error " + accRes.status);
@@ -3500,6 +3488,7 @@ window.selectShop = function(shopId) {
   const found = PRESET_SHOPS.find(s => s.id === shopId);
   if (found) {
     currentShop = found;
+    stockRestockStorageMode = null;
     localStorage.setItem("boss_stock_active_shop_id", shopId);
     updateShopBadgeText();
     closeShopModal();
@@ -14719,26 +14708,21 @@ function handleOpenDisneyPackagePurchaseLink(e) {
 
 async function fetchFreshPackagesFromDb() {
   if (!currentShop || !currentShop.url) return rawPackages;
-  const t = Date.now();
   if (currentShop.type === "supabase") {
     const headers = {
       "apikey": currentShop.key,
       "Authorization": `Bearer ${currentShop.key}`,
-      "Content-Type": "application/json",
-      "Cache-Control": "no-cache",
-      "Pragma": "no-cache"
+      "Content-Type": "application/json"
     };
-    const res = await fetch(`${currentShop.url}/rest/v1/packages?select=*&_t=${t}`, { headers });
+    const res = await fetch(`${currentShop.url}/rest/v1/packages?select=*`, { headers, cache: "no-store" });
     if (!res.ok) throw new Error("Supabase Packages API error: " + res.status);
     return await res.json();
   } else {
     const headers = {
       "Authorization": `Bearer ${currentShop.key}`,
-      "Content-Type": "application/json",
-      "Cache-Control": "no-cache",
-      "Pragma": "no-cache"
+      "Content-Type": "application/json"
     };
-    const res = await fetch(`${currentShop.url}/api/packages?cache=false&_t=${t}`, { headers });
+    const res = await fetch(`${currentShop.url}/api/packages?cache=false`, { headers, cache: "no-store" });
     if (!res.ok) throw new Error("Worker Packages API error: " + res.status);
     return await res.json();
   }
@@ -20581,18 +20565,46 @@ function normalizeStockRestockRow(raw, storageType) {
   return { ...raw, _rowId: raw.id, _storage: "table" };
 }
 
+const STOCK_RESTOCK_MODE_TTL_MS = 12 * 60 * 60 * 1000;
+
+function readCachedStockRestockMode(shopUrl) {
+  try {
+    const raw = localStorage.getItem(`boss_stock_restock_mode_${shopUrl}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || (parsed.mode !== "table" && parsed.mode !== "fallback")) return null;
+    if (parsed.mode === "fallback" && Date.now() - (Number(parsed.ts) || 0) > STOCK_RESTOCK_MODE_TTL_MS) {
+      return null;
+    }
+    return parsed.mode;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCachedStockRestockMode(shopUrl, mode) {
+  try {
+    localStorage.setItem(`boss_stock_restock_mode_${shopUrl}`, JSON.stringify({ mode, ts: Date.now() }));
+  } catch (_) {}
+}
+
 async function fetchStockRestockRequests() {
   const merged = new Map();
   if (!currentShop || !currentShop.url) return [];
+
+  if (!stockRestockStorageMode) {
+    stockRestockStorageMode = readCachedStockRestockMode(currentShop.url);
+  }
 
   if (stockRestockStorageMode !== "fallback") {
     try {
       const res = await fetch(
         `${currentShop.url}/rest/v1/owner_requests?order=created_at.desc&limit=200&cache=false`,
-        { headers: stockRestockHeaders() }
+        { headers: stockRestockHeaders(), cache: "no-store" }
       );
       if (res.ok) {
         stockRestockStorageMode = "table";
+        writeCachedStockRestockMode(currentShop.url, "table");
         const rows = await res.json();
         (Array.isArray(rows) ? rows : []).forEach(r => {
           const norm = normalizeStockRestockRow(r, "table");
@@ -20600,6 +20612,10 @@ async function fetchStockRestockRequests() {
         });
       } else {
         stockRestockStorageMode = "fallback";
+        const errBody = await res.text().catch(() => "");
+        if (res.status === 404 || /no such table|42P01|not found/i.test(errBody)) {
+          writeCachedStockRestockMode(currentShop.url, "fallback");
+        }
       }
     } catch (e) {
       stockRestockStorageMode = "fallback";

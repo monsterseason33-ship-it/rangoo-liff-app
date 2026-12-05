@@ -557,18 +557,46 @@ function normalizeRequestRecord(raw, storageSource = "table") {
   };
 }
 
+const OWNER_REQ_MODE_TTL_MS = 12 * 60 * 60 * 1000;
+
+function readCachedOwnerReqMode() {
+  try {
+    const raw = localStorage.getItem(`boss_owner_restock_mode_${API_BASE_URL}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || (parsed.mode !== "table" && parsed.mode !== "fallback")) return null;
+    if (parsed.mode === "fallback" && Date.now() - (Number(parsed.ts) || 0) > OWNER_REQ_MODE_TTL_MS) {
+      return null;
+    }
+    return parsed.mode;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCachedOwnerReqMode(mode) {
+  try {
+    localStorage.setItem(`boss_owner_restock_mode_${API_BASE_URL}`, JSON.stringify({ mode, ts: Date.now() }));
+  } catch (_) {}
+}
+
 async function fetchOwnerRequestsFromD1() {
   const mergedMap = new Map();
+
+  if (!state.requestStorageMode) {
+    state.requestStorageMode = readCachedOwnerReqMode();
+  }
 
   // 1. Try dedicated owner_requests table (unless already known unavailable)
   if (state.requestStorageMode !== "fallback") {
     try {
       const tableRes = await fetch(
         `${API_BASE_URL}/rest/v1/owner_requests?order=created_at.desc&limit=500&cache=false`,
-        { headers: apiHeaders(true) }
+        { headers: apiHeaders(true), cache: "no-store" }
       );
       if (tableRes.ok) {
         state.requestStorageMode = "table";
+        writeCachedOwnerReqMode("table");
         const rows = await tableRes.json();
         (Array.isArray(rows) ? rows : []).forEach(r => {
           const norm = normalizeRequestRecord(r, "table");
@@ -576,6 +604,10 @@ async function fetchOwnerRequestsFromD1() {
         });
       } else {
         state.requestStorageMode = "fallback";
+        const errBody = await tableRes.text().catch(() => "");
+        if (tableRes.status === 404 || /no such table|42P01|not found/i.test(errBody)) {
+          writeCachedOwnerReqMode("fallback");
+        }
       }
     } catch (e) {
       state.requestStorageMode = "fallback";

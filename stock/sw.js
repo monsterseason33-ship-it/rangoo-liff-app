@@ -1,4 +1,4 @@
-const CACHE_NAME = 'boss-stock-mobile-v63';
+const CACHE_NAME = 'boss-stock-mobile-v64';
 const ASSETS = [
   './',
   './index.html',
@@ -53,6 +53,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   // Only handle http / https requests (ignore chrome-extension://, file://, etc.)
   if (!event.request.url.startsWith('http')) return;
+  // Never intercept cross-origin API calls to Cloudflare Worker / Supabase
+  if (event.request.url.includes('workers.dev') || event.request.url.includes('supabase.co')) {
+    return;
+  }
 
   // Cache-first for static brand logos so PWA renders them in 0ms
   if (event.request.url.includes('/logos/')) {
