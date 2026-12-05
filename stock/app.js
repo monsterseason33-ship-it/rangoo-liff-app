@@ -3428,6 +3428,11 @@ function closeTopmostModal() {
     return true;
   }
 
+  if (isOverlayVisible(document.getElementById("modal-customer-profile"))) {
+    closeCustomerProfileModal();
+    return true;
+  }
+
   if (isRecentMessagesModalOpen || isOverlayVisible(document.getElementById("recent-msg-modal-overlay"))) {
     closeRecentMessagesModal();
     return true;
@@ -8555,6 +8560,19 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
     `;
   }
 
+  const cleanCustUpper = (b.customer_name || "").trim().toUpperCase();
+  const cachedCrmProfile = cleanCustUpper && typeof stockCustomerCrmCache !== "undefined"
+    ? (stockCustomerCrmCache.get(cleanCustUpper)?.profile || null)
+    : null;
+  const hasValidBindingChatUrl = typeof isValidCustomerChatUrl === "function"
+    ? isValidCustomerChatUrl(b.chat_url)
+    : Boolean(b.chat_url && String(b.chat_url).trim().length > 25);
+  const crmTierMiniHtml = cachedCrmProfile?.tier === "vip"
+    ? `<span class="binding-mini-tier-pill tier-vip" title="ลูกค้า VIP">👑 VIP</span>`
+    : (cachedCrmProfile?.tier === "regular"
+      ? `<span class="binding-mini-tier-pill tier-regular" title="ลูกค้าประจำ">💎 ประจำ</span>`
+      : "");
+
   card.innerHTML = `
     ${brokenNoticeHtml}
     ${topNoticeHtml}
@@ -8567,17 +8585,33 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
           <span class="binding-name-text">
             <span class="binding-customer-name-click btn-copy-cred" data-copy="${escapeHtml(b.customer_name || '')}" data-label="ชื่อลูกค้า" title="คลิกหรือกดเพื่อคัดลอกชื่อลูกค้า: ${escapeHtml(b.customer_name || '')}" style="cursor: pointer;">👤 คุณ ${escapeHtml(b.customer_name || 'ลูกค้า')}</span>
             ${b.customer_name ? `<button type="button" class="binding-mini-btn btn-copy-cred" data-copy="${escapeHtml(b.customer_name)}" data-label="ชื่อลูกค้า" title="คัดลอกชื่อลูกค้า">📋</button>` : ''}
+            ${crmTierMiniHtml}
           </span>
-          <span class="binding-sub-id btn-copy-cred" data-copy="${escapeHtml(b.id || '')}" data-label="ID สิทธิ์" title="แตะเพื่อคัดลอก ID สิทธิ์เต็ม" style="cursor: pointer;">ID: ${escapeHtml((b.id || '').substring(0, 8))}... 📋</span>
+          <div class="binding-sub-meta-row">
+            <span class="binding-sub-id btn-copy-cred" data-copy="${escapeHtml(b.id || '')}" data-label="ID สิทธิ์" title="แตะเพื่อคัดลอก ID สิทธิ์เต็ม" style="cursor: pointer;">ID: ${escapeHtml((b.id || '').substring(0, 8))}... 📋</span>
+            <button type="button" class="binding-url-chip ${hasValidBindingChatUrl ? 'is-linked' : 'is-missing'} btn-open-customer-profile" data-binding-id="${b.id}" data-focus-url="true" title="${hasValidBindingChatUrl ? 'มีลิงก์แชท LINE OA แล้ว — คลิกเพื่อแก้ไขโปรไฟล์หรือลิงก์ URL' : 'ยังไม่มีลิงก์แชท LINE OA — คลิกเพื่อเพิ่มลิงก์ URL ลูกค้าทันที'}">
+              <span>🔗</span>
+              <span>${hasValidBindingChatUrl ? 'ลิงก์แชทแล้ว' : 'เพิ่มลิงก์ URL'}</span>
+            </button>
+          </div>
         </div>
       </div>
       <div class="binding-header-right-badges">
-        <span class="binding-screen-tag">
-          <span>📺</span>
-          <span>${details.displayId ? '#' + escapeHtml(details.displayId) : 'จอสต็อก'}</span>
-        </span>
-        ${isAccountBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : ''}
-        <span class="binding-status-pill ${statusClass}">${statusLabel}</span>
+        <div class="binding-header-top-row">
+          <span class="binding-screen-tag">
+            <span>📺</span>
+            <span>${details.displayId ? '#' + escapeHtml(details.displayId) : 'จอสต็อก'}</span>
+          </span>
+          <button type="button" class="binding-profile-settings-btn btn-open-customer-profile ${hasValidBindingChatUrl ? '' : 'needs-url'}" data-binding-id="${b.id}" title="ตั้งค่า & แก้ไขโปรไฟล์ลูกค้า (ลิงก์ URL แชท, ชื่อลูกค้า, แท็ก, อุปกรณ์, โน้ต)">
+            <span>⚙️</span>
+            <span>โปรไฟล์</span>
+            ${hasValidBindingChatUrl ? '' : '<span class="profile-alert-dot" aria-hidden="true"></span>'}
+          </button>
+        </div>
+        <div class="binding-header-status-row">
+          ${isAccountBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : ''}
+          <span class="binding-status-pill ${statusClass}">${statusLabel}</span>
+        </div>
       </div>
     </div>
 
@@ -8671,13 +8705,13 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
 
     <!-- Customer Communication Links -->
     <div class="binding-links-row">
-      ${b.chat_url ? `
-        <a href="${escapeHtml(b.chat_url)}" target="_blank" class="binding-link-btn chat" title="เปิดห้องแชท LINE OA ของลูกค้านี้">
+      ${hasValidBindingChatUrl ? `
+        <a href="${escapeHtml(b.chat_url)}" target="_blank" rel="noopener noreferrer" class="binding-link-btn chat" title="เปิดห้องแชท LINE OA ของลูกค้านี้">
           <span>💬</span><span>แชท LINE</span>
         </a>
       ` : `
-        <button type="button" class="binding-link-btn chat" style="opacity: 0.5; cursor: not-allowed;" title="ไม่มีลิงก์แชท">
-          <span>💬</span><span>ไม่มีแชท</span>
+        <button type="button" class="binding-link-btn chat is-missing-chat btn-open-customer-profile" data-binding-id="${b.id}" data-focus-url="true" title="ยังไม่มีลิงก์แชท LINE OA — คลิกเพื่อตั้งค่าเพิ่มลิงก์ URL ลูกค้าทันที">
+          <span>🔗</span><span>เพิ่มแชท LINE</span>
         </button>
       `}
       <a href="${customerWebappUrl}" target="_blank" class="binding-link-btn webapp" title="เปิดดูหน้าเว็บแอปลูกค้า">
@@ -9176,6 +9210,16 @@ function initTroubleshootingModalListeners() {
       if (addBindBtn) {
         e.stopPropagation();
         openAddCoShareBindFromBinding(addBindBtn.dataset.bindingId, addBindBtn);
+        return;
+      }
+
+      // 10. Action: Open Customer Profile 360° Settings Modal (from div.binding-card-header / missing chat CTA)
+      const profileSettingsBtn = e.target.closest(".btn-open-customer-profile");
+      if (profileSettingsBtn) {
+        e.stopPropagation();
+        openCustomerProfileModal(profileSettingsBtn.dataset.bindingId, {
+          focusUrl: profileSettingsBtn.dataset.focusUrl === "true"
+        });
         return;
       }
     });
@@ -12304,8 +12348,15 @@ function fetchStockCustomerCrmProfile(cleanUpperName, onLoaded) {
   if (!cleanUpperName || stockCustomerCrmCache.has(cleanUpperName) || stockCustomerCrmPending.has(cleanUpperName)) return;
   if (!currentShop || !currentShop.url) return;
   stockCustomerCrmPending.add(cleanUpperName);
-  const endpoint = `${currentShop.url.replace(/\/+$/, "")}/customers?display_name=ilike.${encodeURIComponent(cleanUpperName)}&limit=1`;
-  fetch(endpoint, { headers: { "Accept": "application/json" } })
+  const baseUrl = currentShop.url.replace(/\/+$/, "");
+  const isSupa = currentShop.type === "supabase";
+  const endpoint = isSupa
+    ? `${baseUrl}/rest/v1/customers?display_name=ilike.${encodeURIComponent(cleanUpperName)}&limit=1`
+    : `${baseUrl}/api/customers?display_name=ilike.${encodeURIComponent(cleanUpperName)}&limit=1`;
+  const headers = isSupa
+    ? { "apikey": currentShop.key, "Authorization": `Bearer ${currentShop.key}`, "Accept": "application/json" }
+    : { "Authorization": `Bearer ${currentShop.key}`, "Accept": "application/json" };
+  fetch(endpoint, { headers })
     .then(r => (r.ok ? r.json() : null))
     .then(rows => {
       const row = Array.isArray(rows) ? rows[0] : null;
@@ -20964,4 +21015,1132 @@ if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", initStockRestockFeature);
 } else {
   initStockRestockFeature();
+}
+
+// ============================================================================
+// 👤 CUSTOMER PROFILE 360° SETTINGS STUDIO (Triggered from div.binding-card-header)
+// ============================================================================
+const CP_PRESET_TAGS = ["VIP", "ต่ออายุประจำ", "จ่ายไว", "ใช้หลายเครื่อง", "ขอรหัสบ่อย", "ระวังแชร์รหัส"];
+const CP_DEVICE_OPTIONS = [
+  { key: "mobile", label: "📱 มือถือ" },
+  { key: "ipad", label: "📱 iPad/แท็บเล็ต" },
+  { key: "pc", label: "💻 PC/โน้ตบุ๊ก" },
+  { key: "tv", label: "📺 Smart TV" },
+  { key: "box", label: "🎮 กล่อง TV" }
+];
+
+let cpModalState = null;
+let cpModalEventsBound = false;
+
+function normalizeCustomerChatUrlInput(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return "";
+  if (/^https?:\/\/chat\.line\.biz\//i.test(raw)) {
+    return raw.split("?")[0].split("#")[0].replace(/\/+$/, "");
+  }
+  return raw;
+}
+
+function extractLineUserIdFromChatUrl(url) {
+  const clean = normalizeCustomerChatUrlInput(url);
+  if (!clean) return "";
+  const m = clean.match(/\/(?:chat|c)\/(U[0-9a-fA-F]{16,40})/i) ||
+    clean.match(/\/(?:chat|c)\/([A-Za-z0-9_-]{12,48})$/i);
+  return m ? m[1] : "";
+}
+
+function normalizeCustomerProfileRowData(row) {
+  if (!row || typeof row !== "object") return null;
+  const parsedDevices = parseStockCustomerJson(row.devices, {});
+  return {
+    ...row,
+    aliases: Array.isArray(parseStockCustomerJson(row.aliases, [])) ? parseStockCustomerJson(row.aliases, []) : [],
+    chat_urls: Array.isArray(parseStockCustomerJson(row.chat_urls, [])) ? parseStockCustomerJson(row.chat_urls, []) : [],
+    tags: Array.isArray(parseStockCustomerJson(row.tags, [])) ? parseStockCustomerJson(row.tags, []) : [],
+    devices: (parsedDevices && typeof parsedDevices === "object" && !Array.isArray(parsedDevices)) ? parsedDevices : {}
+  };
+}
+
+async function queryCustomerTableDirect(queryString) {
+  if (!currentShop || !currentShop.url) return [];
+  const baseUrl = currentShop.url.replace(/\/+$/, "");
+  const isSupa = currentShop.type === "supabase";
+  const url = isSupa
+    ? `${baseUrl}/rest/v1/customers?${queryString}`
+    : `${baseUrl}/api/customers?${queryString}&cache=false`;
+  const headers = isSupa
+    ? { "apikey": currentShop.key, "Authorization": `Bearer ${currentShop.key}`, "Accept": "application/json" }
+    : { "Authorization": `Bearer ${currentShop.key}`, "Accept": "application/json" };
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(txt || `HTTP ${res.status}`);
+  }
+  const rows = await res.json().catch(() => []);
+  return Array.isArray(rows) ? rows : (rows ? [rows] : []);
+}
+
+async function fetchCustomerProfileFreshForModal({ lineUserId, displayName }) {
+  try {
+    if (lineUserId) {
+      const byUid = await queryCustomerTableDirect(`line_user_id=eq.${encodeURIComponent(lineUserId)}&limit=1`);
+      if (byUid.length > 0) return normalizeCustomerProfileRowData(byUid[0]);
+    }
+    if (displayName) {
+      const byName = await queryCustomerTableDirect(`display_name=ilike.${encodeURIComponent(displayName)}&limit=1`);
+      if (byName.length > 0) return normalizeCustomerProfileRowData(byName[0]);
+    }
+  } catch (err) {
+    console.warn("[CustomerProfile] Fetch warning:", err);
+  }
+  return null;
+}
+
+async function upsertCustomerProfileRecord(existingProfile, data) {
+  const isSupa = currentShop.type === "supabase";
+  const nowIso = new Date().toISOString();
+  const payload = {
+    line_user_id: data.line_user_id || null,
+    display_name: data.display_name,
+    aliases: isSupa ? data.aliases : JSON.stringify(data.aliases),
+    chat_urls: isSupa ? data.chat_urls : JSON.stringify(data.chat_urls),
+    devices: isSupa ? data.devices : JSON.stringify(data.devices),
+    tags: isSupa ? data.tags : JSON.stringify(data.tags),
+    tier: data.tier || "new",
+    admin_note: data.admin_note || "",
+    total_orders: Number(data.total_orders || 0),
+    total_spent: Number(data.total_spent || 0),
+    updated_at: nowIso,
+    last_active_at: nowIso
+  };
+
+  if (existingProfile && existingProfile.id) {
+    const updated = await patchDatabase("customers", existingProfile.id, payload);
+    const row = Array.isArray(updated) ? updated[0] : updated;
+    return normalizeCustomerProfileRowData(row && row.id ? row : { ...existingProfile, ...payload });
+  }
+
+  try {
+    const inserted = await insertDatabase("customers", payload);
+    const row = Array.isArray(inserted) ? inserted[0] : inserted;
+    return normalizeCustomerProfileRowData(row && row.id ? row : payload);
+  } catch (err) {
+    const msg = String(err?.message || "").toLowerCase();
+    // Handle UNIQUE constraint on line_user_id gracefully by updating existing row
+    if (data.line_user_id && (msg.includes("unique") || msg.includes("23505") || msg.includes("constraint"))) {
+      const existingByUid = await queryCustomerTableDirect(`line_user_id=eq.${encodeURIComponent(data.line_user_id)}&limit=1`);
+      if (existingByUid[0] && existingByUid[0].id) {
+        const updated = await patchDatabase("customers", existingByUid[0].id, payload);
+        const row = Array.isArray(updated) ? updated[0] : updated;
+        return normalizeCustomerProfileRowData(row && row.id ? row : { ...existingByUid[0], ...payload });
+      }
+    }
+    throw err;
+  }
+}
+
+function getCustomerMatchedBindings(customerName, lineUserId = "") {
+  const cleanUpper = String(customerName || "").trim().toUpperCase();
+  const cleanUid = String(lineUserId || "").trim().toUpperCase();
+  return (rawBindings || [])
+    .filter(item => {
+      if (!item) return false;
+      const itemName = String(item.customer_name || "").trim().toUpperCase();
+      if (cleanUpper && itemName === cleanUpper) return true;
+      if (cleanUid) {
+        const itemUid = extractLineUserIdFromChatUrl(item.chat_url).toUpperCase();
+        if (itemUid && itemUid === cleanUid) return true;
+      }
+      return false;
+    })
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+}
+
+function getCustomerTierLabel(tier) {
+  if (tier === "vip") return "👑 VIP";
+  if (tier === "regular") return "💎 ลูกค้าประจำ";
+  return "✨ ลูกค้าใหม่";
+}
+
+function updateCpUrlValidityUi() {
+  if (!cpModalState) return;
+  const input = document.getElementById("cp-input-chat-url");
+  const pill = document.getElementById("cp-url-validity-pill");
+  const openBtn = document.getElementById("btn-cp-open-url");
+  const kpiUrl = document.getElementById("cp-kpi-url-state");
+  const val = normalizeCustomerChatUrlInput(input?.value || "");
+
+  if (!pill) return;
+  pill.className = "cp-validity-pill";
+  if (!val) {
+    pill.classList.add("is-empty");
+    pill.textContent = "ยังไม่มีลิงก์";
+    if (openBtn) openBtn.disabled = true;
+    if (kpiUrl) {
+      kpiUrl.textContent = "ยังไม่มี";
+      kpiUrl.className = "cp-kpi-val rose";
+    }
+  } else if (isCompleteLineChatRoomUrl(val)) {
+    pill.classList.add("is-valid");
+    pill.textContent = "✅ ห้องแชท LINE ครบ";
+    if (openBtn) openBtn.disabled = false;
+    if (kpiUrl) {
+      kpiUrl.textContent = "เชื่อมแล้ว";
+      kpiUrl.className = "cp-kpi-val emerald";
+    }
+  } else if (/^https?:\/\/chat\.line\.biz/i.test(val)) {
+    pill.classList.add("is-warn");
+    pill.textContent = "⚠️ ลิงก์ LINE ไม่ครบห้อง";
+    if (openBtn) openBtn.disabled = false;
+    if (kpiUrl) {
+      kpiUrl.textContent = "ไม่ครบ";
+      kpiUrl.className = "cp-kpi-val amber";
+    }
+  } else if (/^https?:\/\//i.test(val)) {
+    pill.classList.add("is-external");
+    pill.textContent = "🌐 ลิงก์ภายนอก";
+    if (openBtn) openBtn.disabled = false;
+    if (kpiUrl) {
+      kpiUrl.textContent = "มีลิงก์";
+      kpiUrl.className = "cp-kpi-val sky";
+    }
+  } else {
+    pill.classList.add("is-warn");
+    pill.textContent = "⚠️ ควรขึ้นต้น https://";
+    if (openBtn) openBtn.disabled = true;
+    if (kpiUrl) {
+      kpiUrl.textContent = "ไม่ถูกต้อง";
+      kpiUrl.className = "cp-kpi-val rose";
+    }
+  }
+}
+
+function updateCpWebappPreview() {
+  const nameVal = (document.getElementById("cp-input-display-name")?.value || cpModalState?.originalName || "").trim();
+  const webappUrl = `https://rangoo-liff-app.vercel.app/c/?c=${encodeURIComponent(nameVal)}`;
+  const previewEl = document.getElementById("cp-webapp-url-preview");
+  const openLink = document.getElementById("link-cp-open-webapp");
+  if (previewEl) previewEl.textContent = webappUrl;
+  if (openLink) openLink.href = webappUrl;
+
+  const avatarEl = document.getElementById("cp-modal-avatar");
+  const titleEl = document.getElementById("cp-modal-title");
+  if (avatarEl) avatarEl.textContent = (nameVal || "C").charAt(0).toUpperCase();
+  if (titleEl) titleEl.textContent = nameVal ? `คุณ ${nameVal}` : "โปรไฟล์ลูกค้า";
+}
+
+function updateCpFooterSummary() {
+  if (!cpModalState) return;
+  const el = document.getElementById("cp-footer-summary");
+  if (!el) return;
+  const totalBinds = cpModalState.matchedBindings.length;
+  const syncUrl = Boolean(document.getElementById("cp-chk-sync-url")?.checked);
+  const syncName = Boolean(document.getElementById("cp-chk-sync-name")?.checked);
+  const newName = (document.getElementById("cp-input-display-name")?.value || "").trim();
+  const newUrl = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+  const nameChanged = Boolean(newName && newName !== cpModalState.originalName);
+  const urlChanged = newUrl !== cpModalState.originalPrimaryUrl;
+
+  const parts = ["บันทึกโปรไฟล์ลูกค้า"];
+  if (urlChanged || (newUrl && cpModalState.missingUrlCount > 0)) {
+    parts.push(syncUrl && totalBinds > 1 ? `ซิงก์ลิงก์ ${totalBinds} สิทธิ์` : "อัปเดตลิงก์สิทธิ์นี้");
+  }
+  if (nameChanged) {
+    parts.push(syncName && totalBinds > 1 ? `เปลี่ยนชื่อ ${totalBinds} สิทธิ์` : "เปลี่ยนชื่อสิทธิ์นี้");
+  }
+  el.textContent = parts.join(" • ");
+}
+
+function renderCpExtraUrls() {
+  if (!cpModalState) return;
+  const listEl = document.getElementById("cp-extra-urls-list");
+  const countEl = document.getElementById("cp-extra-urls-count");
+  if (!listEl) return;
+
+  const urls = cpModalState.draft.extraUrls || [];
+  if (countEl) countEl.textContent = `${urls.length} ลิงก์`;
+
+  if (urls.length === 0) {
+    listEl.innerHTML = `<div class="cp-empty-mini">ยังไม่มีลิงก์แชทสำรอง — สามารถเพิ่มลิงก์ห้องแชทสำรองหรือลิงก์ติดต่ออื่นได้</div>`;
+    return;
+  }
+
+  listEl.innerHTML = urls.map((u, idx) => `
+    <div class="cp-url-item-row" data-url-idx="${idx}">
+      <div class="cp-url-item-text" title="${escapeHtml(u)}">${escapeHtml(formatCompactStockChatUrl(u) !== "ยังไม่มี URL แชท" ? formatCompactStockChatUrl(u) : u)}</div>
+      <div class="cp-url-item-actions">
+        <button type="button" class="cp-mini-action-btn amber btn-cp-promote-url" data-idx="${idx}" title="ตั้งเป็นลิงก์แชทหลัก">⭐ หลัก</button>
+        <a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" class="cp-mini-action-btn sky" style="text-decoration:none;" title="เปิดลิงก์">↗</a>
+        <button type="button" class="cp-mini-action-btn btn-cp-copy-extra-url" data-idx="${idx}" title="คัดลอก">📋</button>
+        <button type="button" class="cp-mini-action-btn danger btn-cp-del-extra-url" data-idx="${idx}" title="ลบลิงก์นี้">✕</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+function renderCpTierAndTags() {
+  if (!cpModalState) return;
+  const tier = cpModalState.draft.tier || "new";
+  const badgeEl = document.getElementById("cp-modal-tier-badge");
+  if (badgeEl) {
+    badgeEl.className = `cp-tier-pill tier-${tier}`;
+    badgeEl.textContent = getCustomerTierLabel(tier);
+  }
+  document.querySelectorAll("#cp-tier-grid .cp-tier-option").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tier === tier);
+  });
+
+  const tagsPool = document.getElementById("cp-tags-pool");
+  const tagsCount = document.getElementById("cp-tags-count");
+  const allTags = Array.from(new Set([...CP_PRESET_TAGS, ...(cpModalState.draft.tags || [])]));
+  if (tagsCount) tagsCount.textContent = `${(cpModalState.draft.tags || []).length} แท็ก`;
+  if (tagsPool) {
+    tagsPool.innerHTML = allTags.map(tag => {
+      const isOn = (cpModalState.draft.tags || []).includes(tag);
+      return `<button type="button" class="cp-tag-chip ${isOn ? 'active' : ''}" data-tag="${escapeHtml(tag)}">${isOn ? '✓ ' : '+ '}${escapeHtml(tag)}</button>`;
+    }).join("");
+  }
+
+  const aliasesEl = document.getElementById("cp-aliases-list");
+  const aliasesCount = document.getElementById("cp-aliases-count");
+  const aliases = cpModalState.draft.aliases || [];
+  if (aliasesCount) aliasesCount.textContent = `${aliases.length} ชื่อ`;
+  if (aliasesEl) {
+    if (aliases.length === 0) {
+      aliasesEl.innerHTML = `<div class="cp-empty-mini">ยังไม่มีชื่อเดิมหรือชื่อเล่นสำรอง</div>`;
+    } else {
+      aliasesEl.innerHTML = aliases.map((al, idx) => `
+        <span class="cp-alias-chip">
+          <span>${escapeHtml(al)}</span>
+          <button type="button" class="cp-alias-del btn-cp-del-alias" data-idx="${idx}" title="ลบชื่อนี้">✕</button>
+        </span>
+      `).join("");
+    }
+  }
+}
+
+function renderCpDevicesAndHistory() {
+  if (!cpModalState) return;
+  const appSelect = document.getElementById("cp-select-device-app");
+  const devicesEl = document.getElementById("cp-devices-list");
+  const historyEl = document.getElementById("cp-history-list");
+
+  const devices = cpModalState.draft.devices || {};
+  const existingAppKeys = Object.keys(devices);
+  const allAppNames = Array.from(new Set([
+    ...(Array.isArray(rawApps) ? rawApps.map(a => cleanAppDisplayName(a.display_name || a.name)).filter(Boolean) : []),
+    ...cpModalState.matchedBindings.map(b => cleanAppDisplayName(b.app_name || "")).filter(Boolean),
+    ...existingAppKeys
+  ]));
+
+  if (appSelect) {
+    const availableApps = allAppNames.filter(n => !devices[n]);
+    appSelect.innerHTML = `<option value="">-- เลือกแอปเพื่อบันทึกอุปกรณ์ --</option>` +
+      availableApps.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+  }
+
+  if (devicesEl) {
+    if (existingAppKeys.length === 0) {
+      devicesEl.innerHTML = `<div class="cp-empty-mini">ยังไม่มีข้อมูลอุปกรณ์ที่บันทึกไว้ — เลือกแอปด้านบนเพื่อเพิ่มได้เลย</div>`;
+    } else {
+      devicesEl.innerHTML = existingAppKeys.map(appName => {
+        const info = devices[appName] || { types: [], note: "" };
+        const theme = getAppTheme(appName);
+        return `
+          <div class="cp-device-card" data-app="${escapeHtml(appName)}">
+            <div class="cp-device-card-head">
+              <span class="cp-device-app-name">${getAppLogoHtml(appName, "xs", theme)} <span>${escapeHtml(appName)}</span></span>
+              <button type="button" class="cp-mini-action-btn danger btn-cp-del-dev-app" data-app="${escapeHtml(appName)}">ลบ</button>
+            </div>
+            <div class="cp-device-options-row">
+              ${CP_DEVICE_OPTIONS.map(opt => {
+                const isOn = Array.isArray(info.types) && info.types.includes(opt.key);
+                return `<button type="button" class="cp-dev-toggle-chip ${isOn ? 'active' : ''}" data-app="${escapeHtml(appName)}" data-dev="${opt.key}">${opt.label}</button>`;
+              }).join("")}
+            </div>
+            <input type="text" class="prem-input cp-input cp-dev-note-input" data-app="${escapeHtml(appName)}" value="${escapeHtml(info.note || '')}" placeholder="หมายเหตุอุปกรณ์ เช่น Samsung TV 55 นิ้ว, iPhone 15...">
+          </div>
+        `;
+      }).join("");
+    }
+  }
+
+  if (historyEl) {
+    const nowMs = Date.now();
+    const binds = cpModalState.matchedBindings || [];
+    if (binds.length === 0) {
+      historyEl.innerHTML = `<div class="cp-empty-mini">ไม่พบประวัติสิทธิ์ของลูกค้านี้</div>`;
+    } else {
+      historyEl.innerHTML = binds.map(item => {
+        const acc = item.account_id ? accountsByIdMap?.get(item.account_id) : null;
+        const det = extractBindingDetails(item, acc);
+        const theme = getAppTheme(item.app_name || "");
+        const expMs = item.expiry_date ? new Date(item.expiry_date).getTime() : 0;
+        const isRev = Boolean(item.reverted);
+        const isExp = !isRev && expMs > 0 && expMs <= nowMs;
+        const stCls = isRev ? "reverted" : (isExp ? "expired" : "active");
+        const stTxt = isRev ? "ดีดคืน" : (isExp ? "หมดอายุ" : "ใช้งานอยู่");
+        const hasUrl = isValidCustomerChatUrl(item.chat_url);
+        const isCurrent = item.id === cpModalState.bindingId;
+        return `
+          <div class="cp-history-item ${isCurrent ? 'is-current' : ''}">
+            <div class="cp-history-left">
+              ${getAppLogoHtml(item.app_name || "", "sm", theme)}
+              <div class="cp-history-meta">
+                <div class="cp-history-title">
+                  <span>${escapeHtml(cleanAppDisplayName(item.app_name || "แอป"))}</span>
+                  ${det.displayId ? `<span class="cp-hist-id">#${escapeHtml(det.displayId)}</span>` : ''}
+                  ${isCurrent ? `<span class="cp-hist-cur-badge">การ์ดนี้</span>` : ''}
+                </div>
+                <div class="cp-history-sub">
+                  <span>${escapeHtml(item.package_name || "-")}</span>
+                  <span>•</span>
+                  <span>${item.expiry_date ? formatShortThaiDateCompact(item.expiry_date) : "-"}</span>
+                  <span>•</span>
+                  <span class="${hasUrl ? 'text-emerald' : 'text-amber'}">${hasUrl ? '🔗 มี URL' : '⚠️ ไม่มี URL'}</span>
+                </div>
+              </div>
+            </div>
+            <span class="binding-status-pill ${stCls}">${stTxt}</span>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
+function switchCustomerProfileTab(tabKey) {
+  document.querySelectorAll("#cp-tabs-bar .cp-tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.cpTab === tabKey);
+  });
+  ["profile", "crm", "devices"].forEach(key => {
+    const pane = document.getElementById(`cp-pane-${key}`);
+    if (pane) pane.classList.toggle("active", key === tabKey);
+  });
+}
+
+function closeCustomerProfileModal() {
+  const modal = document.getElementById("modal-customer-profile");
+  if (modal) modal.style.display = "none";
+  cpModalState = null;
+}
+
+function bindCustomerProfileModalEventsOnce() {
+  if (cpModalEventsBound) return;
+  cpModalEventsBound = true;
+
+  const modal = document.getElementById("modal-customer-profile");
+  if (!modal) return;
+
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeCustomerProfileModal();
+  });
+
+  document.getElementById("btn-close-customer-profile-modal")?.addEventListener("click", closeCustomerProfileModal);
+  document.getElementById("btn-cancel-customer-profile")?.addEventListener("click", closeCustomerProfileModal);
+
+  // Tab switching
+  document.querySelectorAll("#cp-tabs-bar .cp-tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      haptic();
+      switchCustomerProfileTab(btn.dataset.cpTab || "profile");
+    });
+  });
+
+  // Name input live preview & summary
+  const nameInput = document.getElementById("cp-input-display-name");
+  if (nameInput) {
+    nameInput.addEventListener("input", () => {
+      if (!cpModalState) return;
+      cpModalState.dirtyFields.add("display_name");
+      updateCpWebappPreview();
+      updateCpFooterSummary();
+    });
+  }
+
+  document.getElementById("btn-cp-copy-name")?.addEventListener("click", () => {
+    const val = (document.getElementById("cp-input-display-name")?.value || "").trim();
+    if (!val) return showToast("⚠️ ไม่มีชื่อลูกค้าให้คัดลอก");
+    haptic();
+    copyToClipboard(val);
+    showToast("📋 คัดลอกชื่อลูกค้าเรียบร้อยแล้ว!");
+  });
+
+  // Primary Chat URL input + auto LINE User ID extraction
+  const urlInput = document.getElementById("cp-input-chat-url");
+  if (urlInput) {
+    urlInput.addEventListener("input", () => {
+      if (!cpModalState) return;
+      cpModalState.dirtyFields.add("chat_url");
+      const extractedUid = extractLineUserIdFromChatUrl(urlInput.value);
+      const uidInput = document.getElementById("cp-input-line-uid");
+      if (extractedUid && uidInput && !cpModalState.dirtyFields.has("line_user_id")) {
+        uidInput.value = extractedUid;
+      }
+      updateCpUrlValidityUi();
+      updateCpFooterSummary();
+    });
+  }
+
+  document.getElementById("cp-input-line-uid")?.addEventListener("input", () => {
+    if (cpModalState) cpModalState.dirtyFields.add("line_user_id");
+  });
+
+  document.getElementById("cp-chk-sync-url")?.addEventListener("change", updateCpFooterSummary);
+  document.getElementById("cp-chk-sync-name")?.addEventListener("change", updateCpFooterSummary);
+
+  // Paste URL from clipboard
+  document.getElementById("btn-cp-paste-url")?.addEventListener("click", async () => {
+    haptic();
+    const inp = document.getElementById("cp-input-chat-url");
+    if (!inp) return;
+    try {
+      const clipText = (await navigator.clipboard.readText()).trim();
+      if (!clipText) {
+        showToast("⚠️ คลิปบอร์ดว่างเปล่า");
+        inp.focus();
+        return;
+      }
+      inp.value = normalizeCustomerChatUrlInput(clipText);
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      showToast("📋 วางลิงก์ URL จากคลิปบอร์ดแล้ว!");
+    } catch (err) {
+      inp.focus();
+      showToast("💡 แตะค้างในช่องเพื่อกดวาง (Paste) ได้เลยครับ");
+    }
+  });
+
+  document.getElementById("btn-cp-open-url")?.addEventListener("click", () => {
+    const val = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+    if (!val || !/^https?:\/\//i.test(val)) return showToast("⚠️ กรุณาระบุลิงก์ URL ที่ขึ้นต้นด้วย https://");
+    haptic();
+    window.open(val, "_blank", "noopener,noreferrer");
+  });
+
+  document.getElementById("btn-cp-copy-url")?.addEventListener("click", () => {
+    const val = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+    if (!val) return showToast("⚠️ ยังไม่มีลิงก์ URL ให้คัดลอก");
+    haptic();
+    copyToClipboard(val);
+    showToast("📋 คัดลอกลิงก์ URL แชทลูกค้าเรียบร้อยแล้ว!");
+  });
+
+  document.getElementById("btn-cp-clear-url")?.addEventListener("click", () => {
+    const inp = document.getElementById("cp-input-chat-url");
+    if (!inp) return;
+    haptic();
+    inp.value = "";
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.focus();
+  });
+
+  document.getElementById("btn-cp-copy-uid")?.addEventListener("click", () => {
+    const val = (document.getElementById("cp-input-line-uid")?.value || "").trim();
+    if (!val) return showToast("⚠️ ยังไม่มี LINE User ID");
+    haptic();
+    copyToClipboard(val);
+    showToast("📋 คัดลอก LINE User ID แล้ว!");
+  });
+
+  document.getElementById("btn-cp-copy-webapp")?.addEventListener("click", () => {
+    const val = (document.getElementById("cp-webapp-url-preview")?.textContent || "").trim();
+    if (!val || val === "-") return;
+    haptic();
+    copyToClipboard(val);
+    showToast("📋 คัดลอกลิงก์ WebApp ลูกค้าแล้ว!");
+  });
+
+  // Extra URLs add & actions
+  const addExtraUrl = () => {
+    if (!cpModalState) return;
+    const inp = document.getElementById("cp-input-extra-url");
+    const val = normalizeCustomerChatUrlInput(inp?.value || "");
+    if (!val || !/^https?:\/\//i.test(val)) {
+      showToast("⚠️ กรุณากรอกลิงก์ที่ขึ้นต้นด้วย https://");
+      return;
+    }
+    const primary = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+    if (val.toLowerCase() === primary.toLowerCase() || cpModalState.draft.extraUrls.some(u => u.toLowerCase() === val.toLowerCase())) {
+      showToast("ℹ️ มีลิงก์นี้อยู่แล้ว");
+      return;
+    }
+    haptic();
+    cpModalState.dirtyFields.add("extraUrls");
+    cpModalState.draft.extraUrls.push(val);
+    if (inp) inp.value = "";
+    renderCpExtraUrls();
+  };
+  document.getElementById("btn-cp-add-extra-url")?.addEventListener("click", addExtraUrl);
+  document.getElementById("cp-input-extra-url")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addExtraUrl(); }
+  });
+
+  document.getElementById("cp-extra-urls-list")?.addEventListener("click", (e) => {
+    if (!cpModalState) return;
+    const promoteBtn = e.target.closest(".btn-cp-promote-url");
+    if (promoteBtn) {
+      const idx = parseInt(promoteBtn.dataset.idx, 10);
+      const chosen = cpModalState.draft.extraUrls[idx];
+      if (!chosen) return;
+      haptic();
+      const inp = document.getElementById("cp-input-chat-url");
+      const oldPrimary = normalizeCustomerChatUrlInput(inp?.value || "");
+      cpModalState.draft.extraUrls.splice(idx, 1);
+      if (oldPrimary && isValidCustomerChatUrl(oldPrimary) && !cpModalState.draft.extraUrls.includes(oldPrimary)) {
+        cpModalState.draft.extraUrls.unshift(oldPrimary);
+      }
+      if (inp) {
+        inp.value = chosen;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      cpModalState.dirtyFields.add("extraUrls");
+      renderCpExtraUrls();
+      showToast("⭐ ตั้งเป็นลิงก์แชทหลักแล้ว");
+      return;
+    }
+    const copyBtn = e.target.closest(".btn-cp-copy-extra-url");
+    if (copyBtn) {
+      const idx = parseInt(copyBtn.dataset.idx, 10);
+      const u = cpModalState.draft.extraUrls[idx];
+      if (u) {
+        haptic();
+        copyToClipboard(u);
+        showToast("📋 คัดลอกลิงก์แล้ว!");
+      }
+      return;
+    }
+    const delBtn = e.target.closest(".btn-cp-del-extra-url");
+    if (delBtn) {
+      const idx = parseInt(delBtn.dataset.idx, 10);
+      haptic();
+      cpModalState.dirtyFields.add("extraUrls");
+      cpModalState.draft.extraUrls.splice(idx, 1);
+      renderCpExtraUrls();
+    }
+  });
+
+  // Tier selection
+  document.getElementById("cp-tier-grid")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cp-tier-option");
+    if (!btn || !cpModalState) return;
+    haptic();
+    cpModalState.dirtyFields.add("tier");
+    cpModalState.draft.tier = btn.dataset.tier || "new";
+    renderCpTierAndTags();
+  });
+
+  // Tags toggle & custom add
+  document.getElementById("cp-tags-pool")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cp-tag-chip");
+    if (!btn || !cpModalState) return;
+    haptic();
+    const tag = btn.dataset.tag;
+    cpModalState.dirtyFields.add("tags");
+    const idx = cpModalState.draft.tags.indexOf(tag);
+    if (idx >= 0) cpModalState.draft.tags.splice(idx, 1);
+    else cpModalState.draft.tags.push(tag);
+    renderCpTierAndTags();
+  });
+
+  const addCustomTag = () => {
+    if (!cpModalState) return;
+    const inp = document.getElementById("cp-input-custom-tag");
+    const tag = (inp?.value || "").trim();
+    if (!tag) return;
+    haptic();
+    cpModalState.dirtyFields.add("tags");
+    if (!cpModalState.draft.tags.includes(tag)) cpModalState.draft.tags.push(tag);
+    if (inp) inp.value = "";
+    renderCpTierAndTags();
+  };
+  document.getElementById("btn-cp-add-tag")?.addEventListener("click", addCustomTag);
+  document.getElementById("cp-input-custom-tag")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addCustomTag(); }
+  });
+
+  // Admin note
+  document.getElementById("cp-input-admin-note")?.addEventListener("input", (e) => {
+    if (!cpModalState) return;
+    cpModalState.dirtyFields.add("admin_note");
+    cpModalState.draft.admin_note = e.target.value;
+  });
+
+  // Aliases
+  const addAlias = () => {
+    if (!cpModalState) return;
+    const inp = document.getElementById("cp-input-alias");
+    const val = (inp?.value || "").trim();
+    if (!val) return;
+    haptic();
+    cpModalState.dirtyFields.add("aliases");
+    if (!cpModalState.draft.aliases.some(a => a.toLowerCase() === val.toLowerCase())) {
+      cpModalState.draft.aliases.push(val);
+    }
+    if (inp) inp.value = "";
+    renderCpTierAndTags();
+  };
+  document.getElementById("btn-cp-add-alias")?.addEventListener("click", addAlias);
+  document.getElementById("cp-input-alias")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addAlias(); }
+  });
+
+  document.getElementById("cp-aliases-list")?.addEventListener("click", (e) => {
+    const delBtn = e.target.closest(".btn-cp-del-alias");
+    if (!delBtn || !cpModalState) return;
+    haptic();
+    cpModalState.dirtyFields.add("aliases");
+    cpModalState.draft.aliases.splice(parseInt(delBtn.dataset.idx, 10), 1);
+    renderCpTierAndTags();
+  });
+
+  // Devices per app
+  document.getElementById("btn-cp-add-device-app")?.addEventListener("click", () => {
+    if (!cpModalState) return;
+    const sel = document.getElementById("cp-select-device-app");
+    const appName = (sel?.value || "").trim();
+    if (!appName) return showToast("⚠️ กรุณาเลือกแอปก่อนครับ");
+    haptic();
+    cpModalState.dirtyFields.add("devices");
+    if (!cpModalState.draft.devices[appName]) {
+      cpModalState.draft.devices[appName] = { types: ["mobile"], note: "" };
+    }
+    renderCpDevicesAndHistory();
+  });
+
+  document.getElementById("cp-devices-list")?.addEventListener("click", (e) => {
+    if (!cpModalState) return;
+    const delBtn = e.target.closest(".btn-cp-del-dev-app");
+    if (delBtn) {
+      haptic();
+      cpModalState.dirtyFields.add("devices");
+      delete cpModalState.draft.devices[delBtn.dataset.app];
+      renderCpDevicesAndHistory();
+      return;
+    }
+    const togBtn = e.target.closest(".cp-dev-toggle-chip");
+    if (togBtn) {
+      haptic();
+      const appNm = togBtn.dataset.app;
+      const devKey = togBtn.dataset.dev;
+      cpModalState.dirtyFields.add("devices");
+      if (!cpModalState.draft.devices[appNm]) cpModalState.draft.devices[appNm] = { types: [], note: "" };
+      const arr = cpModalState.draft.devices[appNm].types;
+      const idx = arr.indexOf(devKey);
+      if (idx >= 0) arr.splice(idx, 1);
+      else arr.push(devKey);
+      renderCpDevicesAndHistory();
+    }
+  });
+
+  document.getElementById("cp-devices-list")?.addEventListener("input", (e) => {
+    if (!cpModalState) return;
+    const noteInp = e.target.closest(".cp-dev-note-input");
+    if (noteInp) {
+      const appNm = noteInp.dataset.app;
+      cpModalState.dirtyFields.add("devices");
+      if (!cpModalState.draft.devices[appNm]) cpModalState.draft.devices[appNm] = { types: [], note: "" };
+      cpModalState.draft.devices[appNm].note = noteInp.value;
+    }
+  });
+
+  // Quick filter main feed by this customer
+  document.getElementById("btn-cp-filter-customer-feed")?.addEventListener("click", () => {
+    if (!cpModalState) return;
+    const targetName = (document.getElementById("cp-input-display-name")?.value || cpModalState.originalName || "").trim();
+    closeCustomerProfileModal();
+    if (!targetName) return;
+    haptic();
+    const searchInput = document.getElementById("search-input");
+    if (searchInput) {
+      searchInput.value = targetName;
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    showToast(`🔍 กรองแสดงเฉพาะสิทธิ์ของคุณ ${targetName}`);
+  });
+
+  // Save Customer Profile
+  document.getElementById("btn-save-customer-profile")?.addEventListener("click", saveCustomerProfileModal);
+}
+
+function openCustomerProfileModal(bindingId, options = {}) {
+  bindCustomerProfileModalEventsOnce();
+  const b = (rawBindings || []).find(x => String(x.id) === String(bindingId));
+  if (!b) {
+    showToast("⚠️ ไม่พบข้อมูลสิทธิ์นี้");
+    return;
+  }
+  haptic();
+
+  const originalName = (b.customer_name || "").trim();
+  const cleanUpper = originalName.toUpperCase();
+  const bindingChatUrl = normalizeCustomerChatUrlInput(b.chat_url || "");
+  const cachedProfile = cleanUpper ? (stockCustomerCrmCache.get(cleanUpper)?.profile || null) : null;
+
+  const initialUid = extractLineUserIdFromChatUrl(bindingChatUrl) ||
+    (cachedProfile?.line_user_id || "");
+  const matchedBindings = getCustomerMatchedBindings(originalName, initialUid);
+
+  // Collect all valid known URLs across this binding, other bindings of same customer, and CRM profile
+  const allKnownUrls = [];
+  const pushUniqueUrl = (u) => {
+    const clean = normalizeCustomerChatUrlInput(u);
+    if (!clean || !isValidCustomerChatUrl(clean)) return;
+    if (!allKnownUrls.some(x => x.toLowerCase() === clean.toLowerCase())) {
+      allKnownUrls.push(clean);
+    }
+  };
+  if (isValidCustomerChatUrl(bindingChatUrl)) pushUniqueUrl(bindingChatUrl);
+  matchedBindings.forEach(item => pushUniqueUrl(item.chat_url));
+  if (Array.isArray(cachedProfile?.chat_urls)) {
+    cachedProfile.chat_urls.forEach(pushUniqueUrl);
+  }
+
+  const primaryUrl = isValidCustomerChatUrl(bindingChatUrl)
+    ? bindingChatUrl
+    : (allKnownUrls[0] || (bindingChatUrl && bindingChatUrl !== "https://chat.line.biz" ? bindingChatUrl : ""));
+  const extraUrls = allKnownUrls.filter(u => u.toLowerCase() !== primaryUrl.toLowerCase());
+  const detectedLineUid = extractLineUserIdFromChatUrl(primaryUrl) || initialUid || "";
+
+  // Compute KPI metrics
+  const nowMs = Date.now();
+  const activeCount = matchedBindings.filter(x => !x.reverted && (!x.expiry_date || new Date(x.expiry_date).getTime() > nowMs)).length;
+  const totalSpent = matchedBindings.reduce((sum, x) => sum + (Number(x.price_paid || 0) || 0), 0);
+  const missingUrlCount = matchedBindings.filter(x => !isValidCustomerChatUrl(x.chat_url)).length;
+  const computedTier = (totalSpent >= 500 || matchedBindings.length >= 5) ? "vip" : (matchedBindings.length >= 2 ? "regular" : "new");
+
+  // Auto-seed device map from bindings if CRM has none yet
+  const mergedDevices = JSON.parse(JSON.stringify(cachedProfile?.devices || {}));
+  matchedBindings.forEach(item => {
+    const appNm = cleanAppDisplayName(item.app_name || "");
+    if (!appNm) return;
+    const rawDev = String(item.device_type || "").toLowerCase();
+    let devKey = null;
+    if (rawDev.includes("tv") || rawDev.includes("ทีวี")) devKey = "tv";
+    else if (rawDev.includes("ipad") || rawDev.includes("แท็บเล็ต")) devKey = "ipad";
+    else if (rawDev.includes("pc") || rawDev.includes("คอม") || rawDev.includes("โน้ต")) devKey = "pc";
+    else if (rawDev.includes("มือถือ") || rawDev.includes("mobile")) devKey = "mobile";
+    if (devKey) {
+      if (!mergedDevices[appNm]) mergedDevices[appNm] = { types: [], note: "" };
+      if (!mergedDevices[appNm].types.includes(devKey)) mergedDevices[appNm].types.push(devKey);
+    }
+  });
+
+  cpModalState = {
+    bindingId: b.id,
+    binding: b,
+    originalName,
+    originalPrimaryUrl: primaryUrl,
+    existingProfile: cachedProfile,
+    matchedBindings,
+    missingUrlCount,
+    totalOrders: matchedBindings.length,
+    totalSpent,
+    dirtyFields: new Set(),
+    draft: {
+      tier: (cachedProfile?.tier && cachedProfile.tier !== "new") ? cachedProfile.tier : computedTier,
+      tags: Array.isArray(cachedProfile?.tags) ? [...cachedProfile.tags] : [],
+      aliases: Array.isArray(cachedProfile?.aliases) ? [...cachedProfile.aliases] : [],
+      extraUrls,
+      admin_note: cachedProfile?.admin_note || "",
+      devices: mergedDevices
+    }
+  };
+
+  // Populate DOM fields
+  document.getElementById("cp-input-display-name").value = originalName;
+  document.getElementById("cp-input-chat-url").value = primaryUrl;
+  document.getElementById("cp-input-line-uid").value = detectedLineUid;
+  document.getElementById("cp-input-admin-note").value = cpModalState.draft.admin_note;
+
+  const chkSyncName = document.getElementById("cp-chk-sync-name");
+  const lblSyncName = document.getElementById("cp-sync-name-label");
+  if (chkSyncName) chkSyncName.checked = true;
+  if (lblSyncName) {
+    lblSyncName.textContent = matchedBindings.length > 1
+      ? `อัปเดตชื่อลูกค้าในสิทธิ์ทั้งหมด (${matchedBindings.length} รายการ) และเก็บชื่อเดิมเป็น Alias`
+      : `อัปเดตชื่อลูกค้าและเก็บชื่อเดิมเป็น Alias อัตโนมัติเมื่อมีการเปลี่ยนชื่อ`;
+  }
+
+  const chkSyncUrl = document.getElementById("cp-chk-sync-url");
+  const lblSyncUrl = document.getElementById("cp-sync-url-label");
+  if (chkSyncUrl) chkSyncUrl.checked = true;
+  if (lblSyncUrl) {
+    lblSyncUrl.textContent = matchedBindings.length > 1
+      ? `ซิงก์ลิงก์ URL นี้ไปยังทุกสิทธิ์ของลูกค้านี้ (${matchedBindings.length} รายการ${missingUrlCount > 0 ? `, ขาดอยู่ ${missingUrlCount}` : ''})`
+      : `บันทึกลิงก์ URL นี้ลงสิทธิ์และโปรไฟล์ลูกค้า`;
+  }
+
+  // Populate KPIs
+  document.getElementById("cp-kpi-orders").textContent = String(matchedBindings.length);
+  document.getElementById("cp-kpi-active").textContent = String(activeCount);
+  document.getElementById("cp-kpi-spent").textContent = `฿${totalSpent.toLocaleString()}`;
+
+  const syncBanner = document.getElementById("cp-modal-sync-banner");
+  if (syncBanner) {
+    syncBanner.style.display = "flex";
+    syncBanner.className = "cp-sync-banner is-loading";
+    syncBanner.textContent = "⏳ กำลังซิงก์ข้อมูลโปรไฟล์ล่าสุดจากฐานข้อมูล...";
+  }
+
+  switchCustomerProfileTab("profile");
+  updateCpWebappPreview();
+  updateCpUrlValidityUi();
+  renderCpExtraUrls();
+  renderCpTierAndTags();
+  renderCpDevicesAndHistory();
+  updateCpFooterSummary();
+
+  const modal = document.getElementById("modal-customer-profile");
+  if (modal) modal.style.display = "flex";
+
+  if (options.focusUrl) {
+    setTimeout(() => {
+      const urlInp = document.getElementById("cp-input-chat-url");
+      if (urlInp) {
+        urlInp.focus();
+        urlInp.select();
+      }
+    }, 120);
+  }
+
+  // Hydrate freshest profile row from DB in background without overwriting user's active edits
+  const openToken = b.id;
+  fetchCustomerProfileFreshForModal({ lineUserId: detectedLineUid, displayName: originalName }).then(fresh => {
+    if (!cpModalState || cpModalState.bindingId !== openToken) return;
+    if (syncBanner) {
+      if (fresh) {
+        syncBanner.className = "cp-sync-banner is-synced";
+        syncBanner.textContent = `✅ ซิงก์โปรไฟล์ CRM 360° แล้ว (${fresh.updated_at ? formatShortThaiDateCompact(fresh.updated_at) : 'ล่าสุด'})`;
+        setTimeout(() => {
+          if (cpModalState && cpModalState.bindingId === openToken && syncBanner) {
+            syncBanner.style.display = "none";
+          }
+        }, 2200);
+      } else {
+        syncBanner.className = "cp-sync-banner is-new";
+        syncBanner.textContent = "✨ ลูกค้านี้ยังไม่มีโปรไฟล์ CRM — กดบันทึกเพื่อสร้างโปรไฟล์ถาวรทันที";
+      }
+    }
+    if (!fresh) return;
+
+    cpModalState.existingProfile = fresh;
+    if (cleanUpper) stockCustomerCrmCache.set(cleanUpper, { fetched: true, profile: fresh });
+
+    if (!cpModalState.dirtyFields.has("line_user_id") && fresh.line_user_id) {
+      const uidInp = document.getElementById("cp-input-line-uid");
+      if (uidInp && !uidInp.value.trim()) uidInp.value = fresh.line_user_id;
+    }
+    if (!cpModalState.dirtyFields.has("chat_url") && Array.isArray(fresh.chat_urls) && fresh.chat_urls.length > 0) {
+      const urlInp = document.getElementById("cp-input-chat-url");
+      if (urlInp && !isValidCustomerChatUrl(urlInp.value)) {
+        const bestFreshUrl = fresh.chat_urls.find(isValidCustomerChatUrl) || "";
+        if (bestFreshUrl) {
+          urlInp.value = bestFreshUrl;
+          updateCpUrlValidityUi();
+        }
+      }
+    }
+    if (!cpModalState.dirtyFields.has("extraUrls") && Array.isArray(fresh.chat_urls)) {
+      const curPrim = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+      fresh.chat_urls.forEach(u => {
+        const cu = normalizeCustomerChatUrlInput(u);
+        if (cu && isValidCustomerChatUrl(cu) && cu.toLowerCase() !== curPrim.toLowerCase() &&
+            !cpModalState.draft.extraUrls.some(x => x.toLowerCase() === cu.toLowerCase())) {
+          cpModalState.draft.extraUrls.push(cu);
+        }
+      });
+      renderCpExtraUrls();
+    }
+    if (!cpModalState.dirtyFields.has("tier") && fresh.tier) {
+      cpModalState.draft.tier = fresh.tier;
+    }
+    if (!cpModalState.dirtyFields.has("tags") && Array.isArray(fresh.tags)) {
+      cpModalState.draft.tags = [...fresh.tags];
+    }
+    if (!cpModalState.dirtyFields.has("aliases") && Array.isArray(fresh.aliases)) {
+      cpModalState.draft.aliases = [...fresh.aliases];
+    }
+    if (!cpModalState.dirtyFields.has("admin_note") && typeof fresh.admin_note === "string") {
+      cpModalState.draft.admin_note = fresh.admin_note;
+      const noteEl = document.getElementById("cp-input-admin-note");
+      if (noteEl) noteEl.value = fresh.admin_note;
+    }
+    if (!cpModalState.dirtyFields.has("devices") && fresh.devices && typeof fresh.devices === "object") {
+      cpModalState.draft.devices = { ...cpModalState.draft.devices, ...fresh.devices };
+    }
+
+    renderCpTierAndTags();
+    renderCpDevicesAndHistory();
+    updateCpFooterSummary();
+  });
+}
+
+async function saveCustomerProfileModal() {
+  if (!cpModalState) return;
+  const saveBtn = document.getElementById("btn-save-customer-profile");
+  const newDisplayName = (document.getElementById("cp-input-display-name")?.value || "").trim();
+  const newPrimaryUrl = normalizeCustomerChatUrlInput(document.getElementById("cp-input-chat-url")?.value || "");
+  const manualLineUid = (document.getElementById("cp-input-line-uid")?.value || "").trim();
+  const newAdminNote = (document.getElementById("cp-input-admin-note")?.value || "").trim();
+  const syncNameAll = Boolean(document.getElementById("cp-chk-sync-name")?.checked);
+  const syncUrlAll = Boolean(document.getElementById("cp-chk-sync-url")?.checked);
+
+  if (!newDisplayName) {
+    showToast("⚠️ กรุณาระบุชื่อลูกค้าก่อนบันทึก");
+    switchCustomerProfileTab("profile");
+    document.getElementById("cp-input-display-name")?.focus();
+    return;
+  }
+
+  if (newPrimaryUrl && !/^https?:\/\//i.test(newPrimaryUrl)) {
+    showToast("⚠️ ลิงก์ URL ของลูกค้าต้องขึ้นต้นด้วย https:// หรือเว้นว่างไว้");
+    switchCustomerProfileTab("profile");
+    document.getElementById("cp-input-chat-url")?.focus();
+    return;
+  }
+
+  const origText = saveBtn ? saveBtn.textContent : "";
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "⏳ กำลังบันทึก...";
+  }
+
+  try {
+    const state = cpModalState;
+    const oldName = state.originalName;
+    const nameChanged = Boolean(oldName && newDisplayName !== oldName);
+
+    // Build final aliases (auto-record old display_name if renamed)
+    const finalAliases = [...(state.draft.aliases || [])];
+    if (nameChanged && !finalAliases.some(a => a.toLowerCase() === oldName.toLowerCase())) {
+      finalAliases.push(oldName);
+    }
+    const cleanedAliases = finalAliases.filter(a => a && a.toLowerCase() !== newDisplayName.toLowerCase());
+
+    // Build final ordered chat_urls array (primary URL first, then unique extras)
+    const finalChatUrls = [];
+    if (newPrimaryUrl) finalChatUrls.push(newPrimaryUrl);
+    (state.draft.extraUrls || []).forEach(u => {
+      const cu = normalizeCustomerChatUrlInput(u);
+      if (cu && !finalChatUrls.some(x => x.toLowerCase() === cu.toLowerCase())) {
+        finalChatUrls.push(cu);
+      }
+    });
+
+    const resolvedLineUid = manualLineUid ||
+      extractLineUserIdFromChatUrl(newPrimaryUrl) ||
+      finalChatUrls.map(extractLineUserIdFromChatUrl).find(Boolean) ||
+      state.existingProfile?.line_user_id ||
+      null;
+
+    // 1. Upsert into `customers` CRM table
+    let savedCrmProfile = null;
+    try {
+      savedCrmProfile = await upsertCustomerProfileRecord(state.existingProfile, {
+        line_user_id: resolvedLineUid,
+        display_name: newDisplayName,
+        aliases: cleanedAliases,
+        chat_urls: finalChatUrls,
+        devices: state.draft.devices || {},
+        tags: state.draft.tags || [],
+        tier: state.draft.tier || "new",
+        admin_note: newAdminNote,
+        total_orders: state.totalOrders,
+        total_spent: state.totalSpent
+      });
+    } catch (crmErr) {
+      console.warn("[CustomerProfile] customers table upsert failed:", crmErr);
+      // Continue syncing customer_bindings even if legacy shop doesn't have customers table yet
+    }
+
+    // 2. Patch `customer_bindings` (primary URL and/or customer_name)
+    const targetsForBindings = new Map();
+    const ensureTarget = (bid) => {
+      if (!targetsForBindings.has(bid)) targetsForBindings.set(bid, {});
+      return targetsForBindings.get(bid);
+    };
+
+    const urlShouldUpdate = newPrimaryUrl !== state.originalPrimaryUrl || (newPrimaryUrl && state.missingUrlCount > 0);
+    if (urlShouldUpdate) {
+      const urlTargets = syncUrlAll ? state.matchedBindings : [state.binding];
+      urlTargets.forEach(item => {
+        if (!item?.id) return;
+        const curU = normalizeCustomerChatUrlInput(item.chat_url || "");
+        if (curU !== newPrimaryUrl) {
+          ensureTarget(item.id).chat_url = newPrimaryUrl || null;
+        }
+      });
+    }
+
+    if (nameChanged) {
+      const nameTargets = syncNameAll ? state.matchedBindings : [state.binding];
+      nameTargets.forEach(item => {
+        if (!item?.id) return;
+        if ((item.customer_name || "").trim() !== newDisplayName) {
+          ensureTarget(item.id).customer_name = newDisplayName;
+        }
+      });
+    }
+
+    const patchEntries = Array.from(targetsForBindings.entries());
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < patchEntries.length; i += CHUNK_SIZE) {
+      const chunk = patchEntries.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map(([bid, patchPayload]) => patchDatabase("customer_bindings", bid, patchPayload))
+      );
+    }
+
+    // 3. Sync `accounts.customer_id` if customer name changed
+    if (nameChanged && syncNameAll && oldName) {
+      const oldUpper = oldName.toUpperCase();
+      const matchingAccs = (allAccountsList || []).filter(
+        a => a && a.id && a.status === "used" && String(a.customer_id || "").trim().toUpperCase() === oldUpper
+      );
+      for (let i = 0; i < matchingAccs.length; i += CHUNK_SIZE) {
+        const chunk = matchingAccs.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map(acc => patchDatabase("accounts", acc.id, { customer_id: newDisplayName }))
+        );
+      }
+      matchingAccs.forEach(acc => { acc.customer_id = newDisplayName; });
+    }
+
+    // 4. Update in-memory rawBindings & CRM cache immediately (snappy zero-flicker UX)
+    patchEntries.forEach(([bid, patchPayload]) => {
+      const localBind = (rawBindings || []).find(x => String(x.id) === String(bid));
+      if (!localBind) return;
+      if ("chat_url" in patchPayload) localBind.chat_url = patchPayload.chat_url;
+      if ("customer_name" in patchPayload) localBind.customer_name = patchPayload.customer_name;
+      localBind._details = null;
+    });
+
+    if (oldName && oldName.toUpperCase() !== newDisplayName.toUpperCase()) {
+      stockCustomerCrmCache.delete(oldName.toUpperCase());
+    }
+    if (savedCrmProfile) {
+      stockCustomerCrmCache.set(newDisplayName.toUpperCase(), { fetched: true, profile: savedCrmProfile });
+    }
+
+    const savedScrollY = window.scrollY;
+    closeCustomerProfileModal();
+    haptic();
+    renderBindingsFeed();
+    requestAnimationFrame(() => window.scrollTo(0, savedScrollY));
+
+    const updatedBindCount = patchEntries.length;
+    showToast(
+      updatedBindCount > 0
+        ? `✅ บันทึกโปรไฟล์คุณ ${newDisplayName} และซิงก์ ${updatedBindCount} สิทธิ์เรียบร้อยแล้ว!`
+        : `✅ บันทึกโปรไฟล์คุณ ${newDisplayName} เรียบร้อยแล้ว!`
+    );
+  } catch (err) {
+    console.error("[CustomerProfile] Save error:", err);
+    showToast("❌ บันทึกโปรไฟล์ไม่สำเร็จ: " + (err.message || err));
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = origText || "💾 บันทึกโปรไฟล์";
+    }
+  }
 }

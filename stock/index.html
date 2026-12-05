@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.51">
+  <link rel="stylesheet" href="styles.css?v=2.52">
 </head>
 
 <body>
@@ -1772,6 +1772,217 @@
     </div>
   </div>
 
+  <!-- ===================================================================== -->
+  <!-- 👤 MODAL: ตั้งค่า & แก้ไขโปรไฟล์ลูกค้า (Customer Profile 360° Studio) -->
+  <!-- ===================================================================== -->
+  <div id="modal-customer-profile" class="modal-overlay" style="display: none;">
+    <div class="modal-sheet cust-profile-sheet">
+      <div class="modal-header cust-profile-modal-header">
+        <div class="cust-profile-head-left">
+          <div id="cp-modal-avatar" class="cust-profile-avatar">C</div>
+          <div class="cust-profile-head-meta">
+            <div class="cust-profile-head-title-row">
+              <span id="cp-modal-title" class="modal-title cust-profile-title">โปรไฟล์ลูกค้า</span>
+              <span id="cp-modal-tier-badge" class="cp-tier-pill tier-new">✨ ลูกค้าใหม่</span>
+            </div>
+            <div id="cp-modal-subtitle" class="cust-profile-subtitle">จัดการชื่อลูกค้า ลิงก์แชท LINE OA แท็ก อุปกรณ์ และโน้ต</div>
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn" id="btn-close-customer-profile-modal" title="ปิดหน้าต่าง (Esc)">✕</button>
+      </div>
+
+      <!-- Sync Status / Loading Banner -->
+      <div id="cp-modal-sync-banner" class="cp-sync-banner" style="display: none;"></div>
+
+      <!-- 4 Mini KPI Tiles -->
+      <div id="cp-modal-kpi-grid" class="cp-kpi-grid">
+        <div class="cp-kpi-tile">
+          <span class="cp-kpi-label">สิทธิ์ทั้งหมด</span>
+          <span id="cp-kpi-orders" class="cp-kpi-val sky">0</span>
+        </div>
+        <div class="cp-kpi-tile">
+          <span class="cp-kpi-label">ใช้งานอยู่</span>
+          <span id="cp-kpi-active" class="cp-kpi-val emerald">0</span>
+        </div>
+        <div class="cp-kpi-tile">
+          <span class="cp-kpi-label">ยอดสะสม</span>
+          <span id="cp-kpi-spent" class="cp-kpi-val amber">฿0</span>
+        </div>
+        <div class="cp-kpi-tile">
+          <span class="cp-kpi-label">ลิงก์แชท</span>
+          <span id="cp-kpi-url-state" class="cp-kpi-val violet">-</span>
+        </div>
+      </div>
+
+      <!-- Segmented Tabs -->
+      <div class="cp-tabs-bar" id="cp-tabs-bar" role="tablist">
+        <button type="button" class="cp-tab-btn active" data-cp-tab="profile" role="tab">👤 ข้อมูล &amp; ลิงก์</button>
+        <button type="button" class="cp-tab-btn" data-cp-tab="crm" role="tab">✨ แท็ก &amp; โน้ต</button>
+        <button type="button" class="cp-tab-btn" data-cp-tab="devices" role="tab">📱 อุปกรณ์ &amp; ประวัติ</button>
+      </div>
+
+      <!-- Scrollable Body -->
+      <div class="cp-modal-scroll-body">
+
+        <!-- TAB 1: Profile & Customer URLs -->
+        <div id="cp-pane-profile" class="cp-tab-pane active">
+          <!-- Customer Display Name -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <label class="cp-field-label" for="cp-input-display-name">👤 ชื่อลูกค้า / รหัสลูกค้า</label>
+              <button type="button" id="btn-cp-copy-name" class="cp-mini-action-btn" title="คัดลอกชื่อลูกค้า">📋 ก๊อปชื่อ</button>
+            </div>
+            <input type="text" id="cp-input-display-name" class="prem-input cp-input" placeholder="ระบุชื่อลูกค้าหรือรหัสลูกค้า..." autocomplete="off">
+            <label class="cp-checkbox-row" id="cp-sync-name-wrap">
+              <input type="checkbox" id="cp-chk-sync-name" checked>
+              <span id="cp-sync-name-label">อัปเดตชื่อลูกค้าในทุกสิทธิ์ที่เกี่ยวข้องและเก็บชื่อเดิมเป็น Alias อัตโนมัติ</span>
+            </label>
+          </div>
+
+          <!-- Primary LINE OA Chat URL -->
+          <div class="cp-field-card is-highlight">
+            <div class="cp-field-head">
+              <label class="cp-field-label" for="cp-input-chat-url">🔗 ลิงก์ URL แชทลูกค้าหลัก (LINE OA / ช่องทางติดต่อ)</label>
+              <span id="cp-url-validity-pill" class="cp-validity-pill is-empty">ยังไม่มีลิงก์</span>
+            </div>
+            <div class="cp-url-input-row">
+              <input type="url" id="cp-input-chat-url" class="prem-input cp-input cp-mono-input" placeholder="วางลิงก์ https://chat.line.biz/.../chat/U..." autocomplete="off" spellcheck="false">
+              <button type="button" id="btn-cp-paste-url" class="cp-icon-pill-btn sky" title="วางลิงก์จากคลิปบอร์ด">📋 วาง</button>
+            </div>
+            <div class="cp-url-quick-actions">
+              <button type="button" id="btn-cp-open-url" class="cp-quick-link-btn chat" title="เปิดลิงก์แชทในแท็บใหม่">💬 เปิดแชท ↗</button>
+              <button type="button" id="btn-cp-copy-url" class="cp-quick-link-btn neutral" title="คัดลอกลิงก์ URL">📋 คัดลอก URL</button>
+              <button type="button" id="btn-cp-clear-url" class="cp-quick-link-btn danger" title="ล้างลิงก์ URL">✕ ล้าง</button>
+            </div>
+            <label class="cp-checkbox-row" id="cp-sync-url-wrap">
+              <input type="checkbox" id="cp-chk-sync-url" checked>
+              <span id="cp-sync-url-label">ซิงก์ลิงก์ URL นี้ไปยังทุกสิทธิ์ของลูกค้านี้โดยอัตโนมัติ</span>
+            </label>
+          </div>
+
+          <!-- LINE User ID (Auto-extracted or Manual) -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <label class="cp-field-label" for="cp-input-line-uid">🆔 LINE User ID (ดึงอัตโนมัติจากลิงก์แชท)</label>
+              <button type="button" id="btn-cp-copy-uid" class="cp-mini-action-btn" title="คัดลอก LINE User ID">📋 ก๊อป ID</button>
+            </div>
+            <input type="text" id="cp-input-line-uid" class="prem-input cp-input cp-mono-input" placeholder="เช่น U9d68dd9d6e93bfdc... (ไม่บังคับ)" autocomplete="off" spellcheck="false">
+          </div>
+
+          <!-- Extra / Backup Chat URLs -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">🌐 ลิงก์แชทสำรอง / ช่องทางเพิ่มเติม</span>
+              <span id="cp-extra-urls-count" class="cp-count-pill">0 ลิงก์</span>
+            </div>
+            <div id="cp-extra-urls-list" class="cp-chip-stack"></div>
+            <div class="cp-inline-add-row">
+              <input type="url" id="cp-input-extra-url" class="prem-input cp-input cp-mono-input" placeholder="เพิ่มลิงก์แชทสำรอง หรือลิงก์โปรไฟล์ลูกค้า..." autocomplete="off" spellcheck="false">
+              <button type="button" id="btn-cp-add-extra-url" class="cp-add-pill-btn">➕ เพิ่ม</button>
+            </div>
+          </div>
+
+          <!-- Customer WebApp Portal Quick Link -->
+          <div class="cp-field-card cp-portal-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">📱 ลิงก์หน้า WebApp เช็กสิทธิ์ของลูกค้า</span>
+              <div class="cp-portal-actions">
+                <button type="button" id="btn-cp-copy-webapp" class="cp-mini-action-btn">📋 ก๊อปลิงก์</button>
+                <a id="link-cp-open-webapp" href="#" target="_blank" rel="noopener noreferrer" class="cp-mini-action-btn sky" style="text-decoration: none;">เปิดดู ↗</a>
+              </div>
+            </div>
+            <div id="cp-webapp-url-preview" class="cp-webapp-preview">-</div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Tier, Tags, Aliases & Admin Notes -->
+        <div id="cp-pane-crm" class="cp-tab-pane">
+          <!-- Customer Tier -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">👑 ระดับลูกค้า (Customer Tier)</span>
+            </div>
+            <div class="cp-tier-grid" id="cp-tier-grid">
+              <button type="button" class="cp-tier-option" data-tier="new">✨ ลูกค้าใหม่</button>
+              <button type="button" class="cp-tier-option" data-tier="regular">💎 ลูกค้าประจำ</button>
+              <button type="button" class="cp-tier-option" data-tier="vip">👑 VIP</button>
+            </div>
+          </div>
+
+          <!-- Tags -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">🎯 แท็กลูกค้า (Tags)</span>
+              <span id="cp-tags-count" class="cp-count-pill">0 แท็ก</span>
+            </div>
+            <div id="cp-tags-pool" class="cp-tags-pool"></div>
+            <div class="cp-inline-add-row">
+              <input type="text" id="cp-input-custom-tag" class="prem-input cp-input" placeholder="พิมพ์แท็กใหม่เอง เช่น ชอบแพ็กปี, ซื้อให้เพื่อน..." autocomplete="off">
+              <button type="button" id="btn-cp-add-tag" class="cp-add-pill-btn">➕ เพิ่มแท็ก</button>
+            </div>
+          </div>
+
+          <!-- Admin Note -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <label class="cp-field-label" for="cp-input-admin-note">✏️ โน้ตแอดมิน (บันทึกถาวร ซิงก์ร่วมกับส่วนขยาย)</label>
+            </div>
+            <textarea id="cp-input-admin-note" class="prem-input cp-textarea" rows="3" placeholder="เช่น ใช้ Smart TV Samsung, โอนไวมาก, มักต่ออายุทุกสิ้นเดือน..."></textarea>
+          </div>
+
+          <!-- Aliases / Previous Names -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">👥 ชื่อเดิม / ชื่อเล่น / รหัสสำรอง (Aliases)</span>
+              <span id="cp-aliases-count" class="cp-count-pill">0 ชื่อ</span>
+            </div>
+            <div id="cp-aliases-list" class="cp-tags-pool"></div>
+            <div class="cp-inline-add-row">
+              <input type="text" id="cp-input-alias" class="prem-input cp-input" placeholder="เพิ่มชื่อเล่นหรือชื่อเดิมของลูกค้า..." autocomplete="off">
+              <button type="button" id="btn-cp-add-alias" class="cp-add-pill-btn">➕ เพิ่มชื่อ</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Per-App Devices & Customer Bindings History -->
+        <div id="cp-pane-devices" class="cp-tab-pane">
+          <!-- Devices per App -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">📱 อุปกรณ์ที่ลูกค้าใช้งานแยกตามแอป</span>
+            </div>
+            <div class="cp-inline-add-row">
+              <select id="cp-select-device-app" class="prem-select cp-select">
+                <option value="">-- เลือกแอปเพื่อบันทึกอุปกรณ์ --</option>
+              </select>
+              <button type="button" id="btn-cp-add-device-app" class="cp-add-pill-btn">➕ เพิ่มแอป</button>
+            </div>
+            <div id="cp-devices-list" class="cp-devices-list"></div>
+          </div>
+
+          <!-- Customer Bindings History -->
+          <div class="cp-field-card">
+            <div class="cp-field-head">
+              <span class="cp-field-label">📦 ประวัติสิทธิ์ทั้งหมดของลูกค้านี้</span>
+              <button type="button" id="btn-cp-filter-customer-feed" class="cp-mini-action-btn sky" title="กรองหน้าหลักให้แสดงเฉพาะลูกค้านี้">🔍 ดูทั้งหมดในหน้าหลัก</button>
+            </div>
+            <div id="cp-history-list" class="cp-history-list"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Sticky Footer -->
+      <div class="cp-modal-footer">
+        <div id="cp-footer-summary" class="cp-footer-summary">พร้อมบันทึกการตั้งค่าโปรไฟล์ลูกค้า</div>
+        <div class="cp-footer-actions">
+          <button type="button" id="btn-cancel-customer-profile" class="prem-btn prem-btn-secondary cp-btn-cancel">ยกเลิก</button>
+          <button type="button" id="btn-save-customer-profile" class="prem-btn prem-btn-primary cp-btn-save">💾 บันทึกโปรไฟล์</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Floating Scroll-to-Top Button -->
   <button type="button" id="btn-scroll-to-top" class="scroll-to-top-btn" aria-label="กลับขึ้นด้านบน" title="กลับขึ้นด้านบน">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1780,7 +1991,7 @@
   </button>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=3.01"></script>
+  <script src="app.js?v=3.02"></script>
 </body>
 
 </html>
