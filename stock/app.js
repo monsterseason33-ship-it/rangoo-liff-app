@@ -58,6 +58,7 @@ function getSaleablePackages(pkgs = rawPackages) {
 let activeAppFilter = "all";
 let activeStockStatusFilter = "available"; // "available" (เฉพาะจอว่าง) | "broken" (มีปัญหา) | "all" (ทั้งหมด)
 const expandedBrokenCardKeys = new Set(); // Track expanded broken account cards across re-renders
+const expandedSharedBindingIds = new Set(); // Track expanded binding cards inside multi-binding shared-profile groups
 let searchQuery = "";
 let bindingSearchQuery = "";
 let activeSearchCategory = "all"; // "all" | "id" | "email" | "password" | "pin" | "customer" | "app"
@@ -8516,9 +8517,10 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
   );
 
   const isClusterMember = memberIndex >= 0 && totalMembers > 1;
+  const isClusterExpanded = isClusterMember && expandedSharedBindingIds.has(String(b.id));
 
   const card = document.createElement("div");
-  card.className = `binding-card ${b.reverted ? 'reverted-card' : ''} ${isAccountBroken ? 'broken-account-card' : ''} ${isClusterMember ? 'binding-shared-member-card' : ''}`;
+  card.className = `binding-card ${b.reverted ? 'reverted-card' : ''} ${isAccountBroken ? 'broken-account-card' : ''} ${isClusterMember ? `binding-shared-member-card ${isClusterExpanded ? 'is-expanded' : 'is-collapsed'}` : ''}`;
   card.dataset.bindingId = b.id;
   if (isClusterMember) {
     card.style.borderLeft = `4px solid ${isAccountBroken ? '#ef4444' : statusColor}`;
@@ -8540,26 +8542,6 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
     `;
   }
 
-  let topNoticeHtml = "";
-  if (isClusterMember) {
-    topNoticeHtml = `
-      <div class="binding-member-header-strip">
-        <span class="binding-member-seq">
-          👤 ลูกค้าท่านที่ <b>${memberIndex + 1}</b> จากทั้งหมด <b>${totalMembers}</b> ท่าน (ใช้จอนี้ร่วมกัน)
-        </span>
-        <span class="binding-member-share-tag">👥 จอร่วม</span>
-      </div>
-    `;
-  } else if (coSharersInDb && coSharersInDb.length > 0) {
-    topNoticeHtml = `
-      <div class="binding-co-sharers-notice-banner" data-screen-id="${details.displayId || ''}" title="คลิกเพื่อดูเพื่อนร่วมจอนี้ทั้งหมด">
-        <span style="font-size: 14px;">👥</span>
-        <span style="flex: 1;">โปรไฟล์นี้มีลูกค้าแชร์ร่วมอีก <b>${coSharersInDb.length} ท่าน</b> (${coSharersInDb.map(c => escapeHtml(c.customer_name || 'ลูกค้า')).join(', ')})</span>
-        ${details.displayId ? `<span class="btn-search-this-screen" style="margin-left: auto; background: rgba(168, 85, 247, 0.25); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; padding: 2px 8px; border-radius: 5px; font-size: 10px; cursor: pointer; font-weight: 700;">🔍 ดูทุกคน (#${details.displayId})</span>` : ''}
-      </div>
-    `;
-  }
-
   const cleanCustUpper = (b.customer_name || "").trim().toUpperCase();
   const cachedCrmProfile = cleanCustUpper && typeof stockCustomerCrmCache !== "undefined"
     ? (stockCustomerCrmCache.get(cleanCustUpper)?.profile || null)
@@ -8573,9 +8555,39 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       ? `<span class="binding-mini-tier-pill tier-regular" title="ลูกค้าประจำ">💎 ประจำ</span>`
       : "");
 
-  card.innerHTML = `
+  let topNoticeHtml = "";
+  if (isClusterMember) {
+    topNoticeHtml = `
+      <button type="button" class="binding-member-compact-bar" data-binding-id="${escapeHtml(b.id)}" aria-expanded="${isClusterExpanded ? 'true' : 'false'}" title="${isClusterExpanded ? 'แตะเพื่อพับเก็บรายละเอียดการ์ดนี้' : 'แตะที่ชื่อเพื่อกางดูรายละเอียดการผูกสิทธิ์'}">
+        <span class="binding-compact-left">
+          <span class="binding-compact-seq">${memberIndex + 1}</span>
+          <span class="binding-compact-avatar">${escapeHtml(customerInitial)}</span>
+          <span class="binding-compact-name">คุณ ${escapeHtml(b.customer_name || 'ลูกค้า')}</span>
+          ${crmTierMiniHtml}
+        </span>
+        <span class="binding-compact-right">
+          ${isAccountBroken ? `<span class="binding-compact-broken-dot" title="บัญชีนี้ติดสถานะมีปัญหา">🚨</span>` : ''}
+          <span class="binding-status-pill binding-compact-status ${statusClass}">${statusLabel}</span>
+          <span class="binding-compact-chevron">
+            <span class="binding-compact-chevron-label">${isClusterExpanded ? 'พับ' : 'ดู'}</span>
+            <span class="binding-compact-chevron-icon">▾</span>
+          </span>
+        </span>
+      </button>
+    `;
+  } else if (coSharersInDb && coSharersInDb.length > 0) {
+    topNoticeHtml = `
+      <div class="binding-co-sharers-notice-banner" data-screen-id="${details.displayId || ''}" title="คลิกเพื่อดูเพื่อนร่วมจอนี้ทั้งหมด">
+        <span style="font-size: 14px;">👥</span>
+        <span style="flex: 1;">โปรไฟล์นี้มีลูกค้าแชร์ร่วมอีก <b>${coSharersInDb.length} ท่าน</b> (${coSharersInDb.map(c => escapeHtml(c.customer_name || 'ลูกค้า')).join(', ')})</span>
+        ${details.displayId ? `<span class="btn-search-this-screen" style="margin-left: auto; background: rgba(168, 85, 247, 0.25); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; padding: 2px 8px; border-radius: 5px; font-size: 10px; cursor: pointer; font-weight: 700;">🔍 ดูทุกคน (#${details.displayId})</span>` : ''}
+      </div>
+    `;
+  }
+
+  const cardDetailsHtml = `
     ${brokenNoticeHtml}
-    ${topNoticeHtml}
+    ${isClusterMember ? '' : topNoticeHtml}
 
     <!-- Header: Customer Info & Status -->
     <div class="binding-card-header">
@@ -8747,6 +8759,10 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       </button>
     </div>
   `;
+
+  card.innerHTML = isClusterMember
+    ? `${topNoticeHtml}<div class="binding-card-collapsible-body">${cardDetailsHtml}</div>`
+    : cardDetailsHtml;
 
   return card;
 }
@@ -8958,6 +8974,7 @@ function renderBindingsFeed() {
 
       const cluster = document.createElement("div");
       cluster.className = `binding-shared-group-container ${isClusterBroken ? 'broken-cluster' : ''}`;
+      const allClusterExpanded = g.items.every(it => expandedSharedBindingIds.has(String(it.id)));
 
       cluster.innerHTML = `
         <div class="binding-shared-group-header">
@@ -8969,7 +8986,7 @@ function renderBindingsFeed() {
               <div class="binding-shared-main-title">
                 <span>ลูกค้าแชร์โปรไฟล์เดียวกัน</span>
                 <span class="binding-shared-count-pill">${g.items.length} ท่าน</span>
-                ${isClusterBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : `<span class="binding-shared-warning-pill">⚠️ โปรไฟล์เดียว มีหลายลูกค้า</span>`}
+                ${isClusterBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : `<span class="binding-shared-warning-pill">👆 แตะชื่อลูกค้าเพื่อดูรายละเอียด</span>`}
               </div>
               <div class="binding-shared-sub-info">
                 <span class="binding-shared-info-chip">📺 จอ ${details.displayId ? '#' + escapeHtml(details.displayId) : 'สต็อก'}</span>
@@ -8980,7 +8997,10 @@ function renderBindingsFeed() {
             </div>
           </div>
           <div class="binding-shared-header-right">
-            <span class="binding-shared-pill">แชร์จอร่วมกัน (${g.items.length} คน)</span>
+            <button type="button" class="btn-toggle-all-shared-cluster" data-cluster-expanded="${allClusterExpanded ? '1' : '0'}" title="กางหรือพับการ์ดลูกค้าทั้งหมดในโปรไฟล์นี้">
+              <span>${allClusterExpanded ? '📁' : '📂'}</span>
+              <span>${allClusterExpanded ? 'พับทั้งหมด' : `กางทั้งหมด (${g.items.length})`}</span>
+            </button>
           </div>
         </div>
         <div class="binding-shared-members-list"></div>
@@ -9044,9 +9064,71 @@ function renderBindingsFeed() {
 
 function initTroubleshootingModalListeners() {
   // Feed Event Delegation for Binding Card buttons
+  const syncSharedClusterToggleBtn = (clusterEl) => {
+    if (!clusterEl) return;
+    const cards = Array.from(clusterEl.querySelectorAll(".binding-shared-member-card"));
+    const toggleBtn = clusterEl.querySelector(".btn-toggle-all-shared-cluster");
+    if (!toggleBtn || cards.length === 0) return;
+    const allExpanded = cards.every(c => c.classList.contains("is-expanded"));
+    toggleBtn.dataset.clusterExpanded = allExpanded ? "1" : "0";
+    toggleBtn.innerHTML = allExpanded
+      ? `<span>📁</span><span>พับทั้งหมด</span>`
+      : `<span>📂</span><span>กางทั้งหมด (${cards.length})</span>`;
+  };
+
+  const applySharedCardExpandState = (cardEl, shouldExpand) => {
+    if (!cardEl) return;
+    const bId = String(cardEl.dataset.bindingId || "");
+    if (bId) {
+      if (shouldExpand) expandedSharedBindingIds.add(bId);
+      else expandedSharedBindingIds.delete(bId);
+    }
+    cardEl.classList.toggle("is-expanded", shouldExpand);
+    cardEl.classList.toggle("is-collapsed", !shouldExpand);
+    const barBtn = cardEl.querySelector(".binding-member-compact-bar");
+    if (barBtn) {
+      barBtn.setAttribute("aria-expanded", shouldExpand ? "true" : "false");
+      barBtn.title = shouldExpand
+        ? "แตะเพื่อพับเก็บรายละเอียดการ์ดนี้"
+        : "แตะที่ชื่อเพื่อกางดูรายละเอียดการผูกสิทธิ์";
+      const lbl = barBtn.querySelector(".binding-compact-chevron-label");
+      if (lbl) lbl.textContent = shouldExpand ? "พับ" : "ดู";
+    }
+  };
+
   const bindingsFeed = document.getElementById("bindings-feed");
   if (bindingsFeed) {
     bindingsFeed.addEventListener("click", (e) => {
+      // -2. Expand/Collapse ALL cards inside a shared-profile cluster
+      const toggleAllClusterBtn = e.target.closest(".btn-toggle-all-shared-cluster");
+      if (toggleAllClusterBtn) {
+        e.stopPropagation();
+        haptic();
+        const clusterEl = toggleAllClusterBtn.closest(".binding-shared-group-container");
+        if (clusterEl) {
+          const cards = Array.from(clusterEl.querySelectorAll(".binding-shared-member-card"));
+          const currentlyAllExpanded = toggleAllClusterBtn.dataset.clusterExpanded === "1";
+          const nextExpand = !currentlyAllExpanded;
+          cards.forEach(c => applySharedCardExpandState(c, nextExpand));
+          syncSharedClusterToggleBtn(clusterEl);
+        }
+        return;
+      }
+
+      // -1. Toggle single shared-profile customer card by tapping customer name row
+      const compactBar = e.target.closest(".binding-member-compact-bar");
+      if (compactBar) {
+        e.stopPropagation();
+        haptic();
+        const cardEl = compactBar.closest(".binding-shared-member-card");
+        if (cardEl) {
+          const shouldExpand = cardEl.classList.contains("is-collapsed");
+          applySharedCardExpandState(cardEl, shouldExpand);
+          syncSharedClusterToggleBtn(cardEl.closest(".binding-shared-group-container"));
+        }
+        return;
+      }
+
       // 0. Open OTP Web & Auto-copy ONLY master account email (not the URL)
       const otpOpenBtn = e.target.closest(".btn-open-otp-copy-email");
       if (otpOpenBtn) {

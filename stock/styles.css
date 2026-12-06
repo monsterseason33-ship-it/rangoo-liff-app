@@ -2864,21 +2864,196 @@ body {
 .binding-shared-members-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
 }
 
+.btn-toggle-all-shared-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28) 0%, rgba(236, 72, 153, 0.26) 100%);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #f5d0fe;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(168, 85, 247, 0.22);
+  transition: all 0.16s ease;
+}
+
+.btn-toggle-all-shared-cluster:hover {
+  filter: brightness(1.16);
+  border-color: #d8b4fe;
+  transform: translateY(-1px);
+}
+
 .binding-card.binding-shared-member-card {
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(168, 85, 247, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(168, 85, 247, 0.28);
   border-radius: 12px;
-  padding: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  padding: 0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 .binding-card.binding-shared-member-card:hover {
-  background: rgba(20, 29, 52, 0.92);
-  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(20, 29, 52, 0.94);
+  border-color: rgba(168, 85, 247, 0.58);
+  transform: translateY(-1px);
+}
+
+.binding-card.binding-shared-member-card.is-collapsed .binding-card-collapsible-body {
+  display: none;
+}
+
+.binding-card.binding-shared-member-card.is-expanded .binding-card-collapsible-body {
+  display: block;
+  padding: 12px;
+  border-top: 1px solid rgba(168, 85, 247, 0.22);
+  animation: facetBarSlideIn 0.2s ease;
+}
+
+.binding-member-compact-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.binding-member-compact-bar:hover {
+  background: rgba(168, 85, 247, 0.12);
+}
+
+.binding-card.binding-shared-member-card.is-expanded > .binding-member-compact-bar {
+  background: rgba(168, 85, 247, 0.14);
+}
+
+.binding-compact-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.binding-compact-seq {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(168, 85, 247, 0.22);
+  border: 1px solid rgba(192, 132, 252, 0.42);
+  color: #e9d5ff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.binding-compact-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.binding-compact-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.binding-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.binding-compact-broken-dot {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.binding-compact-status {
+  font-size: 10px !important;
+  padding: 2px 7px !important;
+  white-space: nowrap;
+}
+
+.binding-compact-chevron {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: all 0.18s ease;
+}
+
+.binding-compact-chevron-icon {
+  display: inline-block;
+  transition: transform 0.2s ease;
+}
+
+.binding-card.binding-shared-member-card.is-expanded .binding-compact-chevron {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #f3e8ff;
+}
+
+.binding-card.binding-shared-member-card.is-expanded .binding-compact-chevron-icon {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 440px) {
+  .binding-member-compact-bar {
+    padding: 8px 9px;
+    gap: 6px;
+  }
+  .binding-compact-avatar {
+    display: none;
+  }
+  .binding-compact-name {
+    font-size: 12.5px;
+  }
+  .binding-compact-chevron-label {
+    display: none;
+  }
+  .binding-compact-chevron {
+    padding: 3px 6px;
+  }
 }
 
 .binding-member-header-strip {
