@@ -8592,6 +8592,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
     <!-- Header: Customer Info & Status -->
     <div class="binding-card-header">
       <div class="binding-customer-title">
+        ${isClusterMember ? `<span class="binding-compact-seq binding-expanded-seq" title="ลูกค้าท่านที่ ${memberIndex + 1} จากทั้งหมด ${totalMembers} ท่าน">#${memberIndex + 1}</span>` : ''}
         <div class="binding-avatar btn-copy-cred" data-copy="${escapeHtml(b.customer_name || '')}" data-label="ชื่อลูกค้า" title="คลิกหรือแตะเพื่อคัดลอกชื่อลูกค้า: ${escapeHtml(b.customer_name || '')}" style="cursor: pointer;">${escapeHtml(customerInitial)}</div>
         <div class="binding-cust-names">
           <span class="binding-name-text">
@@ -8619,6 +8620,11 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
             <span>โปรไฟล์</span>
             ${hasValidBindingChatUrl ? '' : '<span class="profile-alert-dot" aria-hidden="true"></span>'}
           </button>
+          ${isClusterMember ? `
+            <button type="button" class="btn-collapse-shared-card" data-binding-id="${escapeHtml(b.id)}" title="พับเก็บการ์ดรายละเอียดลูกค้าท่านนี้">
+              <span>พับ</span><span>▴</span>
+            </button>
+          ` : ''}
         </div>
         <div class="binding-header-status-row">
           ${isAccountBroken ? `<span class="binding-status-pill broken">🚨 บัญชีมีปัญหา</span>` : ''}
@@ -9115,7 +9121,19 @@ function initTroubleshootingModalListeners() {
         return;
       }
 
-      // -1. Toggle single shared-profile customer card by tapping customer name row
+      // -1. Toggle single shared-profile customer card by tapping customer name row or collapse button
+      const collapseSharedBtn = e.target.closest(".btn-collapse-shared-card");
+      if (collapseSharedBtn) {
+        e.stopPropagation();
+        haptic();
+        const cardEl = collapseSharedBtn.closest(".binding-shared-member-card");
+        if (cardEl) {
+          applySharedCardExpandState(cardEl, false);
+          syncSharedClusterToggleBtn(cardEl.closest(".binding-shared-group-container"));
+        }
+        return;
+      }
+
       const compactBar = e.target.closest(".binding-member-compact-bar");
       if (compactBar) {
         e.stopPropagation();
