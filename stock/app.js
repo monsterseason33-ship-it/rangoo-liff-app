@@ -613,7 +613,7 @@ function initUIEventListeners() {
     feed.addEventListener("click", (e) => {
       // -1. Toggle Collapsed/Expanded Broken Account Card
       const brokenSummaryBtn = e.target.closest(".broken-card-summary");
-      if (brokenSummaryBtn && !e.target.closest(".btn-toggle-group-broken, [data-copy-val]")) {
+      if (brokenSummaryBtn && !e.target.closest(".btn-toggle-group-broken, .btn-send-group-pending-verify, [data-copy-val]")) {
         e.stopPropagation();
         const card = brokenSummaryBtn.closest(".account-card.broken-collapsible");
         if (card) {
@@ -718,6 +718,16 @@ function initUIEventListeners() {
         const appId = brokenToggleBtn.dataset.appId;
         const isBroken = brokenToggleBtn.classList.contains("active");
         handleToggleGroupBroken(email, appId, isBroken);
+        return;
+      }
+
+      // 2.25 Send Account Group Back to Pending Verification Queue (รอตรวจเช็ค)
+      const pendingVerifyBtn = e.target.closest(".btn-send-group-pending-verify");
+      if (pendingVerifyBtn) {
+        e.stopPropagation();
+        const email = pendingVerifyBtn.dataset.email;
+        const appId = pendingVerifyBtn.dataset.appId;
+        handleSendGroupToPendingVerify(email, appId, pendingVerifyBtn);
         return;
       }
 
@@ -2652,6 +2662,16 @@ function renderStockFeed() {
     return;
   }
 
+  const allRowsByAppEmail = new Map();
+  (allAccountsList || []).forEach(row => {
+    if (!row) return;
+    const em = String(row.email || "").trim().toLowerCase();
+    if (!em) return;
+    const mapKey = `${row.app_id || ""}::${em}`;
+    if (!allRowsByAppEmail.has(mapKey)) allRowsByAppEmail.set(mapKey, []);
+    allRowsByAppEmail.get(mapKey).push(row);
+  });
+
   let html = "";
 
   filteredGroups.forEach(([groupKey, group]) => {
@@ -2730,6 +2750,9 @@ function renderStockFeed() {
       const isAccountBroken = acc.hasBroken || brokenEmailsSet.has(emailKey.toLowerCase());
       const collapseKey = `${groupKey}::${emailKey.toLowerCase()}`;
       const isBrokenExpanded = isAccountBroken && expandedBrokenCardKeys.has(collapseKey);
+      const fullGroupRows = allRowsByAppEmail.get(`${group.appId || ""}::${emailKey.toLowerCase()}`) || acc.screens || [];
+      const nonUsedGroupRows = fullGroupRows.filter(r => r && r.status !== "used");
+      const isAllEligiblePendingVerify = nonUsedGroupRows.length > 0 && nonUsedGroupRows.every(r => r.status === "pending_verify");
 
       const brokenSummaryHtml = isAccountBroken ? `
           <div class="broken-card-summary" role="button" tabindex="0" aria-expanded="${isBrokenExpanded ? 'true' : 'false'}" title="แตะเพื่อกาง/พับรายละเอียดบัญชีที่มีปัญหา">
@@ -2764,20 +2787,32 @@ function renderStockFeed() {
 
       const cardInnerBodyHtml = `
           <div class="acc-cred-row">
-            <!-- Email row with clean header (label left, broken toggle right) + full-width copy capsule -->
+            <!-- Email row with clean header (label left, pending-verify + broken actions right) + full-width copy capsule -->
             <div class="cred-item cred-item-stacked">
               <div class="cred-item-header">
                 <span class="cred-label">🔹 อีเมล</span>
-                <button type="button" 
-                        class="action-icon-btn btn-toggle-group-broken ${isAccountBroken ? 'active' : ''}" 
-                        title="${isAccountBroken ? 'กำลังแก้ไขปัญหา (แตะเพื่อกู้คืนสถานะ / เปลี่ยนข้อมูล)' : '⚠️ ติดสถานะบัญชีมีปัญหา (ทุกจอในกลุ่ม)'}" 
-                        data-email="${escapeHtml(acc.email)}" 
-                        data-app-id="${escapeHtml(group.appId)}" 
-                        data-group-key="${escapeHtml(groupKey)}" 
-                        data-email-key="${escapeHtml(emailKey)}">
-                  <svg viewBox="0 0 24 24" style="width: 12px; height: 12px; fill: currentColor;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
-                  <span>${isAccountBroken ? 'มีปัญหา' : 'แจ้งปัญหา'}</span>
-                </button>
+                <div class="cred-header-actions">
+                  <button type="button"
+                          class="action-icon-btn btn-send-group-pending-verify ${isAllEligiblePendingVerify ? 'active' : ''}"
+                          title="${isAllEligiblePendingVerify ? 'บัญชีนี้อยู่ในคิวรอตรวจเช็คอยู่แล้ว' : '⏳ ส่งบัญชีนี้กลับไปที่คิวรอตรวจเช็ค (Pending Verify)'}"
+                          data-email="${escapeHtml(acc.email)}"
+                          data-app-id="${escapeHtml(group.appId)}"
+                          data-group-key="${escapeHtml(groupKey)}"
+                          data-email-key="${escapeHtml(emailKey)}">
+                    <svg viewBox="0 0 24 24" style="width: 11.5px; height: 11.5px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round;" aria-hidden="true"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+                    <span>${isAllEligiblePendingVerify ? 'รอตรวจเช็คอยู่' : 'ส่งรอตรวจเช็ค'}</span>
+                  </button>
+                  <button type="button" 
+                          class="action-icon-btn btn-toggle-group-broken ${isAccountBroken ? 'active' : ''}" 
+                          title="${isAccountBroken ? 'กำลังแก้ไขปัญหา (แตะเพื่อกู้คืนสถานะ / เปลี่ยนข้อมูล)' : '⚠️ ติดสถานะบัญชีมีปัญหา (ทุกจอในกลุ่ม)'}" 
+                          data-email="${escapeHtml(acc.email)}" 
+                          data-app-id="${escapeHtml(group.appId)}" 
+                          data-group-key="${escapeHtml(groupKey)}" 
+                          data-email-key="${escapeHtml(emailKey)}">
+                    <svg viewBox="0 0 24 24" style="width: 12px; height: 12px; fill: currentColor;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                    <span>${isAccountBroken ? 'มีปัญหา' : 'แจ้งปัญหา'}</span>
+                  </button>
+                </div>
               </div>
               <div class="cred-pill-box" data-copy-val="${escapeHtml(acc.email)}" data-copy-label="อีเมล" title="แตะเพื่อคัดลอกอีเมล">
                 <span class="cred-val">${escapeHtml(acc.email)}</span>
@@ -16189,6 +16224,70 @@ async function markGroupBrokenInDb(email, appId) {
   } catch (err) {
     console.error("Mark broken error:", err);
     showToast(`❌ เกิดข้อผิดพลาด: ${err.message}`, "error");
+  }
+}
+
+function handleSendGroupToPendingVerify(email, appId, triggerBtn = null) {
+  haptic();
+  if (!email) return;
+
+  const targetEmailLower = email.trim().toLowerCase();
+  const targetAccounts = (allAccountsList || []).filter(a =>
+    (a.email || "").trim().toLowerCase() === targetEmailLower &&
+    (!appId || String(a.app_id) === String(appId))
+  );
+
+  if (!targetAccounts.length) {
+    showToast("⚠️ ไม่พบบัญชีในระบบ", "warning");
+    return;
+  }
+
+  const usedRows = targetAccounts.filter(a => a.status === "used");
+  const alreadyPendingRows = targetAccounts.filter(a => a.status === "pending_verify");
+  const eligibleRows = targetAccounts.filter(a => a.status !== "used" && a.status !== "pending_verify");
+
+  if (eligibleRows.length === 0) {
+    if (alreadyPendingRows.length > 0) {
+      showToast("⏳ บัญชีนี้อยู่ในคิวรอตรวจเช็คอยู่แล้ว");
+    } else {
+      showToast("⚠️ บัญชีนี้ถูกใช้งานครบทุกจอแล้ว ไม่สามารถส่งไปรอตรวจเช็คได้", "warning");
+    }
+    return;
+  }
+
+  const usedNote = usedRows.length > 0
+    ? `\n(คงสถานะ 'ใช้แล้ว' ไว้ ${usedRows.length} จอ ไม่กระทบลูกค้าที่ใช้งานอยู่)`
+    : "";
+  const ok = confirm(
+    `⏳ ส่งบัญชี ${email} กลับไปที่คิว "รอตรวจเช็ค" ใช่หรือไม่?\n\nจะเปลี่ยนสถานะ ${eligibleRows.length} จอเป็น 'รอตรวจเช็ค' และซ่อนออกจากสต็อกพร้อมขายชั่วคราว${usedNote}`
+  );
+  if (!ok) return;
+
+  sendGroupToPendingVerifyInDb(email, eligibleRows, triggerBtn);
+}
+
+async function sendGroupToPendingVerifyInDb(email, eligibleRows, triggerBtn = null) {
+  const prevHtml = triggerBtn ? triggerBtn.innerHTML : "";
+  try {
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = `<span>⏳</span><span>กำลังส่ง...</span>`;
+    }
+    showToast(`⏳ กำลังส่งบัญชี ${email} (${eligibleRows.length} จอ) ไปที่คิวรอตรวจเช็ค...`);
+
+    await Promise.all(
+      eligibleRows.map(a => patchDatabase("accounts", a.id, { status: "pending_verify" }))
+    );
+
+    showToast(`⏳ ส่งบัญชี ${email} (${eligibleRows.length} จอ) กลับไปรอตรวจเช็คสำเร็จ!`);
+    await loadData(true);
+  } catch (err) {
+    console.error("Send to pending_verify error:", err);
+    showToast(`❌ ส่งไปรอตรวจเช็คไม่สำเร็จ: ${err.message || err}`, "error");
+    if (triggerBtn && document.contains(triggerBtn)) {
+      triggerBtn.disabled = false;
+      triggerBtn.innerHTML = prevHtml;
+    }
   }
 }
 

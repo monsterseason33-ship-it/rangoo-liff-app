@@ -4503,6 +4503,53 @@ body {
 /* ============================================================================
    Action Icon Button & Group Broken Toggle
 ============================================================================ */
+.cred-header-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.action-icon-btn.btn-send-group-pending-verify {
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(167, 139, 250, 0.32);
+  background: rgba(139, 92, 246, 0.12);
+  color: #c4b5fd;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+  white-space: nowrap;
+  font-family: inherit;
+}
+
+.action-icon-btn.btn-send-group-pending-verify:hover {
+  background: rgba(139, 92, 246, 0.24);
+  border-color: rgba(167, 139, 250, 0.65);
+  color: #f5f3ff;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.28);
+}
+
+.action-icon-btn.btn-send-group-pending-verify:disabled {
+  opacity: 0.65;
+  cursor: wait;
+  transform: none;
+}
+
+.action-icon-btn.btn-send-group-pending-verify.active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28) 0%, rgba(99, 102, 241, 0.2) 100%) !important;
+  border-color: #a78bfa !important;
+  color: #ede9fe !important;
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.32);
+}
+
 .action-icon-btn.btn-toggle-group-broken {
   padding: 3px 8px;
   font-size: 10.5px;
