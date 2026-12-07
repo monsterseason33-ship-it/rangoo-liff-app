@@ -3862,12 +3862,9 @@ function updateStockFormPackages() {
     return;
   }
 
-  if (filteredPkgs.length > 0) {
-    pkgSelect.value = filteredPkgs[0].id;
-    onStockFormPackageSelected(filteredPkgs[0]);
-  } else {
-    onStockFormPackageSelected(null);
-  }
+  // Default to unassigned package ("-- ยังไม่กำหนดแพ็กเกจ --")
+  pkgSelect.value = "";
+  onStockFormPackageSelected(null);
 }
 
 function getDefaultScreensForSelectedApp() {
@@ -4683,12 +4680,8 @@ function handleQuickPaste() {
     const isNetflix = isNetflixAppObj(selectedApp);
     const isDisneyMulti = isDisneyAppObj(selectedApp);
     const isFlexibleMulti = isFlexibleStockAppObj(selectedApp);
-    const appPackages = currentAppId
-      ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
-      : getSaleablePackages(rawPackages);
-    const defaultPkg = isFlexibleMulti ? null : (appPackages[0] || null);
-    const defaultPkgId = defaultPkg ? defaultPkg.id : "";
-    const defaultScreensCount = isFlexibleMulti ? 5 : (defaultPkg ? (defaultPkg.screens || 1) : 1);
+    const defaultPkgId = "";
+    const defaultScreensCount = isFlexibleMulti ? 5 : 1;
 
     const defaultDate = new Date();
     defaultDate.setDate(defaultDate.getDate() + 30);
@@ -4791,7 +4784,7 @@ function flashParserSuccess(el) {
 // ----------------------------------------------------------------------------
 let multiAccountEditMode = 'batch'; // 'batch' (แบบรวม) | 'individual' (แบบแยก)
 let batchMasterConfig = {
-  package_id: undefined,
+  package_id: "",
   expiry_date: '',
   status: 'available',
   screens_count: 1,
@@ -4851,7 +4844,7 @@ function renderMasterBatchPanelUI(activeAppPackages, isNetflix, isFlexible = fal
 
   const pkgSelect = document.getElementById("batch-master-package");
   if (pkgSelect) {
-    let pkgOptions = `<option value="">-- ยังไม่กำหนดแพ็กเกจ --</option>`;
+    let pkgOptions = `<option value="" ${!batchMasterConfig.package_id ? 'selected' : ''}>-- ยังไม่กำหนดแพ็กเกจ --</option>`;
     activeAppPackages.forEach(pkg => {
       pkgOptions += `<option value="${pkg.id}" ${batchMasterConfig.package_id === pkg.id ? 'selected' : ''}>${escapeHtml(pkg.name)} (${pkg.price} บาท • ${pkg.screens || 1} จอ)</option>`;
     });
@@ -4859,6 +4852,8 @@ function renderMasterBatchPanelUI(activeAppPackages, isNetflix, isFlexible = fal
     if (isFlexible) {
       pkgSelect.value = "";
       batchMasterConfig.package_id = "";
+    } else {
+      pkgSelect.value = batchMasterConfig.package_id || "";
     }
 
     pkgSelect.onchange = (e) => {
@@ -5137,11 +5132,9 @@ function renderMultiAccountEditor() {
     };
   }
 
-  // Initialize batchMasterConfig if uninitialized or adjust for Disney+ / Netflix
-  if (isFlexible) {
+  // Initialize batchMasterConfig if uninitialized or adjust for Disney+ / Netflix (default unassigned package)
+  if (isFlexible || batchMasterConfig.package_id === undefined) {
     batchMasterConfig.package_id = "";
-  } else if (batchMasterConfig.package_id === undefined && activeAppPackages.length > 0) {
-    batchMasterConfig.package_id = activeAppPackages[0].id;
   }
   if (!batchMasterConfig.expiry_date) {
     const defaultDate = new Date();
@@ -5197,7 +5190,7 @@ function renderMultiAccountCardsOnly() {
     if (isFlexible) {
       acc.package_id = "";
     } else if (acc.package_id === undefined) {
-      acc.package_id = batchMasterConfig.package_id !== undefined ? batchMasterConfig.package_id : (activeAppPackages[0]?.id || "");
+      acc.package_id = batchMasterConfig.package_id || "";
     }
     if (!acc.expiry_date) {
       acc.expiry_date = batchMasterConfig.expiry_date;
@@ -5695,11 +5688,8 @@ function addNewMultiAccountRow() {
   const isNetflix = isNetflixAppObj(selectedApp);
   const isDisney = isDisneyAppObj(selectedApp);
   const isFlexible = isFlexibleStockAppObj(selectedApp);
-  const appPackages = currentAppId
-    ? rawPackages.filter(p => p.app_id === currentAppId && !isPackageSaleDisabled(p))
-    : getSaleablePackages(rawPackages);
-  const defaultPkgId = isFlexible ? "" : (batchMasterConfig.package_id || (appPackages[0] ? appPackages[0].id : ""));
-  const defaultPkg = (!isFlexible && defaultPkgId) ? rawPackages.find(p => p.id === defaultPkgId) : (!isFlexible ? (appPackages[0] || null) : null);
+  const defaultPkgId = isFlexible ? "" : (batchMasterConfig.package_id || "");
+  const defaultPkg = (!isFlexible && defaultPkgId) ? rawPackages.find(p => p.id === defaultPkgId) : null;
   const defaultScreensCount = isFlexible ? 5 : (defaultPkg ? (defaultPkg.screens || 1) : (batchMasterConfig.screens_count || 1));
 
   const defaultExpiryVal = batchMasterConfig.expiry_date || (() => {
@@ -7242,7 +7232,7 @@ function resetStockForm() {
     batchInfo.textContent = "";
   }
   parsedBatchAccounts = [];
-  batchMasterConfig.package_id = undefined;
+  batchMasterConfig.package_id = "";
   batchMasterConfig.profiles = [];
   renderMultiAccountEditor();
   const emailInput = document.getElementById("acc-email");
@@ -7282,10 +7272,8 @@ function initStockFormEventListeners() {
         const isDisneyNew = isDisneyAppObj(newAppObj);
         const isNetflixNew = isNetflixAppObj(newAppObj);
         const isFlexibleNew = isFlexibleStockAppObj(newAppObj);
-        const appPkgs = rawPackages.filter(p => p.app_id === appSelect.value && !isPackageSaleDisabled(p));
-        const nextPkgId = isFlexibleNew ? "" : (appPkgs[0]?.id || "");
-        const nextPkg = (!isFlexibleNew && nextPkgId) ? appPkgs[0] : null;
-        const nextCount = isFlexibleNew ? 5 : (nextPkg ? (nextPkg.screens || 1) : 1);
+        const nextPkgId = "";
+        const nextCount = isFlexibleNew ? 5 : 1;
 
         batchMasterConfig.package_id = nextPkgId;
         batchMasterConfig.screens_count = nextCount;
