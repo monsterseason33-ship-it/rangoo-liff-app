@@ -9643,6 +9643,7 @@ function buildSwapAccountMeta(acc, b) {
   let expTone = "muted"; // "muted" | "healthy" | "warning" | "danger"
 
   if (isExpValid) {
+    const isRowExpired = expDate.getTime() <= now.getTime();
     diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     expDateShort = formatDateThai(expDate);
     if (custExp && !isNaN(custExp.getTime())) {
@@ -9651,7 +9652,7 @@ function buildSwapAccountMeta(acc, b) {
       custDiffDays = Math.round((targetMid.getTime() - custMid.getTime()) / 86400000);
     }
 
-    if (diffDays <= 0) {
+    if (isRowExpired) {
       expLabel = `หมดอายุแล้ว (${expDateShort})`;
       expColor = "#f87171";
       expTone = "danger";
@@ -9678,7 +9679,7 @@ function buildSwapAccountMeta(acc, b) {
     activeUserCount,
     activeNames,
     hasExpiry: Boolean(isExpValid),
-    isExpired: diffDays !== null && diffDays <= 0,
+    isExpired: Boolean(isExpValid && expDate.getTime() <= now.getTime()),
     diffDays: diffDays ?? -1,
     lessThanCustDays,
     custDiffDays,
@@ -9894,6 +9895,73 @@ function renderSwapCustomOptions(filterText = "") {
   });
 }
 
+const SWAP_PROBLEM_STATUS_SET = new Set([
+  "broken",
+  "locked",
+  "expired_master",
+  "password_changed",
+  "wrong_password",
+  "member_dropped",
+  "household_blocked",
+  "archived",
+  "deleted"
+]);
+
+function getSwapIneligibleContext(accountsList = []) {
+  const nowMs = Date.now();
+  const brokenAppEmailSet = new Set();
+  const brokenAnyEmailSet = new Set();
+  const masterLatestExpiryByAppEmail = new Map();
+
+  (accountsList || []).forEach(a => {
+    if (!a) return;
+    const st = String(a.status || "").trim().toLowerCase();
+    const em = String(a.email || "").trim().toLowerCase();
+    const key = em ? `${a.app_id || ""}::${em}` : "";
+
+    if (em && (a.hasBroken || SWAP_PROBLEM_STATUS_SET.has(st))) {
+      brokenAppEmailSet.add(key);
+      brokenAnyEmailSet.add(em);
+    }
+    if (key && a.expiry_date) {
+      const t = new Date(a.expiry_date).getTime();
+      if (!isNaN(t)) {
+        const prev = masterLatestExpiryByAppEmail.get(key);
+        if (prev === undefined || t > prev) {
+          masterLatestExpiryByAppEmail.set(key, t);
+        }
+      }
+    }
+  });
+
+  return { nowMs, brokenAppEmailSet, brokenAnyEmailSet, masterLatestExpiryByAppEmail };
+}
+
+function isAccountEligibleForSwap(acc, ctx = null) {
+  if (!acc) return false;
+  const { nowMs, brokenAppEmailSet, brokenAnyEmailSet, masterLatestExpiryByAppEmail } = ctx || getSwapIneligibleContext(allAccountsList);
+  const st = String(acc.status || "").trim().toLowerCase();
+
+  // Strictly allow only healthy 'available' or 'used' screens (exclude broken, pending_verify, expired_master, etc.)
+  if (acc.hasBroken || (st !== "available" && st !== "used")) return false;
+
+  // Strictly exclude any screen whose master account email has a broken/problem screen in the same app
+  const em = String(acc.email || "").trim().toLowerCase();
+  const key = em ? `${acc.app_id || ""}::${em}` : "";
+  if (key && brokenAppEmailSet.has(key)) return false;
+  if (!acc.app_id && em && brokenAnyEmailSet.has(em)) return false;
+
+  // Strictly exclude expired master accounts (own expiry_date <= now OR missing own expiry when master expiry <= now)
+  if (acc.expiry_date) {
+    const expMs = new Date(acc.expiry_date).getTime();
+    if (!isNaN(expMs) && expMs <= nowMs) return false;
+  } else if (key && masterLatestExpiryByAppEmail.has(key)) {
+    if (masterLatestExpiryByAppEmail.get(key) <= nowMs) return false;
+  }
+
+  return true;
+}
+
 function openSwapModal(bindingId) {
   haptic();
   initSwapCustomSelectListeners();
@@ -9935,14 +10003,14 @@ function openSwapModal(bindingId) {
     });
   }
 
-  // Strictly lock to the SAME app, exclude broken accounts and current binding's account
-  const candidates = allAccountsList.filter(a => a.status !== "broken" && a.id !== b.account_id);
+  // Strictly lock to the SAME app and NEVER allow broken/problem, pending_verify, or expired master accounts
+  const swapGuardCtx = getSwapIneligibleContext(allAccountsList);
+  const candidates = allAccountsList.filter(a => a.id !== b.account_id && isAccountEligibleForSwap(a, swapGuardCtx));
   const enriched = candidates.map(acc => buildSwapAccountMeta(acc, b));
-  const sameAppList = enriched.filter(x => x.isSameApp);
+  const sameAppList = enriched.filter(x => x.isSameApp && !x.isExpired);
 
-  // Sort: 1) Non-expired first, 2) Free (0 users) first -> fewest users, 3) Most remaining days first, 4) Same package, 5) Profile name
+  // Sort: 1) Free (0 users) first -> fewest users, 2) Most remaining days first, 3) Same package, 4) Profile name
   const displayItems = sameAppList.sort((a, z) => {
-    if (a.isExpired !== z.isExpired) return a.isExpired ? 1 : -1;
     if (a.activeUserCount !== z.activeUserCount) return a.activeUserCount - z.activeUserCount;
     const aDays = a.hasExpiry ? a.diffDays : -1;
     const zDays = z.hasExpiry ? z.diffDays : -1;
@@ -10012,6 +10080,10 @@ async function executeConfirmSwap() {
   const newAcc = allAccountsList.find(a => a.id === targetAccountId);
   if (!newAcc) {
     showToast("❌ ไม่พบบัญชีที่เลือกในระบบ");
+    return;
+  }
+  if (!isAccountEligibleForSwap(newAcc)) {
+    showToast("❌ บัญชีนี้มีสถานะมีปัญหาหรือบัญชีหลักหมดอายุแล้ว กรุณาเลือกบัญชีอื่น", "error");
     return;
   }
 
