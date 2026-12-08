@@ -8690,6 +8690,43 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   border: 1px solid rgba(251, 191, 36, 0.42);
 }
 
+.swap-master-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.swap-master-count-badge.is-empty {
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.36);
+}
+
+.swap-master-count-badge.is-low {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.swap-master-count-badge.is-mid {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.45);
+}
+
+.swap-master-count-badge.is-high {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+}
+
 .swap-badge-selected {
   color: #34d399;
   font-weight: 800;
