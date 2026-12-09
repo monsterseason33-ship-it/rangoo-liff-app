@@ -15,7 +15,7 @@
   <link rel="manifest" href="/amin/manifest.json">
   <link rel="icon" type="image/svg+xml"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23050a18'/><path d='M12 44 L18 22 L32 32 L46 22 L52 44 Z' fill='%2338bdf8'/><rect x='12' y='47' width='40' height='5' rx='2.5' fill='%23a855f7'/><circle cx='32' cy='15' r='4' fill='%2334d399'/></svg>">
-  <link rel="stylesheet" href="/amin/styles.css?v=1.6">
+  <link rel="stylesheet" href="/amin/styles.css?v=1.8">
 </head>
 
 <body>
@@ -113,6 +113,11 @@
             <span class="ico-slot" data-ico="cube" data-tone="emerald" data-size="16"></span>
             <span>สต็อกพร้อมขาย</span>
             <span id="nav-badge-lowstock" class="nav-badge amber" style="display:none;">0</span>
+          </button>
+          <button type="button" class="nav-pill" data-tab="disney-devices">
+            <span class="ico-slot" data-ico="devices" data-tone="sky" data-size="16"></span>
+            <span>อุปกรณ์ Disney+</span>
+            <span id="nav-badge-disney" class="nav-badge sky" style="display:none;">0</span>
           </button>
           <button type="button" class="nav-pill" data-tab="requests">
             <span class="ico-slot" data-ico="inboxPlus" data-tone="rose" data-size="16"></span>
@@ -476,6 +481,119 @@
         </div>
       </section>
 
+      <!-- ================================================================= -->
+      <!-- TAB 5: DISNEY+ PASSWORD ACCOUNTS — CUSTOMER DEVICES (READ-ONLY)   -->
+      <!-- ================================================================= -->
+      <section id="tab-disney-devices" class="tab-view" aria-label="ตรวจสอบอุปกรณ์ลูกค้า Disney+ แบบดูอย่างเดียว">
+        <!-- Minimal Header -->
+        <div class="dd-clean-head">
+          <div class="dd-head-brand">
+            <img class="app-logo-img lg dd-brand-logo" src="/stock/logos/disney.jpg" alt="Disney+" loading="lazy" onerror="this.style.display='none'">
+            <div class="dd-head-titles">
+              <div class="dd-title-row">
+                <h2 class="view-title">อุปกรณ์ลูกค้า Disney+</h2>
+                <span class="dd-readonly-badge" title="หน้านี้แสดงข้อมูลเพื่อตรวจสอบเท่านั้น ไม่สามารถแก้ไขข้อมูลได้">
+                  <span class="ico-slot" data-ico="eyeLock" data-tone="cyan" data-size="11"></span>
+                  <span>ดูอย่างเดียว</span>
+                </span>
+              </div>
+              <p class="dd-head-sub">เฉพาะบัญชีหลักที่มีรหัสผ่าน • ภาพรวมอุปกรณ์ระดับบัญชี</p>
+            </div>
+          </div>
+          <button type="button" id="btn-dd-toggle-all" class="dd-ghost-btn" title="กางหรือพับรายชื่อลูกค้าทุกบัญชี">
+            <span class="ico-slot" data-ico="chevronDown" data-tone="slate" data-size="13"></span>
+            <span id="dd-toggle-all-label">กางทั้งหมด</span>
+          </button>
+        </div>
+
+        <!-- Unified Executive Summary Strip (Single Clean Card, Zero Duplication) -->
+        <div class="dd-summary-card">
+          <div class="dd-metrics-row">
+            <div class="dd-metric-cell">
+              <span class="dd-metric-lbl">
+                <span class="ico-slot" data-ico="keyRound" data-tone="sky" data-size="13"></span>
+                <span>บัญชีที่มีรหัส</span>
+              </span>
+              <div class="dd-metric-val-line">
+                <strong id="dd-kpi-accounts" class="dd-metric-num">0</strong>
+                <span id="dd-kpi-accounts-sub" class="dd-metric-sub">ใช้งาน 0</span>
+              </div>
+            </div>
+
+            <div class="dd-metric-cell">
+              <span class="dd-metric-lbl">
+                <span class="ico-slot" data-ico="usersGroup" data-tone="emerald" data-size="13"></span>
+                <span>ลูกค้าผูกสิทธิ์</span>
+              </span>
+              <div class="dd-metric-val-line">
+                <strong id="dd-kpi-customers" class="dd-metric-num">0</strong>
+                <span id="dd-kpi-customers-sub" class="dd-metric-sub">0 / บัญชี</span>
+              </div>
+            </div>
+
+            <div class="dd-metric-cell">
+              <span class="dd-metric-lbl">
+                <span class="ico-slot" data-ico="smartTv" data-tone="amber" data-size="13"></span>
+                <span>สมาร์ททีวี</span>
+              </span>
+              <div class="dd-metric-val-line">
+                <strong id="dd-kpi-tv" class="dd-metric-num is-amber">0</strong>
+                <span id="dd-kpi-tv-sub" class="dd-metric-sub">0 บัญชี</span>
+              </div>
+            </div>
+
+            <div class="dd-metric-cell">
+              <span class="dd-metric-lbl">
+                <span class="ico-slot" data-ico="devices" data-tone="cyan" data-size="13"></span>
+                <span>มือถือ · ไอแพด · PC</span>
+              </span>
+              <div class="dd-metric-val-line">
+                <strong id="dd-kpi-portable" class="dd-metric-num is-sky">0</strong>
+                <span id="dd-kpi-portable-sub" class="dd-metric-sub">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="dd-mix-footer">
+            <div id="dd-global-mix-bar" class="dd-mix-bar-track" role="img" aria-label="กราฟสัดส่วนอุปกรณ์"></div>
+            <div id="dd-global-mix-legend" class="dd-mix-legend"></div>
+          </div>
+        </div>
+
+        <!-- Streamlined Single-Row Filter & Search Bar -->
+        <div class="dd-toolbar">
+          <div class="dd-filter-group" id="dd-filter-chips">
+            <button type="button" class="dd-fchip active" data-dd-filter="all">ทั้งหมด <span id="dd-chip-all">0</span></button>
+            <button type="button" class="dd-fchip" data-dd-filter="tv">มีทีวี <span id="dd-chip-tv">0</span></button>
+            <button type="button" class="dd-fchip" data-dd-filter="mobile">มือถือ <span id="dd-chip-mobile">0</span></button>
+            <button type="button" class="dd-fchip" data-dd-filter="ipad">ไอแพด <span id="dd-chip-ipad">0</span></button>
+            <button type="button" class="dd-fchip" data-dd-filter="pc">คอม <span id="dd-chip-pc">0</span></button>
+            <button type="button" class="dd-fchip" data-dd-filter="multi">รวม/ทุกอุปกรณ์ <span id="dd-chip-multi">0</span></button>
+            <button type="button" class="dd-fchip is-subtle-toggle" data-dd-filter="active_only">ยังไม่หมดอายุ <span id="dd-chip-active">0</span></button>
+          </div>
+          <div class="dd-toolbar-right">
+            <div class="dd-search-wrap">
+              <span class="dd-search-ico ico-slot" data-ico="search" data-tone="slate" data-size="13"></span>
+              <input type="search" id="dd-search-input" class="compact-input dd-search-input" placeholder="ค้นหาอีเมล, ลูกค้า, #ID..." autocomplete="off">
+            </div>
+            <select id="dd-sort-select" class="compact-input dd-sort-select" aria-label="เรียงลำดับบัญชี">
+              <option value="tv_desc">ทีวีมากสุด</option>
+              <option value="customers_desc">ลูกค้ามากสุด</option>
+              <option value="expiry_asc">ใกล้หมดอายุ</option>
+              <option value="email_asc">อีเมล A–Z</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Clean Account-Level Read-Only Cards -->
+        <div id="dd-accounts-grid" class="dd-accounts-grid">
+          <div class="glass-card empty-skeleton">กำลังโหลดข้อมูลอุปกรณ์ลูกค้า Disney+...</div>
+        </div>
+        <div id="dd-load-more-wrap" class="load-more-wrap" style="display:none;">
+          <button type="button" id="btn-dd-load-more" class="dd-ghost-btn">แสดงบัญชีเพิ่มเติม</button>
+        </div>
+      </section>
+
     </main>
 
     <!-- Mobile Bottom Dock Navigation -->
@@ -488,6 +606,11 @@
         <span class="ico-slot mnav-ico" data-ico="cube" data-tone="emerald" data-size="20"></span>
         <span class="mnav-lbl">สต็อก</span>
         <span id="mnav-badge-lowstock" class="mnav-dot amber" style="display:none;">0</span>
+      </button>
+      <button type="button" class="mnav-btn" data-tab="disney-devices">
+        <span class="ico-slot mnav-ico" data-ico="devices" data-tone="sky" data-size="20"></span>
+        <span class="mnav-lbl">Disney+</span>
+        <span id="mnav-badge-disney" class="mnav-dot sky" style="display:none;">0</span>
       </button>
       <button type="button" class="mnav-btn" data-tab="requests">
         <span class="ico-slot mnav-ico" data-ico="inboxPlus" data-tone="rose" data-size="20"></span>
@@ -707,8 +830,8 @@
     </div>
   </div>
 
-  <script src="/amin/icons.js?v=1.0"></script>
-  <script src="/amin/app.js?v=1.6"></script>
+  <script src="/amin/icons.js?v=1.1"></script>
+  <script src="/amin/app.js?v=1.8"></script>
 </body>
 
 </html>

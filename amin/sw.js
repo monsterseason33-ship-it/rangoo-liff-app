@@ -1,4 +1,4 @@
-const CACHE_NAME = 'boss-owner-hub-v7';
+const CACHE_NAME = 'boss-owner-hub-v9';
 const ASSETS = [
   '/amin/',
   '/amin/index.html',

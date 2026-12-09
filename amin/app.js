@@ -26,7 +26,7 @@ const state = {
   lowStockThreshold: parseInt(localStorage.getItem(LS_THRESHOLD_KEY) || "2", 10) || 2,
   soundEnabled: localStorage.getItem(LS_SOUND_KEY) !== "false",
 
-  activeTab: "overview", // overview | stock | requests | issues
+  activeTab: "overview", // overview | stock | disney-devices | requests | issues
   overviewSubTab: "apps", // apps | feed
   salesRange: "today",   // today | yesterday | 7days | month
   salesSearch: "",
@@ -35,6 +35,14 @@ const state = {
   stockFilter: "all",    // all | low | ready | requested
   stockSearch: "",
   expandedStockPkgIds: new Set(),
+
+  disneyDeviceFilter: "all",     // all | active_only | tv | mobile | ipad | pc | multi
+  disneyDeviceSearch: "",
+  disneyDeviceSort: "tv_desc",   // tv_desc | customers_desc | expiry_asc | email_asc
+  disneyExpandedEmails: new Set(),
+  disneyRenderLimit: 24,
+  _disneyAuditCacheFp: "",
+  _disneyAuditCacheData: null,
 
   reqStatusFilter: "active", // active | fulfilled | all
   reqAppFilter: "",          // "" | app_id or normalized app name
@@ -1296,22 +1304,27 @@ function computeReadyStockStats() {
 // ============================================================================
 function renderAllViews(opts = {}) {
   const stockStats = computeReadyStockStats();
+  const disneyAudit = getDisneyDeviceAuditCached();
   const restockReqs = state.requests.filter(r => r.request_type !== "issue");
   const issueReqs = state.requests.filter(r => r.request_type === "issue");
   const activeRestockReqs = restockReqs.filter(r => r.status === "pending" || r.status === "processing");
 
-  updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs);
+  updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs, disneyAudit);
   renderOverviewTab(stockStats, activeRestockReqs, opts);
   renderStockTab(stockStats, opts);
   renderRequestsTab(restockReqs, activeRestockReqs, opts);
   renderIssuesTab(stockStats, issueReqs, opts);
+  if (state.activeTab === "disney-devices") {
+    renderDisneyDevicesTab(disneyAudit, opts);
+  }
   populateOwnerRequestAppSelect();
 }
 
-function updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs) {
+function updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs, disneyAudit = null) {
   const reqCount = activeRestockReqs.length;
   const lowCount = stockStats.lowAppsCount;
   const issueCount = issueReqs.filter(r => r.status !== "fulfilled").length + stockStats.totalBrokenAccounts;
+  const disneyCount = disneyAudit ? disneyAudit.summary.activeMasterAccounts : 0;
 
   const setBadge = (id, count) => {
     const el = document.getElementById(id);
@@ -1328,6 +1341,8 @@ function updateGlobalNavBadges(stockStats, activeRestockReqs, issueReqs) {
   setBadge("mnav-badge-requests", reqCount);
   setBadge("nav-badge-lowstock", lowCount);
   setBadge("mnav-badge-lowstock", lowCount);
+  setBadge("nav-badge-disney", disneyCount);
+  setBadge("mnav-badge-disney", disneyCount);
   setBadge("nav-badge-issues", issueCount);
   setBadge("mnav-badge-issues", issueCount);
 }
@@ -2062,15 +2077,631 @@ function switchTab(tabName) {
 
   // Trigger crisp staggered entrance when switching to a tab
   if (state.hasLoadedOnce && prevTab !== tabName) {
-    const stockStats = computeReadyStockStats();
-    if (tabName === "overview") {
-      const activeReqs = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
-      renderOverviewTab(stockStats, activeReqs, { animateEntrance: true });
-    } else if (tabName === "stock") {
-      renderStockTab(stockStats, { animateEntrance: true });
+    if (tabName === "disney-devices") {
+      renderDisneyDevicesTab(getDisneyDeviceAuditCached(), { animateEntrance: true });
+    } else {
+      const stockStats = computeReadyStockStats();
+      if (tabName === "overview") {
+        const activeReqs = state.requests.filter(r => r.request_type !== "issue" && (r.status === "pending" || r.status === "processing"));
+        renderOverviewTab(stockStats, activeReqs, { animateEntrance: true });
+      } else if (tabName === "stock") {
+        renderStockTab(stockStats, { animateEntrance: true });
+      }
     }
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ============================================================================
+// TAB 5: Disney+ Password Master Accounts — Customer Device Audit (READ-ONLY)
+// Lightweight, memoized O(A + B) aggregation with lazy card roster rendering
+// ============================================================================
+const DISNEY_DEVICE_META = {
+  tv: { key: "tv", label: "สมาร์ททีวี", shortLabel: "ทีวี", icon: "smartTv", tone: "amber", filterKey: "tv" },
+  mobile: { key: "mobile", label: "มือถือ", shortLabel: "มือถือ", icon: "smartphone", tone: "cyan", filterKey: "mobile" },
+  ipad: { key: "ipad", label: "ไอแพด", shortLabel: "ไอแพด", icon: "tablet", tone: "violet", filterKey: "ipad" },
+  pc: { key: "pc", label: "คอมพิวเตอร์", shortLabel: "คอม/PC", icon: "laptop", tone: "sky", filterKey: "pc" },
+  multi_non_tv: { key: "multi_non_tv", label: "มือถือ/iPad/PC", shortLabel: "มือถือ/iPad/PC", icon: "devices", tone: "emerald", filterKey: "multi" },
+  all: { key: "all", label: "ทุกอุปกรณ์", shortLabel: "ทุกอุปกรณ์", icon: "allDevices", tone: "rose", filterKey: "multi" },
+  other: { key: "other", label: "ไม่ระบุอุปกรณ์", shortLabel: "ไม่ระบุ", icon: "globe", tone: "slate", filterKey: "all" }
+};
+
+const DISNEY_DEVICE_ORDER = ["tv", "mobile", "ipad", "pc", "multi_non_tv", "all", "other"];
+let disneyCurrentGroupsByEmail = new Map();
+
+function isDisneyAppRecord(appOrName) {
+  if (!appOrName) return false;
+  if (typeof appOrName === "string") return /disney|hotstar/i.test(appOrName);
+  return /disney|hotstar/i.test(appOrName.name || "") || /disney|hotstar/i.test(appOrName.display_name || "");
+}
+
+function hasRealDisneyPassword(rawPw) {
+  const pw = String(rawPw ?? "").trim();
+  if (pw.length < 2) return false;
+  if (/^[-—–_.\s]+$/.test(pw)) return false;
+  if (/^(?:none|null|undefined|n\/a|na|ไม่มี|ไม่มีรหัส|ไม่มีรหัสผ่าน|ไม่ใช้รหัส|otp|otp\s*only|รับ\s*otp|รับรหัส\s*otp|ใช้\s*otp|login\s*otp)$/i.test(pw)) {
+    return false;
+  }
+  return true;
+}
+
+function extractRawDeviceFromText(rawText) {
+  if (!rawText) return "";
+  const m = String(rawText).match(/(?:อุปกรณ์|device)\s*[:：\-]\s*([^\n\r|]+)/i);
+  return m ? m[1].trim() : "";
+}
+
+function classifyDisneyDevice(bindDevice, rawAccountData, pkgName, accDevice) {
+  const rawCandidate = (bindDevice && String(bindDevice).trim())
+    || extractRawDeviceFromText(rawAccountData)
+    || (pkgName && String(pkgName).trim())
+    || (accDevice && String(accDevice).trim())
+    || "";
+
+  const clean = String(rawCandidate)
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!clean || clean === "-") {
+    return { ...DISNEY_DEVICE_META.other, displayLabel: "ไม่ระบุอุปกรณ์" };
+  }
+
+  if (/ทุกอุปกรณ์|all\s*device/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.all, displayLabel: "ทุกอุปกรณ์" };
+  }
+  if (/(?:สมาร์ททีวี|ทีวี|\btv\b)/i.test(clean) && /(?:pc|คอม)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.tv, displayLabel: "TV / PC" };
+  }
+  if (/(?:สมาร์ททีวี|ทีวี|\btv\b)/i.test(clean) && !/มือถือ/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.tv, displayLabel: "สมาร์ททีวี" };
+  }
+  if (/(?:มือถือ.*(?:แท็บเล็ต|ipad|ไอแพด|pc|คอม)|(?:แท็บเล็ต|ipad|ไอแพด|pc|คอม).*มือถือ)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.multi_non_tv, displayLabel: "มือถือ/iPad/PC" };
+  }
+  if (/(?:ไอแพด|ipad|แท็บเล็ต|tablet)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.ipad, displayLabel: "ไอแพด" };
+  }
+  if (/(?:คอมพิวเตอร์|คอม|\bpc\b|computer|mac|notebook|laptop)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.pc, displayLabel: "คอมพิวเตอร์" };
+  }
+  if (/(?:มือถือ|mobile|phone|iphone|android)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.mobile, displayLabel: "มือถือ" };
+  }
+  if (/(?:ทีวี|\btv\b)/i.test(clean)) {
+    return { ...DISNEY_DEVICE_META.tv, displayLabel: "สมาร์ททีวี" };
+  }
+  return { ...DISNEY_DEVICE_META.other, displayLabel: clean.length > 26 ? `${clean.slice(0, 26)}…` : clean };
+}
+
+function formatThaiShortDate(rawDate) {
+  const d = parseUtcDate(rawDate);
+  if (!d) return "-";
+  const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  return `${d.getDate()} ${months[d.getMonth()]} ${String((d.getFullYear() + 543) % 100).padStart(2, "0")}`;
+}
+
+function computeDisneyDeviceAudit() {
+  const nowMs = Date.now();
+  const disneyAppIds = new Set(
+    (state.apps || []).filter(isDisneyAppRecord).map(a => String(a.id))
+  );
+
+  // 1. Group Disney+ accounts by master email & keep ONLY master accounts that have a real password
+  const rawGroups = new Map();
+  (state.accounts || []).forEach(acc => {
+    if (!acc) return;
+    const isDisney = (acc.app_id && disneyAppIds.has(String(acc.app_id))) || isDisneyAppRecord(acc.app_name);
+    if (!isDisney) return;
+    const emailRaw = String(acc.email || "").trim();
+    const emailKey = emailRaw.toLowerCase();
+    if (!emailKey) return;
+
+    if (!rawGroups.has(emailKey)) {
+      rawGroups.set(emailKey, {
+        emailKey,
+        email: emailRaw,
+        hasPassword: false,
+        screens: [],
+        screenIds: new Set(),
+        earliestCreatedMs: Infinity,
+        latestExpiryMs: null,
+        latestExpiryRaw: null,
+        hasBroken: false,
+        availableScreens: 0,
+        usedScreens: 0
+      });
+    }
+    const g = rawGroups.get(emailKey);
+    if (hasRealDisneyPassword(acc.password)) g.hasPassword = true;
+    g.screens.push(acc);
+    if (acc.id) g.screenIds.add(String(acc.id));
+    if (acc.status === "broken") g.hasBroken = true;
+    else if (acc.status === "available") g.availableScreens += 1;
+    else if (acc.status === "used") g.usedScreens += 1;
+
+    const createdD = parseUtcDate(acc.created_at);
+    if (createdD && createdD.getTime() < g.earliestCreatedMs) {
+      g.earliestCreatedMs = createdD.getTime();
+    }
+    const expD = parseUtcDate(acc.expiry_date);
+    if (expD) {
+      const expMs = expD.getTime();
+      if (g.latestExpiryMs === null || expMs > g.latestExpiryMs) {
+        g.latestExpiryMs = expMs;
+        g.latestExpiryRaw = acc.expiry_date;
+      }
+    }
+  });
+
+  // Retain ONLY password-enabled master accounts & index screenId -> group
+  const passwordGroups = new Map();
+  const screenIdToGroup = new Map();
+  const screenById = new Map();
+  rawGroups.forEach((g, emailKey) => {
+    if (!g.hasPassword) return;
+    passwordGroups.set(emailKey, g);
+    g.screens.forEach(s => {
+      if (s.id) {
+        screenIdToGroup.set(String(s.id), g);
+        screenById.set(String(s.id), s);
+      }
+    });
+  });
+
+  // 2. Attach non-reverted Disney+ customer bindings in single O(B) pass
+  const bindingsByEmail = new Map();
+  const boundScreenIds = new Set();
+
+  (state.bindings || []).forEach(b => {
+    if (!b || b.reverted) return;
+    let targetGroup = null;
+    let linkedScreen = null;
+
+    if (b.account_id && screenIdToGroup.has(String(b.account_id))) {
+      targetGroup = screenIdToGroup.get(String(b.account_id));
+      linkedScreen = screenById.get(String(b.account_id)) || null;
+    } else if (isDisneyAppRecord(b.app_name)) {
+      const raw = String(b.raw_account_data || "");
+      const m = raw.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/i);
+      if (m) {
+        const emKey = m[0].trim().toLowerCase();
+        const candGroup = passwordGroups.get(emKey);
+        if (candGroup) {
+          const bExp = parseUtcDate(b.expiry_date);
+          const cycleOk = !bExp || candGroup.earliestCreatedMs === Infinity || candGroup.earliestCreatedMs <= bExp.getTime();
+          if (cycleOk) targetGroup = candGroup;
+        }
+      }
+    }
+
+    if (!targetGroup) return;
+    if (linkedScreen && linkedScreen.id) boundScreenIds.add(String(linkedScreen.id));
+
+    const dev = classifyDisneyDevice(b.device_type, b.raw_account_data, b.package_name, linkedScreen?.device_type);
+    const custExp = parseUtcDate(b.expiry_date);
+    const custExpMs = custExp ? custExp.getTime() : null;
+    const isExpired = custExpMs !== null && custExpMs <= nowMs;
+    const remDays = custExpMs !== null ? Math.ceil((custExpMs - nowMs) / 86400000) : null;
+
+    let profileName = linkedScreen?.profile_name || "";
+    if (!profileName && b.raw_account_data) {
+      const pm = String(b.raw_account_data).match(/(?:โปรไฟล์|เข้า\s*จอ|จอหมายเลข|จอ)\s*[:：\-]?\s*([^\s\n\r]+)/i);
+      if (pm) profileName = pm[1].startsWith("จอ") ? pm[1] : `จอ ${pm[1]}`;
+    }
+    let displayId = linkedScreen?.display_id || "";
+    if (!displayId && b.raw_account_data) {
+      const dm = String(b.raw_account_data).match(/(?:ID\s*(?:จอ|ฌอ)|ID)\s*[:：\-]?\s*#?(\d+)/i);
+      if (dm) displayId = dm[1];
+    }
+
+    if (!bindingsByEmail.has(targetGroup.emailKey)) bindingsByEmail.set(targetGroup.emailKey, []);
+    bindingsByEmail.get(targetGroup.emailKey).push({
+      id: b.id,
+      customerName: String(b.customer_name || "ไม่ระบุชื่อ").trim(),
+      profileName: profileName || "โปรไฟล์",
+      displayId: displayId ? String(displayId) : "",
+      packageName: String(b.package_name || "").trim(),
+      deviceKey: dev.key,
+      deviceLabel: dev.displayLabel,
+      deviceIcon: dev.icon,
+      deviceTone: dev.tone,
+      expiryRaw: b.expiry_date || null,
+      expiryShort: formatThaiShortDate(b.expiry_date),
+      remDays,
+      isExpired,
+      isExpiringSoon: !isExpired && remDays !== null && remDays <= 3
+    });
+  });
+
+  // Fallback for legacy used screens with customer_id but no customer_bindings record
+  passwordGroups.forEach(g => {
+    g.screens.forEach(s => {
+      if (s.status !== "used" || !s.customer_id || (s.id && boundScreenIds.has(String(s.id)))) return;
+      const dev = classifyDisneyDevice("", "", s.package_name, s.device_type);
+      const exp = parseUtcDate(s.expiry_date);
+      const expMs = exp ? exp.getTime() : null;
+      const isExpired = expMs !== null && expMs <= nowMs;
+      const remDays = expMs !== null ? Math.ceil((expMs - nowMs) / 86400000) : null;
+      if (!bindingsByEmail.has(g.emailKey)) bindingsByEmail.set(g.emailKey, []);
+      bindingsByEmail.get(g.emailKey).push({
+        id: `legacy_${s.id}`,
+        customerName: String(s.customer_id).trim(),
+        profileName: s.profile_name || "โปรไฟล์",
+        displayId: s.display_id ? String(s.display_id) : "",
+        packageName: String(s.package_name || "").trim(),
+        deviceKey: dev.key,
+        deviceLabel: dev.displayLabel,
+        deviceIcon: dev.icon,
+        deviceTone: dev.tone,
+        expiryRaw: s.expiry_date || null,
+        expiryShort: formatThaiShortDate(s.expiry_date),
+        remDays,
+        isExpired,
+        isExpiringSoon: !isExpired && remDays !== null && remDays <= 3
+      });
+    });
+  });
+
+  // 3. Finalize per-account summaries & global totals
+  const globalDeviceCounts = { tv: 0, mobile: 0, ipad: 0, pc: 0, multi_non_tv: 0, all: 0, other: 0 };
+  let activeMasterAccounts = 0;
+  let expiredMasterAccounts = 0;
+  let totalCustomers = 0;
+  let accountsWithTv = 0;
+  let accountsWithMobile = 0;
+  let accountsWithIpad = 0;
+  let accountsWithPc = 0;
+  let accountsWithMulti = 0;
+
+  const accounts = [];
+  passwordGroups.forEach(g => {
+    const customers = (bindingsByEmail.get(g.emailKey) || []).sort((a, b) => {
+      // TV first, then screen number, then customer name
+      const tvDiff = (b.deviceKey === "tv" ? 1 : 0) - (a.deviceKey === "tv" ? 1 : 0);
+      if (tvDiff !== 0) return tvDiff;
+      const na = parseInt((a.profileName || "").match(/\d+/)?.[0] || "99", 10);
+      const nb = parseInt((b.profileName || "").match(/\d+/)?.[0] || "99", 10);
+      if (na !== nb) return na - nb;
+      return a.customerName.localeCompare(b.customerName, "th");
+    });
+
+    const deviceCounts = { tv: 0, mobile: 0, ipad: 0, pc: 0, multi_non_tv: 0, all: 0, other: 0 };
+    let expiredCustCount = 0;
+    customers.forEach(c => {
+      deviceCounts[c.deviceKey] = (deviceCounts[c.deviceKey] || 0) + 1;
+      globalDeviceCounts[c.deviceKey] = (globalDeviceCounts[c.deviceKey] || 0) + 1;
+      if (c.isExpired) expiredCustCount += 1;
+    });
+
+    const masterRemDays = g.latestExpiryMs !== null ? Math.ceil((g.latestExpiryMs - nowMs) / 86400000) : null;
+    const isMasterExpired = g.latestExpiryMs !== null && g.latestExpiryMs <= nowMs;
+    const isMasterExpiring = !isMasterExpired && masterRemDays !== null && masterRemDays <= 3;
+    const masterStatus = g.hasBroken ? "broken" : (isMasterExpired ? "expired" : (isMasterExpiring ? "expiring" : "active"));
+
+    if (isMasterExpired) expiredMasterAccounts += 1;
+    else activeMasterAccounts += 1;
+
+    totalCustomers += customers.length;
+    if (deviceCounts.tv > 0) accountsWithTv += 1;
+    if (deviceCounts.mobile > 0) accountsWithMobile += 1;
+    if (deviceCounts.ipad > 0) accountsWithIpad += 1;
+    if (deviceCounts.pc > 0) accountsWithPc += 1;
+    if (deviceCounts.multi_non_tv > 0 || deviceCounts.all > 0) accountsWithMulti += 1;
+
+    const searchBlob = [
+      g.email,
+      ...customers.map(c => `${c.customerName} ${c.displayId} ${c.profileName} ${c.deviceLabel} ${c.packageName}`)
+    ].join(" ").toLowerCase();
+
+    accounts.push({
+      emailKey: g.emailKey,
+      email: g.email,
+      totalScreens: g.screens.length,
+      availableScreens: g.availableScreens,
+      usedScreens: g.usedScreens,
+      masterExpiryRaw: g.latestExpiryRaw,
+      masterExpiryShort: formatThaiShortDate(g.latestExpiryRaw),
+      masterRemDays,
+      isMasterExpired,
+      masterStatus,
+      totalCustomers: customers.length,
+      expiredCustCount,
+      deviceCounts,
+      customers,
+      searchBlob
+    });
+  });
+
+  return {
+    accounts,
+    summary: {
+      totalMasterAccounts: accounts.length,
+      activeMasterAccounts,
+      expiredMasterAccounts,
+      totalCustomers,
+      accountsWithTv,
+      accountsWithMobile,
+      accountsWithIpad,
+      accountsWithPc,
+      accountsWithMulti,
+      deviceCounts: globalDeviceCounts
+    }
+  };
+}
+
+function getDisneyDeviceAuditCached() {
+  const fp = `${state.lastFingerprint || "init"}::${state.accounts.length}::${state.bindings.length}`;
+  if (state._disneyAuditCacheData && state._disneyAuditCacheFp === fp) {
+    return state._disneyAuditCacheData;
+  }
+  const computed = computeDisneyDeviceAudit();
+  state._disneyAuditCacheFp = fp;
+  state._disneyAuditCacheData = computed;
+  return computed;
+}
+
+function buildDisneyDeviceMixBarHtml(deviceCounts, total) {
+  if (!total || total <= 0) {
+    return `<div class="dd-mix-empty-bar"></div>`;
+  }
+  return DISNEY_DEVICE_ORDER.map(key => {
+    const cnt = deviceCounts[key] || 0;
+    if (cnt <= 0) return "";
+    const pct = Math.max(3, (cnt / total) * 100);
+    const meta = DISNEY_DEVICE_META[key];
+    return `<div class="dd-mix-seg tone-${meta.tone}" style="flex-basis:${pct.toFixed(2)}%; flex-grow:${cnt};" title="${escapeHtml(meta.label)}: ${cnt} เครื่อง (${Math.round((cnt / total) * 100)}%)"></div>`;
+  }).join("");
+}
+
+function buildDisneyAccountRosterHtml(acc, highlightQuery = "") {
+  if (!acc.customers || acc.customers.length === 0) {
+    return `
+      <div class="dd-roster-empty">
+        <span>ยังไม่มีลูกค้าผูกสิทธิ์ในบัญชีนี้</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="dd-roster-list">
+      ${acc.customers.map(c => {
+        const isHit = Boolean(highlightQuery && `${c.customerName} ${c.displayId} ${c.profileName} ${c.deviceLabel}`.toLowerCase().includes(highlightQuery));
+        const expText = c.isExpired
+          ? `<span class="dd-cust-exp is-expired" title="หมดอายุ ${escapeHtml(c.expiryShort)}">หมดอายุ</span>`
+          : (c.remDays !== null
+            ? `<span class="dd-cust-exp ${c.isExpiringSoon ? "is-soon" : "is-ok"}" title="หมดอายุ ${escapeHtml(c.expiryShort)}">${c.remDays} วัน</span>`
+            : `<span class="dd-cust-exp is-muted">—</span>`);
+        const rowTitle = c.packageName ? `${c.customerName} • ${c.packageName}` : c.customerName;
+
+        return `
+          <div class="dd-cust-row${isHit ? " is-hit" : ""}${c.isExpired ? " is-expired-row" : ""}" title="${escapeHtml(rowTitle)}">
+            <div class="dd-cust-left">
+              <span class="dd-prof-col">
+                <span class="dd-prof-label">${escapeHtml(c.profileName)}</span>
+                ${c.displayId ? `<span class="dd-id-hash">#${escapeHtml(c.displayId)}</span>` : ""}
+              </span>
+              <span class="dd-cust-name">${escapeHtml(c.customerName)}</span>
+            </div>
+            <div class="dd-cust-right">
+              <span class="dd-dev-tag tone-${escapeHtml(c.deviceTone)}" title="อุปกรณ์: ${escapeHtml(c.deviceLabel)}">
+                ${ico(c.deviceIcon, c.deviceTone, 13)}
+                <span>${escapeHtml(c.deviceLabel)}</span>
+              </span>
+              ${expText}
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function syncDisneyToggleAllButton(visibleAccounts) {
+  const lblEl = document.getElementById("dd-toggle-all-label");
+  const btnEl = document.getElementById("btn-dd-toggle-all");
+  if (!lblEl || !btnEl) return;
+  const allExpanded = visibleAccounts.length > 0 && visibleAccounts.every(a => state.disneyExpandedEmails.has(a.emailKey));
+  lblEl.textContent = allExpanded ? "พับทั้งหมด" : "กางทั้งหมด";
+  btnEl.classList.toggle("is-expanded-all", allExpanded);
+}
+
+function renderDisneyDevicesTab(auditData, opts = {}) {
+  const data = auditData || getDisneyDeviceAuditCached();
+  const s = data.summary;
+  const dc = s.deviceCounts;
+  const portableTotal = (dc.mobile || 0) + (dc.ipad || 0) + (dc.pc || 0) + (dc.multi_non_tv || 0) + (dc.all || 0);
+  const avgPerAcc = s.totalMasterAccounts > 0 ? (s.totalCustomers / s.totalMasterAccounts).toFixed(1) : "0";
+
+  // 1. Update Executive Summary Strip
+  const setText = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  const tvPct = s.totalCustomers > 0 ? Math.round(((dc.tv || 0) / s.totalCustomers) * 100) : 0;
+  const portablePct = s.totalCustomers > 0 ? Math.round((portableTotal / s.totalCustomers) * 100) : 0;
+
+  setText("dd-kpi-accounts", String(s.totalMasterAccounts));
+  setText("dd-kpi-accounts-sub", s.expiredMasterAccounts > 0 ? `ใช้งาน ${s.activeMasterAccounts} · หมดอายุ ${s.expiredMasterAccounts}` : `ใช้งานอยู่ทั้งหมด`);
+  setText("dd-kpi-customers", s.totalCustomers.toLocaleString("th-TH"));
+  setText("dd-kpi-customers-sub", `เฉลี่ย ${avgPerAcc} / บัญชี`);
+  setText("dd-kpi-tv", String(dc.tv || 0));
+  setText("dd-kpi-tv-sub", `${tvPct}% · ${s.accountsWithTv} บัญชี`);
+  setText("dd-kpi-portable", String(portableTotal));
+  setText("dd-kpi-portable-sub", `${portablePct}% · มือถือ ${dc.mobile || 0} · ไอแพด ${dc.ipad || 0}`);
+
+  // 2. Global Device Mix Bar & Minimalist Inline Legend
+  const mixBarEl = document.getElementById("dd-global-mix-bar");
+  if (mixBarEl) mixBarEl.innerHTML = buildDisneyDeviceMixBarHtml(dc, s.totalCustomers);
+
+  const legendEl = document.getElementById("dd-global-mix-legend");
+  if (legendEl) {
+    legendEl.innerHTML = DISNEY_DEVICE_ORDER.map(key => {
+      const cnt = dc[key] || 0;
+      if (cnt <= 0) return "";
+      const meta = DISNEY_DEVICE_META[key];
+      const pct = s.totalCustomers > 0 ? Math.round((cnt / s.totalCustomers) * 100) : 0;
+      const isActive = state.disneyDeviceFilter === meta.filterKey && meta.filterKey !== "all";
+      return `
+        <button type="button" class="dd-legend-item tone-${meta.tone}${isActive ? " active" : ""}" data-dd-legend-filter="${meta.filterKey}" title="แตะเพื่อกรองเฉพาะ ${escapeHtml(meta.label)}">
+          <span class="dd-legend-dot tone-${meta.tone}"></span>
+          <span class="dd-legend-name">${escapeHtml(meta.label)}</span>
+          <strong class="dd-legend-cnt">${cnt}</strong>
+          <span class="dd-legend-pct">${pct}%</span>
+        </button>
+      `;
+    }).join("") || `<span class="dd-legend-empty">ยังไม่มีข้อมูลอุปกรณ์ที่ผูกสิทธิ์</span>`;
+  }
+
+  // 3. Filter Chip Counts
+  setText("dd-chip-all", String(s.totalMasterAccounts));
+  setText("dd-chip-active", String(s.activeMasterAccounts));
+  setText("dd-chip-tv", String(s.accountsWithTv));
+  setText("dd-chip-mobile", String(s.accountsWithMobile));
+  setText("dd-chip-ipad", String(s.accountsWithIpad));
+  setText("dd-chip-pc", String(s.accountsWithPc));
+  setText("dd-chip-multi", String(s.accountsWithMulti));
+
+  document.querySelectorAll("#dd-filter-chips .dd-fchip").forEach(c => {
+    c.classList.toggle("active", c.dataset.ddFilter === state.disneyDeviceFilter);
+  });
+
+  // 4. Filter + Search + Sort
+  const q = (state.disneyDeviceSearch || "").trim().toLowerCase();
+  let list = data.accounts;
+
+  if (state.disneyDeviceFilter === "active_only") {
+    list = list.filter(a => !a.isMasterExpired);
+  } else if (state.disneyDeviceFilter === "tv") {
+    list = list.filter(a => a.deviceCounts.tv > 0);
+  } else if (state.disneyDeviceFilter === "mobile") {
+    list = list.filter(a => a.deviceCounts.mobile > 0);
+  } else if (state.disneyDeviceFilter === "ipad") {
+    list = list.filter(a => a.deviceCounts.ipad > 0);
+  } else if (state.disneyDeviceFilter === "pc") {
+    list = list.filter(a => a.deviceCounts.pc > 0);
+  } else if (state.disneyDeviceFilter === "multi") {
+    list = list.filter(a => (a.deviceCounts.multi_non_tv + a.deviceCounts.all) > 0);
+  }
+
+  if (q) {
+    list = list.filter(a => a.searchBlob.includes(q));
+  }
+
+  list = [...list].sort((a, b) => {
+    // Active master accounts before expired unless explicitly sorting by email
+    if (state.disneyDeviceSort !== "email_asc" && a.isMasterExpired !== b.isMasterExpired) {
+      return a.isMasterExpired ? 1 : -1;
+    }
+    if (state.disneyDeviceSort === "tv_desc") {
+      return (b.deviceCounts.tv - a.deviceCounts.tv) || (b.totalCustomers - a.totalCustomers) || a.email.localeCompare(b.email);
+    }
+    if (state.disneyDeviceSort === "customers_desc") {
+      return (b.totalCustomers - a.totalCustomers) || (b.deviceCounts.tv - a.deviceCounts.tv) || a.email.localeCompare(b.email);
+    }
+    if (state.disneyDeviceSort === "expiry_asc") {
+      const da = a.masterRemDays === null ? 9999 : a.masterRemDays;
+      const db = b.masterRemDays === null ? 9999 : b.masterRemDays;
+      return (da - db) || (b.totalCustomers - a.totalCustomers);
+    }
+    return a.email.localeCompare(b.email);
+  });
+
+  disneyCurrentGroupsByEmail = new Map(list.map(a => [a.emailKey, a]));
+
+  const gridEl = document.getElementById("dd-accounts-grid");
+  const loadMoreWrap = document.getElementById("dd-load-more-wrap");
+  const loadMoreBtn = document.getElementById("btn-dd-load-more");
+  if (!gridEl) return;
+
+  if (list.length === 0) {
+    gridEl.innerHTML = `
+      <div class="glass-card empty-mini dd-empty-card">
+        ${ico("devices", "slate", 22)}
+        <span>${s.totalMasterAccounts === 0
+          ? "ไม่พบบัญชีหลัก Disney+ ที่มีรหัสผ่านในระบบ"
+          : "ไม่พบบัญชีหลัก Disney+ ที่ตรงกับตัวกรองหรือคำค้นหา"}</span>
+      </div>
+    `;
+    if (loadMoreWrap) loadMoreWrap.style.display = "none";
+    syncDisneyToggleAllButton([]);
+    return;
+  }
+
+  const visible = list.slice(0, state.disneyRenderLimit);
+  const autoExpandForSearch = Boolean(q && q.length >= 2);
+  syncDisneyToggleAllButton(visible);
+
+  gridEl.innerHTML = visible.map((acc, idx) => {
+    const isExpanded = autoExpandForSearch || state.disneyExpandedEmails.has(acc.emailKey);
+    const statusHtml = acc.masterStatus === "broken"
+      ? `<span class="dd-status-inline is-expired">${orb("rose")}<span>มีปัญหา</span></span>`
+      : (acc.masterStatus === "expired"
+        ? `<span class="dd-status-inline is-expired">${orb("rose")}<span>หมดอายุแล้ว</span></span>`
+        : (acc.masterStatus === "expiring"
+          ? `<span class="dd-status-inline is-expiring">${orb("amber")}<span>เหลือ ${acc.masterRemDays} วัน</span></span>`
+          : (acc.masterRemDays !== null
+            ? `<span class="dd-status-inline is-active">${orb("emerald")}<span>เหลือ ${acc.masterRemDays} วัน</span></span>`
+            : `<span class="dd-status-inline is-active">${orb("sky")}<span>ใช้งานอยู่</span></span>`)));
+
+    const devicePillsHtml = DISNEY_DEVICE_ORDER.map(key => {
+      const cnt = acc.deviceCounts[key] || 0;
+      if (cnt <= 0) return "";
+      const meta = DISNEY_DEVICE_META[key];
+      return `
+        <span class="dd-summary-dev-tag tone-${meta.tone}">
+          ${ico(meta.icon, meta.tone, 12)}
+          <span>${escapeHtml(meta.shortLabel)}</span>
+          <strong>${cnt}</strong>
+        </span>
+      `;
+    }).join("") || `<span class="dd-summary-dev-tag tone-slate"><span>ยังไม่มีลูกค้าผูก</span></span>`;
+
+    const metaSubText = `${acc.totalCustomers} คน · ${acc.totalScreens} จอ`;
+    const metaTitle = acc.masterExpiryShort && acc.masterExpiryShort !== "-"
+      ? `หมดอายุบัญชีหลัก: ${acc.masterExpiryShort}`
+      : "";
+
+    return `
+      <article class="dd-account-card${isExpanded ? " is-expanded" : ""}${acc.isMasterExpired ? " is-master-expired" : ""}${opts.animateEntrance ? " stagger-in" : ""}" style="--stagger-i:${Math.min(idx, 10)};" data-dd-email="${escapeHtml(acc.emailKey)}">
+        <button type="button" class="dd-card-head-btn" data-dd-toggle="${escapeHtml(acc.emailKey)}" aria-expanded="${isExpanded ? "true" : "false"}">
+          <div class="dd-card-top-row">
+            <span class="dd-account-email" title="${escapeHtml(acc.email)}">${escapeHtml(acc.email)}</span>
+            <div class="dd-card-right-badges">
+              ${statusHtml}
+              <span class="dd-chevron-wrap" aria-hidden="true">${ico("chevronDown", "slate", 14)}</span>
+            </div>
+          </div>
+
+          <div class="dd-card-overview-row">
+            <div class="dd-card-dev-pills">
+              ${devicePillsHtml}
+            </div>
+            <span class="dd-card-counts" title="${escapeHtml(metaTitle)}">
+              ${metaSubText}${acc.expiredCustCount > 0 ? ` <span class="dd-exp-warn-dot" title="มีลูกค้าหมดอายุค้าง ${acc.expiredCustCount} คน">• ค้าง ${acc.expiredCustCount}</span>` : ""}
+            </span>
+          </div>
+
+          <div class="dd-card-mix-track" aria-hidden="true">
+            ${buildDisneyDeviceMixBarHtml(acc.deviceCounts, acc.totalCustomers)}
+          </div>
+        </button>
+
+        <div class="dd-card-roster-wrap" data-dd-roster-loaded="${isExpanded ? "1" : "0"}">
+          ${isExpanded ? buildDisneyAccountRosterHtml(acc, q) : ""}
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  if (loadMoreWrap && loadMoreBtn) {
+    if (list.length > visible.length) {
+      loadMoreWrap.style.display = "block";
+      loadMoreBtn.textContent = `แสดงเพิ่มอีก ${list.length - visible.length} บัญชี (แสดงอยู่ ${visible.length}/${list.length})`;
+    } else {
+      loadMoreWrap.style.display = "none";
+    }
+  }
 }
 
 function populateOwnerRequestAppSelect(preselectAppId = "") {
@@ -2394,6 +3025,104 @@ function bindEvents() {
     const stockStats = computeReadyStockStats();
     const issueReqs = state.requests.filter(r => r.request_type === "issue");
     renderIssuesTab(stockStats, issueReqs);
+  });
+
+  // Disney+ Password Accounts Device Audit (Tab 5 — Strictly Read-Only)
+  document.getElementById("dd-filter-chips")?.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-dd-filter]");
+    if (!chip) return;
+    state.disneyDeviceFilter = chip.dataset.ddFilter || "all";
+    state.disneyRenderLimit = 24;
+    renderDisneyDevicesTab(getDisneyDeviceAuditCached(), { animateEntrance: true });
+  });
+
+  document.getElementById("dd-global-mix-legend")?.addEventListener("click", (e) => {
+    const pill = e.target.closest("[data-dd-legend-filter]");
+    if (!pill) return;
+    const nextFilter = pill.dataset.ddLegendFilter || "all";
+    state.disneyDeviceFilter = (state.disneyDeviceFilter === nextFilter && nextFilter !== "all") ? "all" : nextFilter;
+    state.disneyRenderLimit = 24;
+    renderDisneyDevicesTab(getDisneyDeviceAuditCached(), { animateEntrance: true });
+  });
+
+  let ddSearchDebounceTimer = null;
+  document.getElementById("dd-search-input")?.addEventListener("input", (e) => {
+    const val = e.target.value;
+    clearTimeout(ddSearchDebounceTimer);
+    ddSearchDebounceTimer = setTimeout(() => {
+      state.disneyDeviceSearch = val;
+      state.disneyRenderLimit = 24;
+      renderDisneyDevicesTab(getDisneyDeviceAuditCached());
+    }, 150);
+  });
+
+  document.getElementById("dd-sort-select")?.addEventListener("change", (e) => {
+    state.disneyDeviceSort = e.target.value || "tv_desc";
+    renderDisneyDevicesTab(getDisneyDeviceAuditCached(), { animateEntrance: true });
+  });
+
+  document.getElementById("btn-dd-toggle-all")?.addEventListener("click", () => {
+    const visibleCards = Array.from(document.querySelectorAll("#dd-accounts-grid .dd-account-card"));
+    if (visibleCards.length === 0) return;
+    const shouldExpand = visibleCards.some(c => !c.classList.contains("is-expanded"));
+    const q = (state.disneyDeviceSearch || "").trim().toLowerCase();
+    visibleCards.forEach(card => {
+      const emailKey = card.dataset.ddEmail;
+      if (!emailKey) return;
+      const rosterEl = card.querySelector(".dd-card-roster-wrap");
+      const headBtn = card.querySelector(".dd-card-head-btn");
+      if (shouldExpand) {
+        state.disneyExpandedEmails.add(emailKey);
+        if (rosterEl && rosterEl.dataset.ddRosterLoaded !== "1") {
+          const accObj = disneyCurrentGroupsByEmail.get(emailKey);
+          if (accObj) rosterEl.innerHTML = buildDisneyAccountRosterHtml(accObj, q);
+          rosterEl.dataset.ddRosterLoaded = "1";
+        }
+        card.classList.add("is-expanded");
+        headBtn?.setAttribute("aria-expanded", "true");
+      } else {
+        state.disneyExpandedEmails.delete(emailKey);
+        card.classList.remove("is-expanded");
+        headBtn?.setAttribute("aria-expanded", "false");
+      }
+    });
+    const visibleModels = visibleCards.map(c => disneyCurrentGroupsByEmail.get(c.dataset.ddEmail)).filter(Boolean);
+    syncDisneyToggleAllButton(visibleModels);
+  });
+
+  // In-place delegated accordion toggle (zero full-grid DOM rebuild!)
+  document.getElementById("dd-accounts-grid")?.addEventListener("click", (e) => {
+    const headBtn = e.target.closest("[data-dd-toggle]");
+    if (!headBtn) return;
+    const emailKey = headBtn.dataset.ddToggle;
+    const card = headBtn.closest(".dd-account-card");
+    if (!emailKey || !card) return;
+
+    const willExpand = !card.classList.contains("is-expanded");
+    const rosterEl = card.querySelector(".dd-card-roster-wrap");
+    if (willExpand) {
+      state.disneyExpandedEmails.add(emailKey);
+      if (rosterEl && rosterEl.dataset.ddRosterLoaded !== "1") {
+        const accObj = disneyCurrentGroupsByEmail.get(emailKey);
+        const q = (state.disneyDeviceSearch || "").trim().toLowerCase();
+        if (accObj) rosterEl.innerHTML = buildDisneyAccountRosterHtml(accObj, q);
+        rosterEl.dataset.ddRosterLoaded = "1";
+      }
+      card.classList.add("is-expanded");
+      headBtn.setAttribute("aria-expanded", "true");
+    } else {
+      state.disneyExpandedEmails.delete(emailKey);
+      card.classList.remove("is-expanded");
+      headBtn.setAttribute("aria-expanded", "false");
+    }
+    const visibleModels = Array.from(document.querySelectorAll("#dd-accounts-grid .dd-account-card"))
+      .map(c => disneyCurrentGroupsByEmail.get(c.dataset.ddEmail)).filter(Boolean);
+    syncDisneyToggleAllButton(visibleModels);
+  });
+
+  document.getElementById("btn-dd-load-more")?.addEventListener("click", () => {
+    state.disneyRenderLimit += 32;
+    renderDisneyDevicesTab(getDisneyDeviceAuditCached());
   });
 
   // Requests Tab Controls

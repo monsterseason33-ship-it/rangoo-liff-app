@@ -121,7 +121,43 @@
       '<path d="M4 16.5L9.5 11L13.2 14.7L20 7.5M20 7.5H14.8M20 7.5V12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
 
     trendDown:
-      '<path d="M4 7.5L9.5 13L13.2 9.3L20 16.5M20 16.5H14.8M20 16.5V11.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+      '<path d="M4 7.5L9.5 13L13.2 9.3L20 16.5M20 16.5H14.8M20 16.5V11.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    devices:
+      '<path d="M13 17H4.5A2 2 0 0 1 2.5 15V6.5A2 2 0 0 1 4.5 4.5H16.5A2 2 0 0 1 18.5 6.5V9" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 20H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="14.5" y="10.2" width="7" height="10.3" rx="1.8" fill="currentColor" fill-opacity="0.26" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="18.2" r="0.8" fill="currentColor"/>',
+
+    smartTv:
+      '<rect x="2.6" y="4.5" width="18.8" height="12.5" rx="2.4" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 20H15.8M12 17V20" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/><path d="M10.3 8.8L14.4 10.8L10.3 12.8V8.8Z" fill="currentColor"/>',
+
+    smartphone:
+      '<rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/><path d="M10.4 5.5H13.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="18" r="1" fill="currentColor"/>',
+
+    tablet:
+      '<rect x="4.5" y="3" width="15" height="18" rx="2.4" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18H13.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+
+    laptop:
+      '<rect x="4.2" y="4.5" width="15.6" height="11" rx="2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8"/><path d="M2.4 18.8H21.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+
+    allDevices:
+      '<rect x="3" y="3.5" width="8" height="7" rx="1.7" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.7"/><rect x="13" y="3.5" width="8" height="7" rx="1.7" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="13.5" width="8" height="7" rx="1.7" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7"/><rect x="13" y="13.5" width="8" height="7" rx="1.7" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.7"/>',
+
+    keyRound:
+      '<circle cx="8.2" cy="12" r="4.2" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.8"/><path d="M12.4 12H20.8M17.2 12V15.4M20.2 12V14.6" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    eyeLock:
+      '<path d="M2.5 12C4.6 7.8 8 5.8 12 5.8C16 5.8 19.4 7.8 21.5 12C19.4 16.2 16 18.2 12 18.2C8 18.2 4.6 16.2 2.5 12Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.8"/>',
+
+    usersGroup:
+      '<circle cx="9.2" cy="8.2" r="3.3" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.75"/><path d="M3.2 19.2C3.9 16 6.2 14.5 9.2 14.5C12.2 14.5 14.5 16 15.2 19.2" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><circle cx="16.2" cy="9.4" r="2.5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.65"/><path d="M16.4 14.6C18.6 14.8 20.2 16.1 20.8 18.6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>',
+
+    chevronDown:
+      '<path d="M6.5 9.2L12 14.8L17.5 9.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    calendar:
+      '<rect x="3.5" y="5" width="17" height="15.5" rx="2.4" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.8H20.5M8 3.2V6.4M16 3.2V6.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+
+    search:
+      '<circle cx="11" cy="11" r="7" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.9"/><path d="M20.2 20.2L16.2 16.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>'
   };
 
   function svgIcon(name, opts) {
