@@ -3867,7 +3867,9 @@ function updateStockFormPackages() {
       if (iconEl) iconEl.textContent = isNetflix ? "🍿" : "🏰";
       if (titleEl) {
         const appTitle = isNetflix ? "Netflix" : "Disney+";
-        titleEl.textContent = `${appTitle} แพ็กเกจอิสระ (ไม่ต้องเลือกแพ็กเกจตอนเพิ่มสต็อก)`;
+        titleEl.textContent = isNetflix
+          ? `Netflix แพ็กเกจ & อุปกรณ์อิสระ (ทุกจอขายได้ทุกอุปกรณ์ — กำหนดตอนผูกสิทธิ์)`
+          : `${appTitle} แพ็กเกจอิสระ (ไม่ต้องเลือกแพ็กเกจตอนเพิ่มสต็อก)`;
       }
       disneyFlexBanner.classList.toggle("netflix-theme", isNetflix);
     }
@@ -3951,11 +3953,18 @@ function renderScreensInputs(count) {
   container.innerHTML = "";
   for (let i = 1; i <= count; i++) {
     const prev = existingRows[i - 1] || null;
-    const isTv = prev && prev.device ? (prev.device === "tv") : (isNetflix ? (i === 5 || i > 4) : false);
+    const isTv = isNetflix ? false : (prev && prev.device ? (prev.device === "tv") : false);
     const isChecked = prev ? prev.enabled : true;
     const profNameVal = (prev && prev.name !== null) ? prev.name : `จอ ${i}`;
     const autoSeqPin = generateScreenNumberPin(i, profNameVal);
     const pinVal = (prev && prev.pin !== null) ? prev.pin : ((!isNetflix && isFlexible) ? autoSeqPin : "");
+
+    const deviceControlHtml = isNetflix
+      ? `<select class="acc-device-type-select" style="display: none;"><option value="" selected>🌐 ทุกอุปกรณ์</option></select><span class="compact-device-any-badge" title="ทุกจอ Netflix ขายได้ทุกอุปกรณ์ — กำหนดอุปกรณ์ตอนผูกสิทธิ์" style="display: inline-flex; align-items: center; justify-content: center; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap;">🌐 ทุกอุปกรณ์</span>`
+      : `<select class="acc-device-type-select prem-select-mini compact-device-select">
+          <option value="mobile" ${isTv ? '' : 'selected'}>📱 มือถือ/PC</option>
+          <option value="tv" ${isTv ? 'selected' : ''}>📺 ทีวี</option>
+        </select>`;
 
     const div = document.createElement("div");
     div.className = "prem-screen-card compact-screen-row";
@@ -3966,10 +3975,7 @@ function renderScreensInputs(count) {
           <span class="screen-row-badge">จอ ${i}</span>
         </label>
         <input type="text" class="acc-profile-input prem-input-mini compact-profile-input" placeholder="ชื่อจอ ${i}" value="${escapeHtml(profNameVal)}">
-        <select class="acc-device-type-select prem-select-mini compact-device-select">
-          <option value="mobile" ${isTv ? '' : 'selected'}>📱 มือถือ/PC</option>
-          <option value="tv" ${isTv ? 'selected' : ''}>📺 ทีวี</option>
-        </select>
+        ${deviceControlHtml}
       </div>
       <div class="compact-screen-pin-row">
         <input type="text" class="acc-pin-input prem-input-mini" placeholder="PIN (ถ้ามี)" value="${escapeHtml(pinVal)}">
@@ -3997,7 +4003,7 @@ function updateAccScreensCompactSummary() {
   const chipsHtml = cards.map((card, idx) => {
     const enabled = card.querySelector(".acc-screen-enable-checkbox")?.checked !== false;
     const name = (card.querySelector(".acc-profile-input")?.value || `จอ ${idx + 1}`).trim();
-    const device = card.querySelector(".acc-device-type-select")?.value || "mobile";
+    const device = card.querySelector(".acc-device-type-select")?.value || "";
     const pin = (card.querySelector(".acc-pin-input")?.value || "").trim();
     if (enabled) activeCount++;
     return `<span class="acc-screen-mini-chip${enabled ? "" : " is-off"}${pin ? " has-pin" : ""}">${escapeHtml(name)}${device === "tv" ? " · TV" : ""}${pin ? ` · ${escapeHtml(pin)}` : ""}</span>`;
@@ -4731,7 +4737,7 @@ function handleQuickPaste() {
     batchMasterConfig.screens_count = defaultScreensCount;
     batchMasterConfig.profiles = [];
     for (let i = 1; i <= defaultScreensCount; i++) {
-      const defaultDevice = isDisneyMulti ? 'mobile' : (isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv'));
+      const defaultDevice = isNetflix ? '' : (isDisneyMulti ? 'mobile' : (i <= 3 ? 'mobile' : 'tv'));
       const defaultPin = isDisneyMulti ? generateScreenNumberPin(i, `จอ ${i}`) : "";
       batchMasterConfig.profiles.push({ name: `จอ ${i}`, pin: defaultPin, device_type: defaultDevice });
     }
@@ -4739,7 +4745,7 @@ function handleQuickPaste() {
     parsedBatchAccounts = multi.map(acc => {
       const profiles = [];
       for (let i = 1; i <= defaultScreensCount; i++) {
-        const defaultDevice = isDisneyMulti ? 'mobile' : (isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv'));
+        const defaultDevice = isNetflix ? '' : (isDisneyMulti ? 'mobile' : (i <= 3 ? 'mobile' : 'tv'));
         const defaultPin = isDisneyMulti ? generateScreenNumberPin(i, `จอ ${i}`) : "";
         profiles.push({ name: `จอ ${i}`, pin: defaultPin, device_type: defaultDevice });
       }
@@ -4870,8 +4876,8 @@ function renderMasterBatchPanelUI(activeAppPackages, isNetflix, isFlexible = fal
       disneyPkgInfo.innerHTML = `
         <span style="font-size: 13px;">${isNetflix ? "🍿" : "🏰"}</span>
         <div style="line-height: 1.25;">
-          <div style="font-weight: 700; color: ${isNetflix ? "#fda4af" : "#38bdf8"}; font-size: 10.5px;">แพ็กเกจอิสระ (${isNetflix ? "Netflix" : "Disney+"})</div>
-          <div style="font-size: 9.5px; color: #94a3b8;">เลือกแพ็กเกจตอนส่งมอบจอ</div>
+          <div style="font-weight: 700; color: ${isNetflix ? "#fda4af" : "#38bdf8"}; font-size: 10.5px;">${isNetflix ? "แพ็กเกจ & อุปกรณ์อิสระ (Netflix)" : "แพ็กเกจอิสระ (Disney+)"}</div>
+          <div style="font-size: 9.5px; color: #94a3b8;">${isNetflix ? "เลือกแพ็กเกจและอุปกรณ์ตอนผูกสิทธิ์" : "เลือกแพ็กเกจตอนส่งมอบจอ"}</div>
         </div>
       `;
     }
@@ -4900,12 +4906,12 @@ function renderMasterBatchPanelUI(activeAppPackages, isNetflix, isFlexible = fal
 
       const newProfiles = [];
       for (let i = 1; i <= newScreensCount; i++) {
-        const defaultDevice = (!isNetflix && isFlexible) ? 'mobile' : (isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv'));
+        const defaultDevice = isNetflix ? '' : ((!isNetflix && isFlexible) ? 'mobile' : (i <= 3 ? 'mobile' : 'tv'));
         const oldProf = batchMasterConfig.profiles[i - 1];
         newProfiles.push({
           name: oldProf?.name || `จอ ${i}`,
           pin: oldProf?.pin || ((!isNetflix && isFlexible) ? generateScreenNumberPin(i, `จอ ${i}`) : ""),
-          device_type: oldProf?.device_type || defaultDevice
+          device_type: isNetflix ? '' : (oldProf?.device_type || defaultDevice)
         });
       }
       batchMasterConfig.profiles = newProfiles;
@@ -5032,15 +5038,19 @@ function renderMasterBatchProfilesUI(isNetflix) {
   if (!container || !batchMasterConfig.profiles) return;
 
   container.innerHTML = batchMasterConfig.profiles.map((prof, pIdx) => {
-    const defaultDevice = prof.device_type || (pIdx >= 4 ? 'tv' : 'mobile');
+    const defaultDevice = isNetflix ? '' : (prof.device_type || (pIdx >= 4 ? 'tv' : 'mobile'));
+    if (isNetflix) prof.device_type = '';
+    const deviceEl = isNetflix
+      ? `<span style="display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap;">🌐 ทุกอุปกรณ์</span>`
+      : `<select class="prem-select master-prof-device" data-prof-idx="${pIdx}" style="margin-bottom:0; font-size: 10px; padding: 2px 4px; height: 24px; border-radius: 5px;">
+          <option value="mobile" ${defaultDevice === 'mobile' ? 'selected' : ''}>📱 มือถือ/PC</option>
+          <option value="tv" ${defaultDevice === 'tv' ? 'selected' : ''}>📺 ทีวี</option>
+        </select>`;
     return `
       <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; align-items: center; background: rgba(0, 0, 0, 0.28); padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.2);">
         <input type="text" class="prem-input master-prof-name" data-prof-idx="${pIdx}" placeholder="ชื่อจอ (เช่น จอ ${pIdx + 1})" value="${escapeHtml(prof.name || '')}" style="margin-bottom:0; font-size: 10px; padding: 3px 6px; height: 24px; border-radius: 5px;">
         <input type="text" class="prem-input master-prof-pin" data-prof-idx="${pIdx}" placeholder="PIN" value="${escapeHtml(prof.pin || '')}" style="margin-bottom:0; font-size: 10px; padding: 3px 6px; height: 24px; border-radius: 5px;">
-        <select class="prem-select master-prof-device" data-prof-idx="${pIdx}" style="margin-bottom:0; font-size: 10px; padding: 2px 4px; height: 24px; border-radius: 5px;">
-          <option value="mobile" ${defaultDevice === 'mobile' ? 'selected' : ''}>📱 มือถือ/PC</option>
-          <option value="tv" ${defaultDevice === 'tv' ? 'selected' : ''}>📺 ทีวี</option>
-        </select>
+        ${deviceEl}
       </div>
     `;
   }).join('');
@@ -5187,7 +5197,7 @@ function renderMultiAccountEditor() {
     batchMasterConfig.screens_count = screensCount;
     batchMasterConfig.profiles = [];
     for (let i = 1; i <= screensCount; i++) {
-      const defaultDevice = isDisney ? 'mobile' : (isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv'));
+      const defaultDevice = isNetflix ? '' : (isDisney ? 'mobile' : (i <= 3 ? 'mobile' : 'tv'));
       const defaultPin = isDisney ? generateScreenNumberPin(i, `จอ ${i}`) : "";
       batchMasterConfig.profiles.push({ name: `จอ ${i}`, pin: defaultPin, device_type: defaultDevice });
     }
@@ -5517,7 +5527,7 @@ function renderMultiAccountCardsOnly() {
           const screensCount = selectedPkg ? (selectedPkg.screens || 1) : 1;
           const newProfiles = [];
           for (let i = 1; i <= screensCount; i++) {
-            const defaultDevice = isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv');
+            const defaultDevice = isNetflix ? '' : (i <= 3 ? 'mobile' : 'tv');
             newProfiles.push({ name: `จอ ${i}`, pin: "", device_type: defaultDevice });
           }
           parsedBatchAccounts[idx].profiles = newProfiles;
@@ -5654,15 +5664,19 @@ function renderCardProfilesWebapp(containerEl, acc, cardIdx, isNetflix) {
     </div>
     <div style="display: flex; flex-direction: column; gap: 4px;">
       ${acc.profiles.map((prof, profIdx) => {
-        const defaultDevice = prof.device_type || (isNetflix && profIdx >= 4 ? 'tv' : 'mobile');
+        const defaultDevice = isNetflix ? '' : (prof.device_type || 'mobile');
+        if (isNetflix) prof.device_type = '';
+        const deviceEl = isNetflix
+          ? `<span style="display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); white-space: nowrap;">🌐 ทุกอุปกรณ์</span>`
+          : `<select class="prem-select card-profile-device" data-card-idx="${cardIdx}" data-prof-idx="${profIdx}" style="margin-bottom:0; font-size: 10px; padding: 2px 4px; height: 24px; border-radius: 5px;">
+              <option value="mobile" ${defaultDevice === 'mobile' ? 'selected' : ''}>📱 มือถือ/PC</option>
+              <option value="tv" ${defaultDevice === 'tv' ? 'selected' : ''}>📺 ทีวี</option>
+            </select>`;
         return `
           <div style="display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; align-items: center; background: rgba(0, 0, 0, 0.25); padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.05);">
             <input type="text" class="prem-input card-profile-name" data-card-idx="${cardIdx}" data-prof-idx="${profIdx}" placeholder="ชื่อจอ (เช่น จอ ${profIdx + 1})" value="${escapeHtml(prof.name || '')}" style="margin-bottom:0; font-size: 10px; padding: 3px 6px; height: 24px; border-radius: 5px;">
             <input type="text" class="prem-input card-profile-pin" data-card-idx="${cardIdx}" data-prof-idx="${profIdx}" placeholder="PIN" value="${escapeHtml(prof.pin || '')}" style="margin-bottom:0; font-size: 10px; padding: 3px 6px; height: 24px; border-radius: 5px;">
-            <select class="prem-select card-profile-device" data-card-idx="${cardIdx}" data-prof-idx="${profIdx}" style="margin-bottom:0; font-size: 10px; padding: 2px 4px; height: 24px; border-radius: 5px;">
-              <option value="mobile" ${defaultDevice === 'mobile' ? 'selected' : ''}>📱 มือถือ/PC</option>
-              <option value="tv" ${defaultDevice === 'tv' ? 'selected' : ''}>📺 ทีวี</option>
-            </select>
+            ${deviceEl}
           </div>
         `;
       }).join('')}
@@ -5740,7 +5754,7 @@ function addNewMultiAccountRow() {
     profiles.push(...JSON.parse(JSON.stringify(batchMasterConfig.profiles)));
   } else {
     for (let i = 1; i <= defaultScreensCount; i++) {
-      const defaultDevice = isDisney ? 'mobile' : (isNetflix ? (i <= 4 ? 'mobile' : 'tv') : (i <= 3 ? 'mobile' : 'tv'));
+      const defaultDevice = isNetflix ? '' : (isDisney ? 'mobile' : (i <= 3 ? 'mobile' : 'tv'));
       const defaultPin = isDisney ? generateScreenNumberPin(i, `จอ ${i}`) : "";
       profiles.push({ name: `จอ ${i}`, pin: defaultPin, device_type: defaultDevice });
     }
@@ -5804,6 +5818,8 @@ async function saveSingleBatchAccount(idx, btnEl) {
 
   const records = [];
   const expiryISO = acc.expiry_date ? new Date(acc.expiry_date).toISOString() : null;
+  const selectedAppSingle = rawApps.find(a => a.id === currentAppId);
+  const isNetflixSingle = isNetflixAppObj(selectedAppSingle);
 
   if (acc.profiles && acc.profiles.length > 0) {
     acc.profiles.forEach((prof, profIdx) => {
@@ -5814,7 +5830,7 @@ async function saveSingleBatchAccount(idx, btnEl) {
         password: acc.password.trim(),
         profile_name: prof.name.trim() || `จอ ${profIdx + 1}`,
         pin_code: prof.pin ? prof.pin.trim() : null,
-        device_type: prof.device_type || "mobile",
+        device_type: isNetflixSingle ? null : (prof.device_type || "mobile"),
         expiry_date: expiryISO,
         status: acc.status || "available",
         supplier_url: acc.otp_url || null,
@@ -5829,7 +5845,7 @@ async function saveSingleBatchAccount(idx, btnEl) {
       password: acc.password.trim(),
       profile_name: "จอ 1",
       pin_code: null,
-      device_type: "mobile",
+      device_type: isNetflixSingle ? null : "mobile",
       expiry_date: expiryISO,
       status: acc.status || "available",
       supplier_url: acc.otp_url || null,
@@ -6908,7 +6924,7 @@ async function quickAddDuplicateProfile() {
   const sendToVerifyQueue = Boolean(document.getElementById("acc-send-to-verify-queue")?.checked);
   const effectiveStatus = (sendToVerifyQueue && rawStatus === "available") ? "pending_verify" : rawStatus;
   const otpUrl = document.getElementById("acc-otp-link")?.value.trim() || baseAcc.supplier_url || null;
-  const defaultDevice = (isNetflixAppObj(selectedAppObj) && nextNum >= 5) ? "tv" : "mobile";
+  const defaultDevice = isNetflixAppObj(selectedAppObj) ? null : "mobile";
 
   if (!confirm(`➕ ยืนยันเพิ่ม "${nextProfileName}" ต่อจากบัญชีเดิม?\n\nแอป: ${appName}\nอีเมล: ${email}\nรหัสผ่าน: ${effectivePassword}`)) {
     return;
@@ -6963,6 +6979,7 @@ async function submitAccountForm() {
   const password = passwordInput ? passwordInput.value.trim() : "";
   const appId = document.getElementById("acc-app-select")?.value;
   const selectedAppObj = rawApps.find(a => a.id === appId);
+  const isNetflixSelected = isNetflixAppObj(selectedAppObj);
   const isFlexibleSelected = isFlexibleStockAppObj(selectedAppObj);
   const packageId = isFlexibleSelected ? null : (document.getElementById("acc-package-select")?.value || null);
   const status = document.getElementById("acc-status")?.value || "available";
@@ -7117,7 +7134,7 @@ async function submitAccountForm() {
             password: acc.password.trim(),
             profile_name: prof.name.trim() || `จอ ${profIdx + 1}`,
             pin_code: prof.pin ? prof.pin.trim() : null,
-            device_type: prof.device_type || "mobile",
+            device_type: isNetflixSelected ? null : (prof.device_type || "mobile"),
             expiry_date: accExpiryISO,
             status: resolveEffectiveStatus(acc.status || status),
             supplier_url: acc.otp_url || otpUrl,
@@ -7132,7 +7149,7 @@ async function submitAccountForm() {
           password: acc.password.trim(),
           profile_name: "จอ 1",
           pin_code: null,
-          device_type: "mobile",
+          device_type: isNetflixSelected ? null : "mobile",
           expiry_date: accExpiryISO,
           status: resolveEffectiveStatus(acc.status || status),
           supplier_url: acc.otp_url || otpUrl,
@@ -7146,7 +7163,7 @@ async function submitAccountForm() {
       const isEnabled = checkboxes[i] ? checkboxes[i].checked : true;
       const profName = (profileInputs[i].value || "").trim() || `จอ ${i + 1}`;
       const pin = pinInputs[i] ? pinInputs[i].value.trim() : null;
-      const dev = deviceSelects[i] ? deviceSelects[i].value : "mobile";
+      const dev = isNetflixSelected ? null : (deviceSelects[i] ? (deviceSelects[i].value || null) : "mobile");
 
       records.push({
         app_id: appId,
@@ -7171,7 +7188,7 @@ async function submitAccountForm() {
         password: password,
         profile_name: "จอ 1",
         pin_code: null,
-        device_type: "mobile",
+        device_type: isNetflixSelected ? null : "mobile",
         expiry_date: expiryISO,
         status: resolveEffectiveStatus(status),
         supplier_url: otpUrl,
@@ -7314,7 +7331,7 @@ function initStockFormEventListeners() {
         batchMasterConfig.screens_count = nextCount;
         batchMasterConfig.profiles = [];
         for (let i = 1; i <= nextCount; i++) {
-          const defDev = isDisneyNew ? "mobile" : (isNetflixNew ? (i <= 4 ? "mobile" : "tv") : (i <= 3 ? "mobile" : "tv"));
+          const defDev = isNetflixNew ? "" : (isDisneyNew ? "mobile" : (i <= 3 ? "mobile" : "tv"));
           const defPin = isDisneyNew ? generateScreenNumberPin(i, `จอ ${i}`) : "";
           batchMasterConfig.profiles.push({ name: `จอ ${i}`, pin: defPin, device_type: defDev });
         }
@@ -10452,11 +10469,15 @@ async function executeRevertBinding(bindingId) {
     // 2. If account linked, update status according to resolution (and restore master package_id if borrowed)
     if (acc) {
       if (resolution.status === "available") {
+        const isNetflixRevert = isNetflixAppObj(b.app_name) || isNetflixAppObj(acc.app_name) || isNetflixAppObj(rawApps.find(a => a.id === acc.app_id));
         const availPatch = {
           status: "available",
           customer_id: null,
           sold_at: null
         };
+        if (isNetflixRevert) {
+          availPatch.device_type = null;
+        }
         if (restorePkg && restorePkg.targetPackageId) {
           availPatch.package_id = restorePkg.targetPackageId;
         }
@@ -10524,9 +10545,11 @@ async function batchRevertExpiredBindings(bindingsToRevert) {
 
     if (resolution.status === "available") {
       const restorePkg = resolveMasterPackageIdForAccount(acc);
+      const isNetflixItem = isNetflixAppObj(sampleBind.app_name) || isNetflixAppObj(acc.app_name) || isNetflixAppObj(rawApps.find(a => a.id === acc.app_id));
       availableAccountUpdates.push({
         id: accId,
-        package_id: restorePkg ? restorePkg.targetPackageId : null
+        package_id: restorePkg ? restorePkg.targetPackageId : null,
+        isNetflix: isNetflixItem
       });
     } else {
       usedAccountUpdates.push({
@@ -10554,6 +10577,7 @@ async function batchRevertExpiredBindings(bindingsToRevert) {
           sold_at: null,
           customer_id: null
         };
+        if (item.isNetflix) patch.device_type = null;
         if (item.package_id) patch.package_id = item.package_id;
         return patchDatabase("accounts", item.id, patch);
       }));
@@ -10872,8 +10896,15 @@ function populateScreenFields(screenObj) {
 
   const deviceSelect = document.getElementById("edit-creds-device");
   if (deviceSelect) {
-    const devVal = edits.deviceType !== undefined ? edits.deviceType : (screenObj.device_type || "mobile");
-    deviceSelect.value = devVal.toLowerCase().includes("tv") || devVal.includes("ทีวี") ? "tv" : "mobile";
+    const devVal = edits.deviceType !== undefined ? edits.deviceType : (screenObj.device_type || "");
+    const devLower = String(devVal || "").toLowerCase();
+    if (!devLower || devLower.includes("ทุก") || devLower === "all") {
+      deviceSelect.value = "";
+    } else if (devLower.includes("tv") || devLower.includes("ทีวี")) {
+      deviceSelect.value = "tv";
+    } else {
+      deviceSelect.value = "mobile";
+    }
   }
 }
 
@@ -11049,8 +11080,12 @@ function openEditCredsModal(bindingId) {
 
   const deviceSelect = document.getElementById("edit-creds-device");
   if (deviceSelect) {
-    const dev = (details.deviceType || "mobile").toLowerCase();
-    deviceSelect.value = dev.includes("tv") || dev.includes("ทีวี") ? "tv" : "mobile";
+    const dev = (details.deviceType || "").toLowerCase();
+    if (!dev || dev.includes("ทุก") || dev === "all") {
+      deviceSelect.value = "";
+    } else {
+      deviceSelect.value = dev.includes("tv") || dev.includes("ทีวี") ? "tv" : "mobile";
+    }
   }
 
   const otpInput = document.getElementById("edit-creds-otp");
@@ -11111,8 +11146,10 @@ async function executeConfirmEditCreds() {
         if (edits.profileName !== undefined && edits.profileName) {
           payload.profile_name = edits.profileName;
         }
-        if (edits.deviceType !== undefined && edits.deviceType) {
-          payload.device_type = edits.deviceType === "tv" ? "สมาร์ททีวี" : "มือถือ / PC";
+        if (edits.deviceType !== undefined) {
+          payload.device_type = !edits.deviceType
+            ? null
+            : (edits.deviceType === "tv" ? "สมาร์ททีวี" : "มือถือ / PC");
         }
 
         await patchDatabase("accounts", s.id, payload);
@@ -11133,8 +11170,10 @@ async function executeConfirmEditCreds() {
     const newPw = (document.getElementById("edit-creds-password")?.value || "").trim();
     const newPin = (document.getElementById("edit-creds-pin")?.value || "").trim();
     const newProfile = (document.getElementById("edit-creds-profile")?.value || "").trim();
-    const newDeviceVal = (document.getElementById("edit-creds-device")?.value || "mobile");
-    const deviceDisplay = newDeviceVal === "tv" ? "📺 สมาร์ททีวี" : "📱 มือถือ / PC";
+    const newDeviceVal = (document.getElementById("edit-creds-device")?.value ?? "mobile");
+    const deviceDisplay = !newDeviceVal
+      ? "🌐 ทุกอุปกรณ์"
+      : (newDeviceVal === "tv" ? "📺 สมาร์ททีวี" : "📱 มือถือ / PC");
     const newOtp = (document.getElementById("edit-creds-otp")?.value || "").trim();
 
     const linkedAcc = b.account_id ? allAccountsList.find(a => a.id === b.account_id) : null;
@@ -12004,8 +12043,6 @@ async function updateSingleAccountPackageAndScreens(appId, email, targetPkgId, t
       }
       existingNumbers.add(nextScreenNum);
 
-      const isTv = isNetflix ? (nextScreenNum > 4) : false;
-
       newRecords.push({
         app_id: appId,
         package_id: targetPkgId,
@@ -12013,7 +12050,7 @@ async function updateSingleAccountPackageAndScreens(appId, email, targetPkgId, t
         password: password,
         profile_name: `จอ ${nextScreenNum}`,
         pin_code: null,
-        device_type: isTv ? "tv" : "mobile",
+        device_type: isNetflix ? null : "mobile",
         expiry_date: expiry,
         status: "available",
         supplier_url: supplierUrl,
@@ -12443,7 +12480,8 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
   if (deviceSelect) {
     const devLower = (deviceType || "").toLowerCase();
     const scrLower = (screenName || "").toLowerCase();
-    const isTv = devLower.includes("tv") || devLower.includes("ทีวี") || scrLower.includes("tv") || (isNetflixApp && /จอ\s*5/.test(screenName || ""));
+    const pkgLower = (pkgName || "").toLowerCase();
+    const isTv = devLower.includes("tv") || devLower.includes("ทีวี") || scrLower.includes("tv");
     if (isDisneyApp) {
       if (isTv) {
         targetDevice = "สมาร์ททีวี";
@@ -12455,8 +12493,14 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
         targetDevice = "มือถือ";
       }
     } else if (isNetflixApp) {
-      const isAll = deviceType && (deviceType.includes("ทุก") || devLower.includes("all"));
-      targetDevice = isTv ? "TV / PC" : (isAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
+      // Netflix profiles are device-agnostic in stock; device is chosen at bind time.
+      // For fresh available screens, ignore legacy per-screen device_type tags (e.g. old จอ 5 = tv).
+      const isFreshAvailableNetflix = !isCoShareMode && targetAcc && targetAcc.status === "available";
+      const pkgWantsTv = /สมาร์ททีวี|ทีวี|\btv\b/.test(pkgLower) && !/มือถือ/.test(pkgLower);
+      const isAll = !isFreshAvailableNetflix && deviceType && (deviceType.includes("ทุก") || devLower.includes("all"));
+      targetDevice = isFreshAvailableNetflix
+        ? (pkgWantsTv ? "TV / PC" : "มือถือ/แท็บเล็ต/PC/iPad")
+        : (isTv ? "TV / PC" : (isAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad"));
     } else {
       targetDevice = "ทุกอุปกรณ์";
     }
@@ -14197,7 +14241,8 @@ async function executeConfirmSendBind() {
       const accPatch = {
         status: "used",
         customer_id: customerName,
-        sold_at: new Date().toISOString()
+        sold_at: new Date().toISOString(),
+        device_type: device
       };
       if (!existingAcc?.expiry_date) {
         accPatch.expiry_date = formattedExpiry;
@@ -17546,7 +17591,8 @@ async function executeConfirmSmartFetch(copyOnly = false) {
       const accPatch = {
         status: "used",
         customer_id: customerName,
-        sold_at: new Date().toISOString()
+        sold_at: new Date().toISOString(),
+        device_type: device
       };
       if (!existingAcc?.expiry_date) {
         accPatch.expiry_date = formattedExpiry;
