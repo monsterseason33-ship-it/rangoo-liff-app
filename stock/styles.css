@@ -8579,13 +8579,12 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
 
 .swap-filter-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   padding: 6px 10px 7px;
   background: rgba(10, 17, 34, 0.92);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .swap-filter-bar::-webkit-scrollbar {
@@ -8633,6 +8632,39 @@ select#wizard-bind-device-select.disney-wizard-device-custom-select option {
   background: rgba(245, 158, 11, 0.2);
   border-color: rgba(251, 191, 36, 0.55);
   box-shadow: 0 0 10px rgba(245, 158, 11, 0.2);
+}
+
+.swap-filter-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+  margin: 0 1px;
+}
+
+@media (max-width: 480px) {
+  .swap-filter-sep {
+    display: none;
+  }
+}
+
+.swap-filter-chip.filter-exact-exp {
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.34);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.swap-filter-chip.filter-exact-exp:hover {
+  color: #ede9fe;
+  border-color: rgba(167, 139, 250, 0.6);
+  background: rgba(139, 92, 246, 0.18);
+}
+
+.swap-filter-chip.filter-exact-exp.active {
+  color: #f5f3ff;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.32), rgba(56, 189, 248, 0.24));
+  border-color: rgba(167, 139, 250, 0.78);
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.32);
 }
 
 .swap-filter-cnt {

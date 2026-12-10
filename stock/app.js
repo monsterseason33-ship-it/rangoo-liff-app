@@ -9532,7 +9532,35 @@ function initTroubleshootingModalListeners() {
 let swapCandidateItems = [];
 let swapCustomSelectInitialized = false;
 let swapOccupancyFilter = "all"; // "all" | "free" | "occupied"
+let swapExactOrPlusOneFilter = false; // true = only master expiry == claim expiry or +1 day (custDiffDays 0 or 1)
 let swapOldScreenStatus = "broken"; // "broken" | "available"
+
+function isSwapItemExactOrPlusOneDay(item) {
+  return Boolean(
+    item &&
+    item.custDiffDays !== null &&
+    item.custDiffDays !== undefined &&
+    (item.custDiffDays === 0 || item.custDiffDays === 1)
+  );
+}
+
+function updateSwapFilterCounts() {
+  const baseForOcc = swapExactOrPlusOneFilter
+    ? swapCandidateItems.filter(isSwapItemExactOrPlusOneDay)
+    : swapCandidateItems;
+  const freeCount = baseForOcc.filter(x => !x.isOccupied).length;
+  const occCount = baseForOcc.length - freeCount;
+  const exactOrPlusOneCount = swapCandidateItems.filter(isSwapItemExactOrPlusOneDay).length;
+
+  const cntAllEl = document.getElementById("swap-cnt-all");
+  const cntFreeEl = document.getElementById("swap-cnt-free");
+  const cntOccEl = document.getElementById("swap-cnt-occupied");
+  const cntExactEl = document.getElementById("swap-cnt-exact-exp");
+  if (cntAllEl) cntAllEl.textContent = String(baseForOcc.length);
+  if (cntFreeEl) cntFreeEl.textContent = String(freeCount);
+  if (cntOccEl) cntOccEl.textContent = String(occCount);
+  if (cntExactEl) cntExactEl.textContent = String(exactOrPlusOneCount);
+}
 
 function updateSwapOldStatusUI() {
   const toggleEl = document.getElementById("swap-old-status-toggle");
@@ -9596,8 +9624,16 @@ function initSwapCustomSelectListeners() {
       const chip = e.target.closest(".swap-filter-chip");
       if (!chip) return;
       haptic();
+      if (chip.dataset.expFilter === "exact_or_plus1") {
+        swapExactOrPlusOneFilter = !swapExactOrPlusOneFilter;
+        chip.classList.toggle("active", swapExactOrPlusOneFilter);
+        chip.setAttribute("aria-pressed", swapExactOrPlusOneFilter ? "true" : "false");
+        updateSwapFilterCounts();
+        renderSwapCustomOptions(searchInput ? searchInput.value : "");
+        return;
+      }
       swapOccupancyFilter = chip.dataset.occFilter || "all";
-      filterBar.querySelectorAll(".swap-filter-chip").forEach(btn => {
+      filterBar.querySelectorAll(".swap-filter-chip[data-occ-filter]").forEach(btn => {
         btn.classList.toggle("active", btn === chip);
       });
       renderSwapCustomOptions(searchInput ? searchInput.value : "");
@@ -9694,7 +9730,10 @@ function buildSwapAccountMeta(acc, b, masterStats = null) {
     : 1;
 
   const now = new Date();
-  const custExp = b.expiry_date ? new Date(b.expiry_date) : null;
+  const claimRefAcc = (!b.expiry_date && b.account_id) ? allAccountsList.find(a => a.id === b.account_id) : null;
+  const custExp = b.expiry_date
+    ? new Date(b.expiry_date)
+    : (claimRefAcc && claimRefAcc.expiry_date ? new Date(claimRefAcc.expiry_date) : null);
   const expDate = acc.expiry_date ? new Date(acc.expiry_date) : null;
   const isExpValid = expDate && !isNaN(expDate.getTime());
   let diffDays = null;
@@ -9889,19 +9928,33 @@ function renderSwapCustomOptions(filterText = "") {
   if (!listEl) return;
 
   const q = (filterText || "").toLowerCase().trim();
-  const byOccupancy = swapCandidateItems.filter(item => {
+  const byExpiry = swapExactOrPlusOneFilter
+    ? swapCandidateItems.filter(isSwapItemExactOrPlusOneDay)
+    : swapCandidateItems;
+
+  const byOccupancy = byExpiry.filter(item => {
     if (swapOccupancyFilter === "free") return !item.isOccupied;
     if (swapOccupancyFilter === "occupied") return item.isOccupied;
     return true;
   });
 
-  const filtered = q
+  let filtered = q
     ? byOccupancy.filter(item => {
         const { acc, appName, pkgName, activeNames } = item;
         const hay = `${appName} ${pkgName} ${acc.email || ""} ${acc.display_id || ""} ${acc.profile_name || ""} ${acc.pin_code || ""} ${(activeNames || []).join(" ")}`.toLowerCase();
         return hay.includes(q);
       })
     : byOccupancy;
+
+  if (swapExactOrPlusOneFilter && filtered.length > 1) {
+    filtered = [...filtered].sort((a, z) => {
+      if (a.custDiffDays !== z.custDiffDays) return a.custDiffDays - z.custDiffDays; // 0 (exact) first, then +1
+      if (a.activeUserCount !== z.activeUserCount) return a.activeUserCount - z.activeUserCount;
+      if (a.accountTotalCustomers !== z.accountTotalCustomers) return a.accountTotalCustomers - z.accountTotalCustomers;
+      if (a.isSamePkg !== z.isSamePkg) return a.isSamePkg ? -1 : 1;
+      return (a.acc.profile_name || "").localeCompare(z.acc.profile_name || "", "th", { numeric: true });
+    });
+  }
 
   if (countEl) {
     countEl.textContent = `${filtered.length} จอ`;
@@ -9910,9 +9963,13 @@ function renderSwapCustomOptions(filterText = "") {
   if (filtered.length === 0) {
     const emptyMsg = swapCandidateItems.length === 0
       ? "📭 ไม่พบบัญชีของแอปนี้ที่พร้อมใช้งานในคลัง"
-      : (swapOccupancyFilter === "free"
-          ? "📭 ไม่มีจอว่างของแอปนี้ (ลองสลับไปดูแท็บ 'จอมีคนใช้' หรือ 'ทั้งหมด')"
-          : "📭 ไม่พบจอที่ตรงกับตัวกรองหรือคำค้นหา");
+      : (swapExactOrPlusOneFilter
+          ? (swapOccupancyFilter === "free"
+              ? "📭 ไม่มีจอว่างที่หมดอายุตรงวันหรือเกิน +1 วัน (ลองสลับไปดูแท็บ 'จอมีคนใช้' หรือ 'ทั้งหมด')"
+              : "📭 ไม่พบโปรไฟล์ที่วันหมดอายุบัญชีหลักตรงวันลูกค้าพอดีหรือเกิน +1 วัน")
+          : (swapOccupancyFilter === "free"
+              ? "📭 ไม่มีจอว่างของแอปนี้ (ลองสลับไปดูแท็บ 'จอมีคนใช้' หรือ 'ทั้งหมด')"
+              : "📭 ไม่พบจอที่ตรงกับตัวกรองหรือคำค้นหา"));
     listEl.innerHTML = `<div class="swap-opt-empty">${emptyMsg}</div>`;
     return;
   }
@@ -10070,14 +10127,20 @@ function openSwapModal(bindingId) {
   if (container) container.classList.remove("open");
   if (trigger) trigger.setAttribute("aria-expanded", "false");
 
-  // Reset occupancy filter to "all" & old screen status to default "broken"
+  // Reset occupancy & expiry filters + old screen status to defaults
   swapOccupancyFilter = "all";
+  swapExactOrPlusOneFilter = false;
   swapOldScreenStatus = "broken";
   updateSwapOldStatusUI();
   if (filterBar) {
-    filterBar.querySelectorAll(".swap-filter-chip").forEach(btn => {
+    filterBar.querySelectorAll(".swap-filter-chip[data-occ-filter]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.occFilter === "all");
     });
+    const exactExpBtn = document.getElementById("swap-filter-exact-exp");
+    if (exactExpBtn) {
+      exactExpBtn.classList.remove("active");
+      exactExpBtn.setAttribute("aria-pressed", "false");
+    }
   }
 
   // Strictly lock to the SAME app and NEVER allow broken/problem, pending_verify, or expired master accounts
@@ -10100,15 +10163,8 @@ function openSwapModal(bindingId) {
 
   swapCandidateItems = displayItems;
 
-  // Update quick-filter counts
-  const freeCount = displayItems.filter(x => !x.isOccupied).length;
-  const occCount = displayItems.length - freeCount;
-  const cntAllEl = document.getElementById("swap-cnt-all");
-  const cntFreeEl = document.getElementById("swap-cnt-free");
-  const cntOccEl = document.getElementById("swap-cnt-occupied");
-  if (cntAllEl) cntAllEl.textContent = String(displayItems.length);
-  if (cntFreeEl) cntFreeEl.textContent = String(freeCount);
-  if (cntOccEl) cntOccEl.textContent = String(occCount);
+  // Update quick-filter counts (occupancy + exact/plus-1-day expiry)
+  updateSwapFilterCounts();
 
   if (select) {
     select.innerHTML = `<option value="">-- เลือกบัญชีจากคลัง (เฉพาะแอปเดียวกัน) --</option>`;

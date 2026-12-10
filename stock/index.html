@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.57">
+  <link rel="stylesheet" href="styles.css?v=2.58">
 </head>
 
 <body>
@@ -706,6 +706,8 @@
                 <button type="button" class="swap-filter-chip active" data-occ-filter="all">ทั้งหมด <span class="swap-filter-cnt" id="swap-cnt-all">0</span></button>
                 <button type="button" class="swap-filter-chip filter-free" data-occ-filter="free">🟢 เฉพาะจอว่าง <span class="swap-filter-cnt" id="swap-cnt-free">0</span></button>
                 <button type="button" class="swap-filter-chip filter-occupied" data-occ-filter="occupied">👥 จอมีคนใช้ <span class="swap-filter-cnt" id="swap-cnt-occupied">0</span></button>
+                <span class="swap-filter-sep" aria-hidden="true"></span>
+                <button type="button" class="swap-filter-chip filter-exact-exp" id="swap-filter-exact-exp" data-exp-filter="exact_or_plus1" aria-pressed="false" title="แสดงเฉพาะโปรไฟล์ที่วันหมดอายุบัญชีหลักตรงกับจอที่กำลังเคลม หรือมากกว่า 1 วัน (0 ถึง +1 วัน)">🎯 ตรงวัน/+1วัน <span class="swap-filter-cnt" id="swap-cnt-exact-exp">0</span></button>
               </div>
               <div id="swap-select-options-list" class="swap-options-list">
                 <!-- Populated dynamically -->
@@ -1992,7 +1994,7 @@
   </button>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=3.10"></script>
+  <script src="app.js?v=3.11"></script>
 </body>
 
 </html>
