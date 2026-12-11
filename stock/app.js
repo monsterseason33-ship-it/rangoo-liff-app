@@ -179,6 +179,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initSmartSync();
   loadData();
   syncScriptStudioTemplatesFromD1();
+  syncCentralShopSettingsFromD1();
 });
 
 function loadSavedShop() {
@@ -474,6 +475,24 @@ function initUIEventListeners() {
     scriptStudioBtn.addEventListener("click", () => {
       haptic();
       openScriptStudioModal();
+    });
+  }
+  const deviceConfigBtn = document.getElementById("btn-open-device-config-modal");
+  if (deviceConfigBtn) {
+    deviceConfigBtn.addEventListener("click", () => {
+      haptic();
+      openDeliveryDeviceConfigModal(activeAppFilter !== "all" ? activeAppFilter : null, null);
+    });
+  }
+  const sendBindDevCfgBtn = document.getElementById("btn-send-bind-open-device-config");
+  if (sendBindDevCfgBtn) {
+    sendBindDevCfgBtn.addEventListener("click", () => {
+      haptic();
+      const ctxAppId = currentSendBindContext ? currentSendBindContext.appId : null;
+      const ctxPkgId = (currentSendBindContext && currentSendBindContext.selectedPkgId && currentSendBindContext.selectedPkgId !== "__CUSTOM__")
+        ? currentSendBindContext.selectedPkgId
+        : null;
+      openDeliveryDeviceConfigModal(ctxAppId, ctxPkgId);
     });
   }
   const toggleStockFormHeaderBtn = document.getElementById("btn-toggle-stock-form-header");
@@ -3534,7 +3553,11 @@ window.selectShop = function(shopId) {
     updateShopBadgeText();
     closeShopModal();
     showToast(`🔄 สลับเป็น "${currentShop.name}" แล้ว`);
+    cachedStudioTemplatesMap = null;
+    cachedCentralShopSettings = null;
     loadData(true);
+    syncScriptStudioTemplatesFromD1();
+    syncCentralShopSettingsFromD1();
   }
 };
 
@@ -12526,39 +12549,46 @@ function openSendBindModal(screenDataset, btnEl = null, options = {}) {
     } catch (e) {}
   }, 100);
 
-  // Set device first:
-  // - Disney+: separates every device (มือถือ | สมาร์ททีวี | ไอแพด | คอมพิวเตอร์)
-  // - Netflix: TV / PC vs มือถือ/แท็บเล็ต/PC/iPad (or ทุกอุปกรณ์ if tagged)
-  // - All other apps: default to "ทุกอุปกรณ์"
+  // Set device buttons & default from unified D1 deliveryDeviceConfig (package override > app config > smart fallback)
   const { isDisney: isDisneyApp, isNetflix: isNetflixApp, defaultsToAllDevices } = resolveAppFlagsForBind(appName, appId);
-  renderDeviceChipsForContainer("send-bind-device-chips", deviceSelect, isDisneyApp, true);
-  let targetDevice = defaultsToAllDevices ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad";
+  const initialAccPkgId = (targetAcc && targetAcc.package_id) ? String(targetAcc.package_id) : null;
+  const resolvedDevCfg = renderDeviceChipsForContainer("send-bind-device-chips", deviceSelect, isDisneyApp, true, appId, initialAccPkgId);
+  let targetDevice = (resolvedDevCfg && resolvedDevCfg.defaultDevice)
+    ? resolvedDevCfg.defaultDevice
+    : (defaultsToAllDevices ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
+
   if (deviceSelect) {
     const devLower = (deviceType || "").toLowerCase();
     const scrLower = (screenName || "").toLowerCase();
     const pkgLower = (pkgName || "").toLowerCase();
     const isTv = devLower.includes("tv") || devLower.includes("ทีวี") || scrLower.includes("tv");
-    if (isDisneyApp) {
-      if (isTv) {
-        targetDevice = "สมาร์ททีวี";
-      } else if (devLower.includes("ipad") || devLower.includes("ไอแพด") || devLower.includes("แท็บเล็ต") || devLower.includes("tablet")) {
-        targetDevice = "ไอแพด";
-      } else if (devLower.includes("pc") || devLower.includes("คอม") || devLower.includes("computer") || devLower.includes("mac") || devLower.includes("notebook")) {
-        targetDevice = "คอมพิวเตอร์";
+    const hasConfiguredCustom = Boolean(resolvedDevCfg && resolvedDevCfg.source !== "default");
+
+    if (!hasConfiguredCustom) {
+      if (isDisneyApp) {
+        if (isTv) {
+          targetDevice = "สมาร์ททีวี";
+        } else if (devLower.includes("ipad") || devLower.includes("ไอแพด") || devLower.includes("แท็บเล็ต") || devLower.includes("tablet")) {
+          targetDevice = "ไอแพด";
+        } else if (devLower.includes("pc") || devLower.includes("คอม") || devLower.includes("computer") || devLower.includes("mac") || devLower.includes("notebook")) {
+          targetDevice = "คอมพิวเตอร์";
+        } else {
+          targetDevice = "มือถือ";
+        }
+      } else if (isNetflixApp) {
+        const isFreshAvailableNetflix = !isCoShareMode && targetAcc && targetAcc.status === "available";
+        const pkgWantsTv = /สมาร์ททีวี|ทีวี|\btv\b/.test(pkgLower) && !/มือถือ/.test(pkgLower);
+        const isAll = !isFreshAvailableNetflix && deviceType && (deviceType.includes("ทุก") || devLower.includes("all"));
+        targetDevice = isFreshAvailableNetflix
+          ? (pkgWantsTv ? "TV / PC" : "มือถือ/แท็บเล็ต/PC/iPad")
+          : (isTv ? "TV / PC" : (isAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad"));
       } else {
-        targetDevice = "มือถือ";
+        targetDevice = "ทุกอุปกรณ์";
       }
-    } else if (isNetflixApp) {
-      // Netflix profiles are device-agnostic in stock; device is chosen at bind time.
-      // For fresh available screens, ignore legacy per-screen device_type tags (e.g. old จอ 5 = tv).
-      const isFreshAvailableNetflix = !isCoShareMode && targetAcc && targetAcc.status === "available";
-      const pkgWantsTv = /สมาร์ททีวี|ทีวี|\btv\b/.test(pkgLower) && !/มือถือ/.test(pkgLower);
-      const isAll = !isFreshAvailableNetflix && deviceType && (deviceType.includes("ทุก") || devLower.includes("all"));
-      targetDevice = isFreshAvailableNetflix
-        ? (pkgWantsTv ? "TV / PC" : "มือถือ/แท็บเล็ต/PC/iPad")
-        : (isTv ? "TV / PC" : (isAll ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad"));
-    } else {
-      targetDevice = "ทุกอุปกรณ์";
+    }
+
+    if (resolvedDevCfg && resolvedDevCfg.buttons.length > 0 && !resolvedDevCfg.buttons.some(b => b.value === targetDevice)) {
+      targetDevice = resolvedDevCfg.defaultDevice || resolvedDevCfg.buttons[0].value;
     }
     deviceSelect.value = targetDevice;
     updateSendBindDeviceUI(targetDevice);
@@ -13633,25 +13663,44 @@ function updateQuickDayChips(selectedDays) {
   });
 }
 
-function renderDeviceChipsForContainer(containerId, selectEl, isDisney, withCheckMark = true) {
+function renderDeviceChipsForContainer(containerId, selectEl, isDisney, withCheckMark = true, appId = null, pkgId = null) {
   const container = document.getElementById(containerId);
-  const options = isDisney
-    ? [
-        { value: "มือถือ", label: "มือถือ", icon: "📱" },
-        { value: "สมาร์ททีวี", label: "สมาร์ททีวี", icon: "📺" },
-        { value: "ไอแพด", label: "ไอแพด", icon: "🍎" },
-        { value: "คอมพิวเตอร์", label: "คอมพิวเตอร์", icon: "💻" }
-      ]
-    : [
-        { value: "มือถือ/แท็บเล็ต/PC/iPad", label: withCheckMark ? "มือถือ/แท็บเล็ต/PC/iPad" : "มือถือ/แท็บเล็ต", icon: "📱" },
-        { value: "TV / PC", label: "TV / PC", icon: "📺" },
-        { value: "ทุกอุปกรณ์", label: "ทุกอุปกรณ์", icon: "🌐" }
-      ];
+  const resolved = (typeof resolveDeliveryDeviceConfig === "function")
+    ? resolveDeliveryDeviceConfig(appId || (isDisney ? { name: "Disney+" } : null), pkgId)
+    : null;
+
+  const options = (resolved && Array.isArray(resolved.buttons) && resolved.buttons.length > 0)
+    ? resolved.buttons.map(b => ({
+        value: b.value,
+        label: b.label,
+        icon: b.icon || guessDeliveryDeviceIcon(b.label)
+      }))
+    : (isDisney
+      ? [
+          { value: "มือถือ", label: "มือถือ", icon: "📱" },
+          { value: "สมาร์ททีวี", label: "สมาร์ททีวี", icon: "📺" },
+          { value: "ไอแพด", label: "ไอแพด", icon: "📲" },
+          { value: "คอมพิวเตอร์", label: "คอมพิวเตอร์", icon: "💻" }
+        ]
+      : [
+          { value: "มือถือ/แท็บเล็ต/PC/iPad", label: withCheckMark ? "มือถือ/แท็บเล็ต/PC/iPad" : "มือถือ/แท็บเล็ต", icon: "📱" },
+          { value: "TV / PC", label: "TV / PC", icon: "📺" },
+          { value: "ทุกอุปกรณ์", label: "ทุกอุปกรณ์", icon: "🌐" }
+        ]);
+
+  const defaultVal = (resolved && resolved.defaultDevice && options.some(o => o.value === resolved.defaultDevice))
+    ? resolved.defaultDevice
+    : (options[0] ? options[0].value : "");
 
   if (container) {
-    container.classList.toggle("is-disney-grid", Boolean(isDisney));
-    container.innerHTML = options.map((opt, idx) => `
-      <button type="button" class="btn-device-chip${idx === 0 ? " active" : ""}" data-device="${escapeHtml(opt.value)}">
+    const isShort4 = options.length === 4 && options.every(o => String(o.label || "").length <= 12);
+    const hasLongLabel = options.some(o => String(o.label || "").length >= 18);
+    container.classList.toggle("is-disney-grid", isShort4);
+    container.classList.toggle("is-count-1", options.length === 1);
+    container.classList.toggle("is-count-2", options.length === 2);
+    container.classList.toggle("is-count-many", (options.length >= 4 && !isShort4) || (options.length >= 3 && hasLongLabel));
+    container.innerHTML = options.map((opt) => `
+      <button type="button" class="btn-device-chip${opt.value === defaultVal ? " active" : ""}" data-device="${escapeHtml(opt.value)}">
         <span class="chip-icon">${opt.icon}</span>
         <span class="chip-label">${escapeHtml(opt.label)}</span>
         ${withCheckMark ? '<span class="chip-check">✓</span>' : ''}
@@ -13660,10 +13709,13 @@ function renderDeviceChipsForContainer(containerId, selectEl, isDisney, withChec
   }
 
   if (selectEl) {
-    selectEl.innerHTML = options.map((opt, idx) =>
-      `<option value="${escapeHtml(opt.value)}"${idx === 0 ? " selected" : ""}>${escapeHtml(opt.value)}</option>`
+    selectEl.innerHTML = options.map((opt) =>
+      `<option value="${escapeHtml(opt.value)}"${opt.value === defaultVal ? " selected" : ""}>${escapeHtml(opt.value)}</option>`
     ).join("");
+    if (defaultVal) selectEl.value = defaultVal;
   }
+
+  return resolved || { buttons: options, defaultDevice: defaultVal, source: "default" };
 }
 
 function syncSendBindExpiryFromDays(daysVal) {
@@ -13957,32 +14009,39 @@ function applySendBindSelectedPackage(pkgId, options = {}) {
     const pkgIsTvOnly = /สมาร์ททีวี|ทีวี|\btv\b/.test(pLower) && !/มือถือ/.test(pLower);
 
     if (deviceSelect) {
-      const currentDev = deviceSelect.value || "";
-      let nextDev = currentDev;
-      if (isDisney) {
-        if (pkgIsTvOnly) {
-          nextDev = "สมาร์ททีวี";
-        } else if (/ไอแพด|ipad/.test(pLower) && !/มือถือ/.test(pLower)) {
-          nextDev = "ไอแพด";
-        } else if ((/คอมพิวเตอร์/.test(pLower) || /คอม|\bpc\b/.test(pLower)) && !/มือถือ|ทีวี|tv/.test(pLower)) {
-          nextDev = "คอมพิวเตอร์";
-        } else if (currentDev === "สมาร์ททีวี" || !currentDev) {
-          nextDev = "มือถือ";
-        }
-      } else if (isNetflix) {
-        if (pkgIsTvOnly) {
-          nextDev = "TV / PC";
-        } else if (/ทุกอุปกรณ์|all/.test(pLower)) {
-          nextDev = "ทุกอุปกรณ์";
+      const prevDev = deviceSelect.value || "";
+      const pkgDevCfg = renderDeviceChipsForContainer("send-bind-device-chips", deviceSelect, isDisney, true, currentSendBindContext.appId, pkg.id);
+      let nextDev = pkgDevCfg && pkgDevCfg.defaultDevice ? pkgDevCfg.defaultDevice : prevDev;
+      if (pkgDevCfg && pkgDevCfg.source === "default") {
+        if (isDisney) {
+          if (pkgIsTvOnly) {
+            nextDev = "สมาร์ททีวี";
+          } else if (/ไอแพด|ipad/.test(pLower) && !/มือถือ/.test(pLower)) {
+            nextDev = "ไอแพด";
+          } else if ((/คอมพิวเตอร์/.test(pLower) || /คอม|\bpc\b/.test(pLower)) && !/มือถือ|ทีวี|tv/.test(pLower)) {
+            nextDev = "คอมพิวเตอร์";
+          } else if (prevDev === "สมาร์ททีวี" || !prevDev) {
+            nextDev = "มือถือ";
+          } else {
+            nextDev = prevDev;
+          }
+        } else if (isNetflix) {
+          if (pkgIsTvOnly) {
+            nextDev = "TV / PC";
+          } else if (/ทุกอุปกรณ์|all/.test(pLower)) {
+            nextDev = "ทุกอุปกรณ์";
+          } else {
+            nextDev = "มือถือ/แท็บเล็ต/PC/iPad";
+          }
         } else {
-          nextDev = "มือถือ/แท็บเล็ต/PC/iPad";
+          nextDev = prevDev || "ทุกอุปกรณ์";
         }
-      } else {
-        // Non-Netflix, non-Disney+ apps default to "ทุกอุปกรณ์" and keep manual user selection
-        nextDev = currentDev || "ทุกอุปกรณ์";
       }
 
-      if (nextDev && nextDev !== currentDev) {
+      if (pkgDevCfg && pkgDevCfg.buttons.length > 0 && !pkgDevCfg.buttons.some(b => b.value === nextDev)) {
+        nextDev = pkgDevCfg.defaultDevice || pkgDevCfg.buttons[0].value;
+      }
+      if (nextDev) {
         deviceSelect.value = nextDev;
         updateSendBindDeviceUI(nextDev);
       }
@@ -18846,7 +18905,7 @@ async function syncScriptStudioTemplatesFromD1() {
       "apikey": currentShop.key,
       "Authorization": `Bearer ${currentShop.key}`
     };
-    const res = await fetch(`${currentShop.url}/rest/v1/quick_replies?id=eq.${encodeURIComponent(SCRIPT_STUDIO_D1_ROW_ID)}`, { headers });
+    const res = await fetch(`${currentShop.url}/rest/v1/quick_replies?id=eq.${encodeURIComponent(SCRIPT_STUDIO_D1_ROW_ID)}&cache=false`, { headers });
     if (!res.ok) return;
     const rows = await res.json();
     if (Array.isArray(rows) && rows.length > 0 && rows[0].message) {
@@ -18855,9 +18914,885 @@ async function syncScriptStudioTemplatesFromD1() {
         saveAllStudioTemplates(parsed);
         console.log("[ScriptStudio] ☁️ Synced templates from Cloudflare D1");
       }
+    } else {
+      saveAllStudioTemplates({});
     }
   } catch (e) {
     console.warn("[ScriptStudio] D1 sync skipped:", e.message || e);
+  }
+}
+
+// ============================================================================
+// ⚙️ CENTRAL D1 SHOP SETTINGS LAYER (Phase 1 — Unified with Chrome Extension)
+//    Stores shop-level settings (payment channels, package compat/floor/order,
+//    sourcing rules, Disney+ scripts, FAQ metadata) in Cloudflare D1 row
+//    __boss_shop_settings_v1__ so Webapp & Extension stay 100% in sync.
+// ============================================================================
+const SHOP_SETTINGS_STORAGE_KEY_PREFIX = "boss_central_shop_settings_v1::";
+const SHOP_SETTINGS_D1_ROW_ID = "__boss_shop_settings_v1__";
+const SHOP_SETTINGS_D1_ROW_TITLE = "__SYSTEM_SHOP_SETTINGS_V1__";
+const SHOP_SETTINGS_SCHEMA_VERSION = 1;
+let cachedCentralShopSettings = null;
+
+function getShopSettingsLocalKey() {
+  const sid = (currentShop && (currentShop.id || currentShop.url)) ? String(currentShop.id || currentShop.url) : "default";
+  return `${SHOP_SETTINGS_STORAGE_KEY_PREFIX}${sid}`;
+}
+
+function createDefaultCentralShopSettings() {
+  return {
+    schemaVersion: SHOP_SETTINGS_SCHEMA_VERSION,
+    updatedAt: "",
+    updatedBy: "",
+    paymentChannels: null,
+    packageCompatibilities: {},
+    packageFloorPrices: {},
+    packageOrderCache: {},
+    appScriptStylesMap: {},
+    packageDeviceTypesMap: {},
+    packageMaxDevicesMap: {},
+    appMaxDevicesMap: {},
+    packageSourcingTypesMap: {},
+    appCategorySourcingMap: {},
+    pkgMappingRules: {},
+    disneyScripts: {},
+    faqMetadata: {},
+    faqCategories: [],
+    faqCategoryKeywords: {},
+    appApiFetchSettingsMap: {},
+    deliveryDeviceConfig: { customDevices: [], byApp: {}, byPackage: {} }
+  };
+}
+
+function normalizeCentralShopSettings(raw) {
+  const base = createDefaultCentralShopSettings();
+  if (!raw || typeof raw !== "object") return base;
+  return {
+    schemaVersion: Number(raw.schemaVersion || SHOP_SETTINGS_SCHEMA_VERSION),
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+    updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy : "",
+    paymentChannels: (raw.paymentChannels && typeof raw.paymentChannels === "object") ? raw.paymentChannels : null,
+    packageCompatibilities: (raw.packageCompatibilities && typeof raw.packageCompatibilities === "object") ? raw.packageCompatibilities : {},
+    packageFloorPrices: (raw.packageFloorPrices && typeof raw.packageFloorPrices === "object") ? raw.packageFloorPrices : {},
+    packageOrderCache: (raw.packageOrderCache && typeof raw.packageOrderCache === "object") ? raw.packageOrderCache : {},
+    appScriptStylesMap: (raw.appScriptStylesMap && typeof raw.appScriptStylesMap === "object") ? raw.appScriptStylesMap : {},
+    packageDeviceTypesMap: (raw.packageDeviceTypesMap && typeof raw.packageDeviceTypesMap === "object") ? raw.packageDeviceTypesMap : {},
+    packageMaxDevicesMap: (raw.packageMaxDevicesMap && typeof raw.packageMaxDevicesMap === "object") ? raw.packageMaxDevicesMap : {},
+    appMaxDevicesMap: (raw.appMaxDevicesMap && typeof raw.appMaxDevicesMap === "object") ? raw.appMaxDevicesMap : {},
+    packageSourcingTypesMap: (raw.packageSourcingTypesMap && typeof raw.packageSourcingTypesMap === "object") ? raw.packageSourcingTypesMap : {},
+    appCategorySourcingMap: (raw.appCategorySourcingMap && typeof raw.appCategorySourcingMap === "object") ? raw.appCategorySourcingMap : {},
+    pkgMappingRules: (raw.pkgMappingRules && typeof raw.pkgMappingRules === "object") ? raw.pkgMappingRules : {},
+    disneyScripts: (raw.disneyScripts && typeof raw.disneyScripts === "object") ? raw.disneyScripts : {},
+    faqMetadata: (raw.faqMetadata && typeof raw.faqMetadata === "object") ? raw.faqMetadata : {},
+    faqCategories: Array.isArray(raw.faqCategories) ? raw.faqCategories : [],
+    faqCategoryKeywords: (raw.faqCategoryKeywords && typeof raw.faqCategoryKeywords === "object") ? raw.faqCategoryKeywords : {},
+    appApiFetchSettingsMap: (raw.appApiFetchSettingsMap && typeof raw.appApiFetchSettingsMap === "object") ? raw.appApiFetchSettingsMap : {},
+    deliveryDeviceConfig: normalizeDeliveryDeviceConfig(raw.deliveryDeviceConfig)
+  };
+}
+
+// --- Unified Delivery Device Picker Config (Synced via D1 __boss_shop_settings_v1__) ---
+const BUILTIN_DELIVERY_DEVICES = [
+  { name: "มือถือ", icon: "📱" },
+  { name: "ไอโฟน", icon: "🍎" },
+  { name: "ไอแพด", icon: "📲" },
+  { name: "แท็บเล็ต", icon: "📟" },
+  { name: "คอมพิวเตอร์", icon: "💻" },
+  { name: "PC", icon: "🖥️" },
+  { name: "TV", icon: "📺" },
+  { name: "สมาร์ททีวี", icon: "📺" },
+  { name: "ทุกอุปกรณ์", icon: "🌐" }
+];
+
+const DELIVERY_DEVICE_PRESET_COMBOS = [
+  { label: "ทุกอุปกรณ์", icon: "🌐", members: ["ทุกอุปกรณ์"] },
+  { label: "มือถือ/ไอโฟน/ไอแพด/แท็บเล็ต", icon: "📱", members: ["มือถือ", "ไอโฟน", "ไอแพด", "แท็บเล็ต"] },
+  { label: "มือถือ/แท็บเล็ต/PC/iPad", icon: "📱", members: ["มือถือ", "แท็บเล็ต", "PC", "iPad"] },
+  { label: "TV/PC", icon: "📺", members: ["TV", "PC"] },
+  { label: "สมาร์ททีวี", icon: "📺", members: ["สมาร์ททีวี"] }
+];
+
+function guessDeliveryDeviceIcon(label = "") {
+  const s = String(label || "").toLowerCase();
+  if (!s) return "📱";
+  if (/ทุกอุปกรณ์|all/i.test(s)) return "🌐";
+  const hasTv = /ทีวี|\btv\b|โทรทัศน์|apple\s*tv|กล่อง/i.test(s);
+  const hasMob = /มือถือ|ไอโฟน|iphone|phone|mobile|แท็บเล็ต|tablet/i.test(s);
+  const hasIpad = /ไอแพด|ipad/i.test(s);
+  const hasPc = /คอม|\bpc\b|mac|notebook|laptop/i.test(s);
+  if (hasTv && !hasMob) return "📺";
+  if (hasIpad && !hasMob && !hasTv && !hasPc) return "📲";
+  if (hasPc && !hasMob && !hasTv) return "💻";
+  if (/ไอโฟน|iphone/i.test(s) && !/มือถือ|แท็บเล็ต/i.test(s)) return "🍎";
+  return "📱";
+}
+
+function normalizeDeliveryDeviceButton(btn, idx = 0) {
+  if (!btn) return null;
+  if (typeof btn === "string") {
+    const label = btn.trim();
+    if (!label) return null;
+    return {
+      id: `devbtn_${idx}`,
+      label,
+      value: label,
+      icon: guessDeliveryDeviceIcon(label),
+      members: label.split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean)
+    };
+  }
+  const label = String(btn.label || btn.value || "").trim();
+  if (!label) return null;
+  const members = Array.isArray(btn.members) && btn.members.length > 0
+    ? btn.members.map(m => String(m || "").trim()).filter(Boolean)
+    : label.split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
+  return {
+    id: String(btn.id || `devbtn_${idx}`),
+    label,
+    value: String(btn.value || label).trim(),
+    icon: String(btn.icon || guessDeliveryDeviceIcon(label)).trim() || "📱",
+    members
+  };
+}
+
+function normalizeDeliveryDeviceScopeEntry(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const rawBtns = Array.isArray(entry.buttons) ? entry.buttons : [];
+  const seen = new Set();
+  const buttons = [];
+  rawBtns.forEach((b, idx) => {
+    const norm = normalizeDeliveryDeviceButton(b, idx);
+    if (!norm) return;
+    const key = norm.value.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    buttons.push(norm);
+  });
+  const defaultDevice = typeof entry.defaultDevice === "string" ? entry.defaultDevice.trim() : "";
+  if (buttons.length === 0 && !defaultDevice) return null;
+  return { buttons, defaultDevice };
+}
+
+function normalizeDeliveryDeviceConfig(raw) {
+  const out = { customDevices: [], byApp: {}, byPackage: {} };
+  if (!raw || typeof raw !== "object") return out;
+  if (Array.isArray(raw.customDevices)) {
+    const seen = new Set();
+    raw.customDevices.forEach(item => {
+      const name = (typeof item === "string" ? item : (item && item.name)) || "";
+      const clean = String(name).trim();
+      if (!clean || seen.has(clean.toLowerCase())) return;
+      seen.add(clean.toLowerCase());
+      out.customDevices.push({
+        name: clean,
+        icon: (typeof item === "object" && item && item.icon) ? String(item.icon).trim() : guessDeliveryDeviceIcon(clean)
+      });
+    });
+  }
+  if (raw.byApp && typeof raw.byApp === "object") {
+    Object.entries(raw.byApp).forEach(([k, v]) => {
+      const norm = normalizeDeliveryDeviceScopeEntry(v);
+      if (k && norm) out.byApp[String(k)] = norm;
+    });
+  }
+  if (raw.byPackage && typeof raw.byPackage === "object") {
+    Object.entries(raw.byPackage).forEach(([k, v]) => {
+      const norm = normalizeDeliveryDeviceScopeEntry(v);
+      if (k && norm) out.byPackage[String(k)] = norm;
+    });
+  }
+  return out;
+}
+
+function getDeliveryDeviceCatalog() {
+  const cfg = loadCentralShopSettings().deliveryDeviceConfig || { customDevices: [] };
+  const map = new Map();
+  BUILTIN_DELIVERY_DEVICES.forEach(d => map.set(d.name.toLowerCase(), { ...d, isCustom: false }));
+  (cfg.customDevices || []).forEach(d => {
+    const k = d.name.toLowerCase();
+    if (!map.has(k)) map.set(k, { name: d.name, icon: d.icon || guessDeliveryDeviceIcon(d.name), isCustom: true });
+  });
+  return Array.from(map.values());
+}
+
+function buildBuiltinDeliveryDeviceFallback(appObj, pkgObj) {
+  const appNameStr = String((appObj && (appObj.name || appObj.display_name)) || "").toLowerCase();
+  const pkgNameStr = String((pkgObj && pkgObj.name) || "").toLowerCase();
+  const isDisney = appNameStr.includes("disney");
+  const isNetflix = appNameStr.includes("netflix");
+  const pkgIsTvOnly = /สมาร์ททีวี|ทีวี|\btv\b/.test(pkgNameStr) && !/มือถือ/.test(pkgNameStr);
+
+  if (isDisney) {
+    let def = "มือถือ";
+    if (pkgIsTvOnly) def = "สมาร์ททีวี";
+    else if (/ไอแพด|ipad/.test(pkgNameStr) && !/มือถือ/.test(pkgNameStr)) def = "ไอแพด";
+    else if ((/คอมพิวเตอร์/.test(pkgNameStr) || /คอม|\bpc\b/.test(pkgNameStr)) && !/มือถือ|ทีวี|tv/.test(pkgNameStr)) def = "คอมพิวเตอร์";
+    return {
+      buttons: [
+        normalizeDeliveryDeviceButton({ label: "มือถือ", icon: "📱" }, 0),
+        normalizeDeliveryDeviceButton({ label: "สมาร์ททีวี", icon: "📺" }, 1),
+        normalizeDeliveryDeviceButton({ label: "ไอแพด", icon: "📲" }, 2),
+        normalizeDeliveryDeviceButton({ label: "คอมพิวเตอร์", icon: "💻" }, 3)
+      ],
+      defaultDevice: def
+    };
+  }
+
+  const stdButtons = [
+    normalizeDeliveryDeviceButton({ label: "มือถือ/แท็บเล็ต/PC/iPad", icon: "📱" }, 0),
+    normalizeDeliveryDeviceButton({ label: "TV / PC", icon: "📺" }, 1),
+    normalizeDeliveryDeviceButton({ label: "ทุกอุปกรณ์", icon: "🌐" }, 2)
+  ];
+  if (isNetflix) {
+    const def = pkgIsTvOnly ? "TV / PC" : (/ทุกอุปกรณ์|all/.test(pkgNameStr) ? "ทุกอุปกรณ์" : "มือถือ/แท็บเล็ต/PC/iPad");
+    return { buttons: stdButtons, defaultDevice: def };
+  }
+  return { buttons: stdButtons, defaultDevice: "ทุกอุปกรณ์" };
+}
+
+function resolveDeliveryDeviceConfig(appOrId, pkgOrId = null) {
+  const appObj = (appOrId && typeof appOrId === "object")
+    ? appOrId
+    : ((appOrId && Array.isArray(rawApps)) ? rawApps.find(a => String(a.id) === String(appOrId)) : null);
+  const pkgObj = (pkgOrId && typeof pkgOrId === "object")
+    ? pkgOrId
+    : ((pkgOrId && Array.isArray(rawPackages)) ? rawPackages.find(p => String(p.id) === String(pkgOrId)) : null);
+
+  const appId = appObj ? String(appObj.id || "") : (typeof appOrId === "string" ? appOrId : "");
+  const pkgId = pkgObj ? String(pkgObj.id || "") : (typeof pkgOrId === "string" ? pkgOrId : "");
+
+  const settings = loadCentralShopSettings();
+  const cfg = normalizeDeliveryDeviceConfig(settings.deliveryDeviceConfig);
+  const pkgEntry = pkgId ? (cfg.byPackage[pkgId] || null) : null;
+  const appEntry = appId ? (cfg.byApp[appId] || null) : null;
+  const fallback = buildBuiltinDeliveryDeviceFallback(appObj, pkgObj);
+
+  const buttons = (pkgEntry && pkgEntry.buttons.length > 0)
+    ? pkgEntry.buttons
+    : ((appEntry && appEntry.buttons.length > 0) ? appEntry.buttons : fallback.buttons);
+
+  const hasBtn = (val) => Boolean(val && buttons.some(b => b.value === val));
+  let defaultDevice = "";
+  if (pkgEntry && hasBtn(pkgEntry.defaultDevice)) {
+    defaultDevice = pkgEntry.defaultDevice;
+  } else if (appEntry && hasBtn(appEntry.defaultDevice)) {
+    defaultDevice = appEntry.defaultDevice;
+  } else if (hasBtn(fallback.defaultDevice)) {
+    defaultDevice = fallback.defaultDevice;
+  } else if (buttons.length > 0) {
+    defaultDevice = buttons[0].value;
+  }
+
+  return {
+    buttons,
+    defaultDevice: defaultDevice || "ทุกอุปกรณ์",
+    source: (pkgEntry && (pkgEntry.buttons.length > 0 || pkgEntry.defaultDevice))
+      ? "package"
+      : ((appEntry && (appEntry.buttons.length > 0 || appEntry.defaultDevice)) ? "app" : "default")
+  };
+}
+
+function openDeliveryDeviceConfigModal(initialAppId = null, initialPkgId = null) {
+  const existing = document.getElementById("boss-device-config-modal");
+  if (existing) existing.remove();
+
+  const appsList = Array.isArray(rawApps) ? rawApps : [];
+  if (appsList.length === 0) {
+    showToast("⚠️ ยังไม่มีรายชื่อแอปในระบบครับ", "warning");
+    return;
+  }
+
+  let draftConfig = JSON.parse(JSON.stringify(
+    normalizeDeliveryDeviceConfig(loadCentralShopSettings().deliveryDeviceConfig)
+  ));
+  let selectedAppId = (initialAppId && appsList.some(a => String(a.id) === String(initialAppId)))
+    ? String(initialAppId)
+    : String(appsList[0].id);
+  let scopeMode = initialPkgId ? "package" : "app"; // "app" | "package"
+  let selectedPkgId = initialPkgId ? String(initialPkgId) : "";
+  let pickedCatalogDevices = [];
+  let customLabelDraft = "";
+
+  const getAppObj = () => appsList.find(a => String(a.id) === String(selectedAppId)) || appsList[0];
+  const getAppPkgs = () => (Array.isArray(rawPackages) ? rawPackages : [])
+    .filter(p => String(p.app_id) === String(selectedAppId))
+    .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+
+  const ensureSelectedPkg = () => {
+    const pkgs = getAppPkgs();
+    if (pkgs.length === 0) {
+      selectedPkgId = "";
+      return null;
+    }
+    if (!selectedPkgId || !pkgs.some(p => String(p.id) === String(selectedPkgId))) {
+      selectedPkgId = String(pkgs[0].id);
+    }
+    return pkgs.find(p => String(p.id) === String(selectedPkgId)) || pkgs[0];
+  };
+
+  const getCurrentWorkingEntry = () => {
+    const appObj = getAppObj();
+    if (scopeMode === "package") {
+      const pkgObj = ensureSelectedPkg();
+      if (pkgObj && draftConfig.byPackage[pkgObj.id]) {
+        return { entry: draftConfig.byPackage[pkgObj.id], isCustom: true, isInherited: false };
+      }
+      if (draftConfig.byApp[selectedAppId]) {
+        return { entry: JSON.parse(JSON.stringify(draftConfig.byApp[selectedAppId])), isCustom: false, isInherited: true };
+      }
+      const fb = buildBuiltinDeliveryDeviceFallback(appObj, pkgObj);
+      return { entry: fb, isCustom: false, isInherited: true };
+    }
+    if (draftConfig.byApp[selectedAppId]) {
+      return { entry: draftConfig.byApp[selectedAppId], isCustom: true, isInherited: false };
+    }
+    const fb = buildBuiltinDeliveryDeviceFallback(appObj, null);
+    return { entry: fb, isCustom: false, isInherited: true };
+  };
+
+  const ensureMutableEntry = () => {
+    const appObj = getAppObj();
+    if (scopeMode === "package") {
+      const pkgObj = ensureSelectedPkg();
+      if (!pkgObj) return null;
+      if (!draftConfig.byPackage[pkgObj.id]) {
+        const seed = draftConfig.byApp[selectedAppId]
+          ? JSON.parse(JSON.stringify(draftConfig.byApp[selectedAppId]))
+          : buildBuiltinDeliveryDeviceFallback(appObj, pkgObj);
+        draftConfig.byPackage[pkgObj.id] = seed;
+      }
+      return draftConfig.byPackage[pkgObj.id];
+    }
+    if (!draftConfig.byApp[selectedAppId]) {
+      draftConfig.byApp[selectedAppId] = buildBuiltinDeliveryDeviceFallback(appObj, null);
+    }
+    return draftConfig.byApp[selectedAppId];
+  };
+
+  const getCatalogList = () => {
+    const map = new Map();
+    BUILTIN_DELIVERY_DEVICES.forEach(d => map.set(d.name.toLowerCase(), { ...d, isCustom: false }));
+    (draftConfig.customDevices || []).forEach(d => {
+      const k = d.name.toLowerCase();
+      if (!map.has(k)) map.set(k, { name: d.name, icon: d.icon || guessDeliveryDeviceIcon(d.name), isCustom: true });
+    });
+    return Array.from(map.values());
+  };
+
+  const overlay = document.createElement("div");
+  overlay.id = "boss-device-config-modal";
+  overlay.className = "devcfg-overlay";
+  document.body.appendChild(overlay);
+
+  const addButtonToCurrentScope = (labelRaw, membersArr = null) => {
+    const cleanLabel = String(labelRaw || "").trim();
+    if (!cleanLabel) {
+      showToast("⚠️ กรุณาเลือกอุปกรณ์หรือพิมพ์ชื่อปุ่มก่อนครับ", "warning");
+      return;
+    }
+    const target = ensureMutableEntry();
+    if (!target) return;
+    const exists = target.buttons.some(b => b.value.toLowerCase() === cleanLabel.toLowerCase());
+    if (exists) {
+      showToast(`ℹ️ มีปุ่ม "${cleanLabel}" อยู่แล้วครับ`, "warning");
+      return;
+    }
+    const newBtn = normalizeDeliveryDeviceButton({
+      id: `devbtn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: cleanLabel,
+      value: cleanLabel,
+      icon: guessDeliveryDeviceIcon(cleanLabel),
+      members: Array.isArray(membersArr) && membersArr.length > 0 ? membersArr : cleanLabel.split(/\s*\/\s*/).filter(Boolean)
+    });
+    target.buttons.push(newBtn);
+    if (!target.defaultDevice || !target.buttons.some(b => b.value === target.defaultDevice)) {
+      target.defaultDevice = newBtn.value;
+    }
+    pickedCatalogDevices = [];
+    customLabelDraft = "";
+    renderModal();
+  };
+
+  const renderModal = () => {
+    const appObj = getAppObj();
+    const pkgs = getAppPkgs();
+    const activePkgObj = scopeMode === "package" ? ensureSelectedPkg() : null;
+    const { entry, isCustom, isInherited } = getCurrentWorkingEntry();
+    const activeBtns = Array.isArray(entry.buttons) ? entry.buttons : [];
+    const activeDefault = (entry.defaultDevice && activeBtns.some(b => b.value === entry.defaultDevice))
+      ? entry.defaultDevice
+      : (activeBtns[0] ? activeBtns[0].value : "");
+
+    const catalog = getCatalogList();
+    const combinedPreview = customLabelDraft || pickedCatalogDevices.join("/");
+
+    const appPillsHtml = appsList.map(a => {
+      const aid = String(a.id);
+      const hasCfg = Boolean(draftConfig.byApp[aid] || (rawPackages || []).some(p => String(p.app_id) === aid && draftConfig.byPackage[p.id]));
+      const cleanName = String(a.display_name || a.name || "App").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").trim() || a.name;
+      return `
+        <button type="button" class="devcfg-app-pill ${aid === selectedAppId ? "active" : ""}" data-devcfg-app="${escapeHtml(aid)}">
+          <span>${escapeHtml(cleanName)}</span>
+          ${hasCfg ? `<span class="devcfg-dot-custom" title="มีการตั้งค่าปุ่มอุปกรณ์เฉพาะแล้ว"></span>` : ""}
+        </button>
+      `;
+    }).join("");
+
+    const pkgSelectHtml = pkgs.length === 0
+      ? `<div style="font-size:11.5px; color:#94a3b8;">แอปนี้ยังไม่มีแพ็กเกจ</div>`
+      : `
+        <div class="devcfg-pkg-row">
+          <select id="devcfg-pkg-select" class="devcfg-pkg-select">
+            ${pkgs.map(p => {
+              const hasOverride = Boolean(draftConfig.byPackage[p.id]);
+              return `<option value="${escapeHtml(p.id)}" ${String(p.id) === String(selectedPkgId) ? "selected" : ""}>${hasOverride ? "★ " : ""}${escapeHtml(p.name)} (฿${Number(p.price || 0).toLocaleString()})</option>`;
+            }).join("")}
+          </select>
+          ${activePkgObj && draftConfig.byPackage[activePkgObj.id] ? `
+            <button type="button" id="devcfg-reset-pkg-btn" class="devcfg-add-btn is-secondary" style="height:34px; font-size:11px;">↩️ ใช้ค่าเดียวกับแอป</button>
+          ` : ""}
+        </div>
+      `;
+
+    const activeListHtml = activeBtns.length === 0
+      ? `<div style="font-size:11.5px; color:#fca5a5; padding:8px; text-align:center;">กรุณาเพิ่มปุ่มอุปกรณ์อย่างน้อย 1 ปุ่มด้านล่างครับ</div>`
+      : activeBtns.map((b, idx) => {
+          const isDef = b.value === activeDefault;
+          return `
+            <div class="devcfg-btn-row ${isDef ? "is-default" : ""}">
+              <div class="devcfg-btn-main">
+                <span style="font-size:15px;">${escapeHtml(b.icon || "📱")}</span>
+                <span class="devcfg-btn-label">${escapeHtml(b.label)}</span>
+              </div>
+              <div class="devcfg-btn-actions">
+                <button type="button" class="devcfg-star-btn ${isDef ? "is-default" : ""}" data-set-default="${idx}" title="ตั้งเป็นอุปกรณ์เริ่มต้นตอนเปิดหน้าส่งมอบ">
+                  ${isDef ? "★ ค่าเริ่มต้น" : "☆ ตั้งค่าเริ่มต้น"}
+                </button>
+                <button type="button" class="devcfg-mini-ico-btn" data-move-up="${idx}" ${idx === 0 ? "disabled" : ""} title="เลื่อนขึ้น">↑</button>
+                <button type="button" class="devcfg-mini-ico-btn" data-move-down="${idx}" ${idx === activeBtns.length - 1 ? "disabled" : ""} title="เลื่อนลง">↓</button>
+                <button type="button" class="devcfg-mini-ico-btn is-del" data-remove-btn="${idx}" title="ลบปุ่มนี้">✕</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+    const catalogHtml = catalog.map(d => {
+      const isPicked = pickedCatalogDevices.includes(d.name);
+      return `
+        <button type="button" class="devcfg-cat-chip ${isPicked ? "is-picked" : ""}" data-cat-dev="${escapeHtml(d.name)}" title="แตะเพื่อเลือก (เลือกหลายตัวเพื่อรวมเป็นปุ่มเดียว)">
+          <span>${escapeHtml(d.icon || "📱")}</span>
+          <span>${escapeHtml(d.name)}</span>
+          ${d.isCustom ? `<span class="devcfg-cat-del" data-del-custom-dev="${escapeHtml(d.name)}" title="ลบอุปกรณ์นี้ออกจากคลัง">×</span>` : ""}
+        </button>
+      `;
+    }).join("");
+
+    const presetsHtml = DELIVERY_DEVICE_PRESET_COMBOS.map(p => `
+      <button type="button" class="devcfg-preset-pill" data-preset-label="${escapeHtml(p.label)}">
+        + ${escapeHtml(p.icon)} ${escapeHtml(p.label)}
+      </button>
+    `).join("");
+
+    const previewChipsHtml = activeBtns.map(b => `
+      <span class="devcfg-preview-chip ${b.value === activeDefault ? "is-default" : ""}">
+        <span>${escapeHtml(b.icon || "📱")}</span>
+        <span>${escapeHtml(b.label)}</span>
+        ${b.value === activeDefault ? `<span style="color:#fde68a; font-size:10px;">★</span>` : ""}
+      </span>
+    `).join("");
+
+    const statusBadgeText = scopeMode === "package"
+      ? (isCustom ? "★ กำหนดเฉพาะแพ็กเกจนี้" : "ใช้ค่าเดียวกับแอป (แก้เพื่อแยกเฉพาะแพ็กเกจ)")
+      : (isCustom ? "✓ ตั้งค่าเฉพาะแอปนี้แล้ว" : "ใช้ค่ามาตรฐานระบบ (แก้เพื่อปรับแต่ง)");
+
+    overlay.innerHTML = `
+      <div class="devcfg-shell">
+        <div class="devcfg-header">
+          <div class="devcfg-title-group">
+            <div class="devcfg-icon-badge">📱</div>
+            <div>
+              <div class="devcfg-title">ตั้งค่าปุ่มอุปกรณ์ & อุปกรณ์เริ่มต้น</div>
+              <div class="devcfg-sub">ตั้งค่าจุดเดียวบน Webapp — ซิงค์ทันทีทั้งหน้าส่งมอบ Webapp และปุ่มส่งมอบใต้บอลลูนในส่วนขยาย</div>
+            </div>
+          </div>
+          <button type="button" id="devcfg-close-btn" class="studio-close-btn" title="ปิด">✕</button>
+        </div>
+
+        <div class="devcfg-body">
+          <!-- 1. App & Scope Selector -->
+          <div class="devcfg-card">
+            <div class="devcfg-card-title">
+              <span>1️⃣ เลือกแอปและระดับการตั้งค่า</span>
+              <span class="devcfg-status-pill ${isInherited ? "is-inherited" : ""}">${escapeHtml(statusBadgeText)}</span>
+            </div>
+            <div class="devcfg-app-strip">${appPillsHtml}</div>
+            <div class="devcfg-scope-tabs">
+              <button type="button" class="devcfg-scope-btn ${scopeMode === "app" ? "active" : ""}" data-devcfg-scope="app">📱 ค่าเริ่มต้นของแอป (${escapeHtml(appObj.display_name || appObj.name)})</button>
+              <button type="button" class="devcfg-scope-btn ${scopeMode === "package" ? "active" : ""}" data-devcfg-scope="package">📦 เจาะจงรายแพ็กเกจ (${pkgs.length})</button>
+            </div>
+            ${scopeMode === "package" ? pkgSelectHtml : ""}
+          </div>
+
+          <!-- 2. Active Delivery Buttons & Default Star -->
+          <div class="devcfg-card">
+            <div class="devcfg-card-title">
+              <span>2️⃣ ปุ่มอุปกรณ์ที่จะแสดงตอนส่งมอบ (${activeBtns.length} ปุ่ม)</span>
+              ${scopeMode === "app" && draftConfig.byApp[selectedAppId] ? `<button type="button" id="devcfg-reset-app-btn" class="devcfg-mini-ico-btn" style="width:auto; padding:0 8px; font-size:10px;">↩️ คืนค่าเริ่มต้น</button>` : ""}
+            </div>
+            <div class="devcfg-active-list">${activeListHtml}</div>
+            <div style="font-size:10.5px; color:#94a3b8;">👁️ ตัวอย่างปุ่มที่จะขึ้นตอนกดส่งมอบ (ดาว ★ คืออุปกรณ์ที่ถูกเลือกให้อัตโนมัติ):</div>
+            <div class="devcfg-preview-strip">${previewChipsHtml || '<span style="font-size:11px; color:#64748b;">ยังไม่มีปุ่ม</span>'}</div>
+          </div>
+
+          <!-- 3. Build Single or Combined Device Button + Add Custom Device -->
+          <div class="devcfg-card">
+            <div class="devcfg-card-title">
+              <span>3️⃣ เพิ่มปุ่มเดี่ยว หรือ ติ๊กหลายอุปกรณ์เพื่อรวมในปุ่มเดียว</span>
+              ${pickedCatalogDevices.length > 0 ? `<button type="button" id="devcfg-clear-picked" class="devcfg-mini-ico-btn" style="width:auto; padding:0 8px; font-size:10px;">ล้างที่เลือก (${pickedCatalogDevices.length})</button>` : ""}
+            </div>
+            <div class="devcfg-catalog-chips">${catalogHtml}</div>
+
+            <div class="devcfg-builder-bar">
+              <input type="text" id="devcfg-combined-label-input" class="devcfg-input" value="${escapeHtml(combinedPreview)}" placeholder="แตะอุปกรณ์ด้านบนเพื่อรวม (เช่น มือถือ/ไอโฟน/ไอแพด/แท็บเล็ต) หรือพิมพ์ชื่อปุ่มเอง...">
+              <button type="button" id="devcfg-add-built-btn" class="devcfg-add-btn">
+                ${pickedCatalogDevices.length >= 2 ? `➕ เพิ่มปุ่มรวม (${pickedCatalogDevices.length})` : "➕ เพิ่มปุ่มนี้"}
+              </button>
+            </div>
+
+            <div style="font-size:10.5px; color:#94a3b8;">⚡ ปุ่มรวมยอดนิยม (แตะเพื่อเพิ่มทันที):</div>
+            <div class="devcfg-presets-row">${presetsHtml}</div>
+
+            <div style="border-top: 1px dashed rgba(148,163,184,0.2); padding-top: 10px; margin-top: 2px;">
+              <div style="font-size:11px; font-weight:700; color:#cbd5e1; margin-bottom:6px;">✨ เพิ่มอุปกรณ์ใหม่เข้าคลัง (ใช้ได้กับทุกแอปและทุกแพ็กเกจ)</div>
+              <div class="devcfg-builder-bar">
+                <input type="text" id="devcfg-new-custom-dev-input" class="devcfg-input" placeholder="เช่น Apple TV, กล่องแอนดรอยด์, PlayStation, MacBook...">
+                <button type="button" id="devcfg-add-custom-dev-btn" class="devcfg-add-btn is-secondary">➕ เพิ่มเข้าคลัง</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="devcfg-footer">
+          <span style="font-size:11px; color:#94a3b8;">☁️ บันทึกลง Cloudflare D1 • ส่วนขยายซิงค์อัตโนมัติ</span>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="devcfg-cancel-btn" class="studio-footer-btn">ปิด</button>
+            <button type="button" id="devcfg-save-btn" class="studio-footer-btn primary">💾 บันทึก & ซิงค์ทั้งหมด</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Bindings
+    overlay.querySelector("#devcfg-close-btn")?.addEventListener("click", () => overlay.remove());
+    overlay.querySelector("#devcfg-cancel-btn")?.addEventListener("click", () => overlay.remove());
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
+
+    overlay.querySelectorAll("[data-devcfg-app]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        selectedAppId = btn.dataset.devcfgApp;
+        selectedPkgId = "";
+        pickedCatalogDevices = [];
+        customLabelDraft = "";
+        renderModal();
+      });
+    });
+
+    overlay.querySelectorAll("[data-devcfg-scope]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        scopeMode = btn.dataset.devcfgScope;
+        pickedCatalogDevices = [];
+        customLabelDraft = "";
+        renderModal();
+      });
+    });
+
+    overlay.querySelector("#devcfg-pkg-select")?.addEventListener("change", (e) => {
+      selectedPkgId = e.target.value;
+      pickedCatalogDevices = [];
+      customLabelDraft = "";
+      renderModal();
+    });
+
+    overlay.querySelector("#devcfg-reset-pkg-btn")?.addEventListener("click", () => {
+      if (activePkgObj && draftConfig.byPackage[activePkgObj.id]) {
+        delete draftConfig.byPackage[activePkgObj.id];
+        showToast("↩️ คืนค่าแพ็กเกจนี้ให้ใช้ปุ่มเดียวกับแอปแล้ว");
+        renderModal();
+      }
+    });
+
+    overlay.querySelector("#devcfg-reset-app-btn")?.addEventListener("click", () => {
+      if (draftConfig.byApp[selectedAppId]) {
+        delete draftConfig.byApp[selectedAppId];
+        showToast("↩️ คืนค่าเริ่มต้นของแอปนี้แล้ว");
+        renderModal();
+      }
+    });
+
+    overlay.querySelectorAll("[data-set-default]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        const idx = parseInt(btn.dataset.setDefault, 10);
+        const target = ensureMutableEntry();
+        if (target && target.buttons[idx]) {
+          target.defaultDevice = target.buttons[idx].value;
+          renderModal();
+        }
+      });
+    });
+
+    overlay.querySelectorAll("[data-move-up]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.moveUp, 10);
+        const target = ensureMutableEntry();
+        if (target && idx > 0 && idx < target.buttons.length) {
+          const tmp = target.buttons[idx - 1];
+          target.buttons[idx - 1] = target.buttons[idx];
+          target.buttons[idx] = tmp;
+          renderModal();
+        }
+      });
+    });
+
+    overlay.querySelectorAll("[data-move-down]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.moveDown, 10);
+        const target = ensureMutableEntry();
+        if (target && idx >= 0 && idx < target.buttons.length - 1) {
+          const tmp = target.buttons[idx + 1];
+          target.buttons[idx + 1] = target.buttons[idx];
+          target.buttons[idx] = tmp;
+          renderModal();
+        }
+      });
+    });
+
+    overlay.querySelectorAll("[data-remove-btn]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.removeBtn, 10);
+        const target = ensureMutableEntry();
+        if (!target || !target.buttons[idx]) return;
+        if (target.buttons.length <= 1) {
+          showToast("⚠️ ต้องมีปุ่มอุปกรณ์อย่างน้อย 1 ปุ่มครับ", "warning");
+          return;
+        }
+        const removed = target.buttons.splice(idx, 1)[0];
+        if (removed && target.defaultDevice === removed.value) {
+          target.defaultDevice = target.buttons[0] ? target.buttons[0].value : "";
+        }
+        renderModal();
+      });
+    });
+
+    overlay.querySelectorAll("[data-del-custom-dev]").forEach(delEl => {
+      delEl.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const delName = delEl.dataset.delCustomDev;
+        draftConfig.customDevices = (draftConfig.customDevices || []).filter(d => d.name !== delName);
+        pickedCatalogDevices = pickedCatalogDevices.filter(n => n !== delName);
+        renderModal();
+      });
+    });
+
+    overlay.querySelectorAll("[data-cat-dev]").forEach(chip => {
+      chip.addEventListener("click", () => {
+        haptic();
+        const devName = chip.dataset.catDev;
+        if (pickedCatalogDevices.includes(devName)) {
+          pickedCatalogDevices = pickedCatalogDevices.filter(n => n !== devName);
+        } else {
+          pickedCatalogDevices.push(devName);
+        }
+        customLabelDraft = pickedCatalogDevices.join("/");
+        renderModal();
+      });
+    });
+
+    overlay.querySelector("#devcfg-clear-picked")?.addEventListener("click", () => {
+      pickedCatalogDevices = [];
+      customLabelDraft = "";
+      renderModal();
+    });
+
+    const combinedInput = overlay.querySelector("#devcfg-combined-label-input");
+    combinedInput?.addEventListener("input", () => {
+      customLabelDraft = combinedInput.value;
+    });
+    combinedInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addButtonToCurrentScope(combinedInput.value, pickedCatalogDevices);
+      }
+    });
+
+    overlay.querySelector("#devcfg-add-built-btn")?.addEventListener("click", () => {
+      haptic();
+      const val = combinedInput ? combinedInput.value : combinedPreview;
+      addButtonToCurrentScope(val, pickedCatalogDevices);
+    });
+
+    overlay.querySelectorAll("[data-preset-label]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        addButtonToCurrentScope(btn.dataset.presetLabel);
+      });
+    });
+
+    const newCustomInput = overlay.querySelector("#devcfg-new-custom-dev-input");
+    const doAddCustomCatalogDevice = () => {
+      const val = (newCustomInput ? newCustomInput.value : "").trim();
+      if (!val) return;
+      const catalogNow = getCatalogList();
+      if (!catalogNow.some(d => d.name.toLowerCase() === val.toLowerCase())) {
+        draftConfig.customDevices.push({ name: val, icon: guessDeliveryDeviceIcon(val) });
+      }
+      if (!pickedCatalogDevices.includes(val)) pickedCatalogDevices.push(val);
+      customLabelDraft = pickedCatalogDevices.join("/");
+      renderModal();
+    };
+    overlay.querySelector("#devcfg-add-custom-dev-btn")?.addEventListener("click", () => {
+      haptic();
+      doAddCustomCatalogDevice();
+    });
+    newCustomInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        doAddCustomCatalogDevice();
+      }
+    });
+
+    overlay.querySelector("#devcfg-save-btn")?.addEventListener("click", async (e) => {
+      const saveBtn = e.currentTarget;
+      saveBtn.disabled = true;
+      saveBtn.textContent = "⏳ กำลังซิงค์ลง D1...";
+      const ok = await saveCentralShopSettingsToD1({ deliveryDeviceConfig: draftConfig }, { updatedBy: "webapp" });
+      if (ok) {
+        showToast("✅ บันทึกตั้งค่าอุปกรณ์ลง D1 สำเร็จ! (ซิงค์ทั้ง Webapp & ส่วนขยายแล้ว)");
+        // Live-refresh open Send-Bind modal if currently visible
+        const sendBindModal = document.getElementById("modal-send-bind-screen");
+        if (sendBindModal && sendBindModal.style.display !== "none" && currentSendBindContext) {
+          const curPkgId = (currentSendBindContext.selectedPkgId && currentSendBindContext.selectedPkgId !== "__CUSTOM__")
+            ? currentSendBindContext.selectedPkgId
+            : null;
+          const devSel = document.getElementById("send-bind-device");
+          const resolvedNow = renderDeviceChipsForContainer(
+            "send-bind-device-chips",
+            devSel,
+            isDisneyAppObj(currentSendBindContext.appName),
+            true,
+            currentSendBindContext.appId,
+            curPkgId
+          );
+          if (devSel && resolvedNow && resolvedNow.defaultDevice) {
+            devSel.value = resolvedNow.defaultDevice;
+            updateSendBindDeviceUI(resolvedNow.defaultDevice);
+          }
+        }
+        overlay.remove();
+      } else {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 บันทึก & ซิงค์ทั้งหมด";
+        showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
+      }
+    });
+  };
+
+  renderModal();
+}
+
+function loadCentralShopSettings() {
+  if (cachedCentralShopSettings && typeof cachedCentralShopSettings === "object") {
+    return cachedCentralShopSettings;
+  }
+  try {
+    const raw = localStorage.getItem(getShopSettingsLocalKey());
+    cachedCentralShopSettings = normalizeCentralShopSettings(raw ? JSON.parse(raw) : null);
+    return cachedCentralShopSettings;
+  } catch (e) {
+    cachedCentralShopSettings = createDefaultCentralShopSettings();
+    return cachedCentralShopSettings;
+  }
+}
+
+function saveCentralShopSettingsLocal(settingsObj) {
+  cachedCentralShopSettings = normalizeCentralShopSettings(settingsObj);
+  try {
+    localStorage.setItem(getShopSettingsLocalKey(), JSON.stringify(cachedCentralShopSettings));
+  } catch (e) {
+    console.warn("[ShopSettings] localStorage save error:", e);
+  }
+  return cachedCentralShopSettings;
+}
+
+async function syncCentralShopSettingsFromD1() {
+  try {
+    if (!currentShop || !currentShop.url) return null;
+    const headers = {
+      "apikey": currentShop.key,
+      "Authorization": `Bearer ${currentShop.key}`
+    };
+    const res = await fetch(`${currentShop.url}/rest/v1/quick_replies?id=eq.${encodeURIComponent(SHOP_SETTINGS_D1_ROW_ID)}&cache=false`, { headers });
+    if (!res.ok) return loadCentralShopSettings();
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length > 0 && rows[0].message) {
+      const parsed = JSON.parse(rows[0].message);
+      if (parsed && typeof parsed === "object") {
+        const normalized = saveCentralShopSettingsLocal(parsed);
+        console.log("[ShopSettings] ☁️ Synced central shop settings from Cloudflare D1");
+        return normalized;
+      }
+    }
+    return loadCentralShopSettings();
+  } catch (e) {
+    console.warn("[ShopSettings] D1 sync skipped:", e.message || e);
+    return loadCentralShopSettings();
+  }
+}
+
+async function saveCentralShopSettingsToD1(partialOrFullObj, opts = {}) {
+  const current = loadCentralShopSettings();
+  const merged = saveCentralShopSettingsLocal({
+    ...(opts.replace ? {} : current),
+    ...(partialOrFullObj && typeof partialOrFullObj === "object" ? partialOrFullObj : {}),
+    schemaVersion: SHOP_SETTINGS_SCHEMA_VERSION,
+    updatedAt: new Date().toISOString(),
+    updatedBy: opts.updatedBy || "webapp"
+  });
+  if (!currentShop || !currentShop.url) return false;
+  const headers = {
+    "apikey": currentShop.key,
+    "Authorization": `Bearer ${currentShop.key}`,
+    "Content-Type": "application/json"
+  };
+  const payloadStr = JSON.stringify(merged);
+  try {
+    const patchRes = await fetch(`${currentShop.url}/rest/v1/quick_replies?id=eq.${encodeURIComponent(SHOP_SETTINGS_D1_ROW_ID)}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        title: SHOP_SETTINGS_D1_ROW_TITLE,
+        message: payloadStr
+      })
+    });
+    if (patchRes.ok) {
+      const updated = await patchRes.json().catch(() => []);
+      if (Array.isArray(updated) && updated.length > 0) return true;
+    }
+    const postRes = await fetch(`${currentShop.url}/rest/v1/quick_replies`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: SHOP_SETTINGS_D1_ROW_ID,
+        title: SHOP_SETTINGS_D1_ROW_TITLE,
+        message: payloadStr
+      })
+    });
+    return postRes.ok;
+  } catch (e) {
+    console.warn("[ShopSettings] D1 save error:", e);
+    return false;
   }
 }
 
@@ -19532,6 +20467,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const resolvedPkgName = (previewPkgCtx && previewPkgCtx.name) ? previewPkgCtx.name : (appPkgs[0] ? appPkgs[0].name : "หาร 30 วัน (จอส่วนตัว)");
     const resolvedPkgId = (previewPkgCtx && previewPkgCtx.id) ? previewPkgCtx.id : "";
 
+    const previewPkgObj = previewPkgCtx ? (previewPkgCtx.pkgObj || (resolvedPkgId ? { id: resolvedPkgId, name: resolvedPkgName } : { name: resolvedPkgName })) : null;
+    const previewDefaultDev = (typeof resolveDeliveryDeviceConfig === "function")
+      ? resolveDeliveryDeviceConfig(appObj, previewPkgObj).defaultDevice
+      : "ทุกอุปกรณ์";
+
     if (previewDataMode === "real") {
       const sourceAccs = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
       const appAccs = sourceAccs.filter(a => !appObj || String(a.app_id) === String(appObj.id));
@@ -19551,7 +20491,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           password: matchedRealAcc.password || "Pass1234",
           profile: matchedRealAcc.profile_name || "จอ 1",
           pin: matchedRealAcc.pin_code || "1111",
-          device: "ทุกอุปกรณ์",
+          device: previewDefaultDev,
           expiry_date: expStr,
           otp_link: matchedRealAcc.cookie_data || "https://code.varinzxify.com/",
           packages_list: buildPackagesListText(appObj)
@@ -19569,7 +20509,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       password: "Boss@2026",
       profile: "จอ 1",
       pin: "1111",
-      device: "ทุกอุปกรณ์",
+      device: previewDefaultDev,
       expiry_date: "26 ธ.ค. 2569",
       otp_link: "https://code.varinzxify.com/",
       packages_list: buildPackagesListText(appObj)
