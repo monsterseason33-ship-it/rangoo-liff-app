@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon"
     href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='128' fill='%230a1124'/><path d='M256 110 L410 190 L256 270 L102 190 Z' fill='%2338bdf8'/><path d='M102 210 L256 290 L410 210 L410 290 L256 370 L102 290 Z' fill='%23818cf8'/><path d='M102 310 L256 390 L410 310 L410 390 L256 470 L102 390 Z' fill='%23c084fc'/></svg>">
 
-  <link rel="stylesheet" href="styles.css?v=2.59">
+  <link rel="stylesheet" href="styles.css?v=2.62">
 </head>
 
 <body>
@@ -566,26 +566,20 @@
       </div>
     </section>
 
-    <!-- Binding Control Hub (Randomizer & Filter Hub) -->
+    <!-- Binding Control Hub (Filter Hub) -->
     <div id="binding-search-panel" class="prem-card binding-search-card">
       <div class="binding-card-title-row">
         <div class="form-action-title">
           <span class="accent-dot purple-dot"></span>
           <span>ค้นหา & จัดการสิทธิ์ลูกค้า</span>
         </div>
-        <span id="binding-search-badge" class="binding-search-pill">⚡ สด • ค้นหาด้านบน</span>
-      </div>
-
-      <!-- Quick Action Buttons -->
-      <div class="binding-actions-quick-bar">
-        <button type="button" id="btn-random-customer" class="prem-btn btn-random-cust" title="สุ่มเลือกลูกค้าจากฐานข้อมูลเพื่อตรวจสอบสิทธิ์ทันที">
-          <span>🎲</span>
-          <span>สุ่มชื่อลูกค้า (Random)</span>
-        </button>
-        <button type="button" id="btn-refresh-bindings" class="prem-btn prem-btn-secondary btn-refresh-bind" title="โหลดข้อมูลการผูกสิทธิ์ใหม่">
-          <span>🔄</span>
-          <span>รีเฟรช</span>
-        </button>
+        <div class="binding-title-right">
+          <button type="button" id="btn-reset-all-binding-filters" class="binding-reset-all-btn" style="display: none;" title="ล้างตัวกรองทั้งหมด (แอป, สถานะ, วันที่, เรียงลำดับ และคำค้นหา)">
+            <span>✕</span>
+            <span>ล้างทั้งหมด</span>
+          </button>
+          <span id="binding-search-badge" class="binding-search-pill">⚡ สด • ค้นหาด้านบน</span>
+        </div>
       </div>
 
       <!-- App Filter Chips (Filter Customer Bindings by App) -->
@@ -603,20 +597,50 @@
         </div>
       </div>
 
-      <!-- Filter Chips -->
+      <!-- Urgent / Special Status Filter Chips (Deduplicated from Top Metric Cards + Live Counts) -->
       <div class="binding-filter-chips" id="binding-filter-chips">
-        <button type="button" class="bind-filter-chip active" data-filter="all">🌐 ทั้งหมด</button>
-        <button type="button" class="bind-filter-chip" data-filter="expired">🔴 หมดอายุ</button>
-        <button type="button" class="bind-filter-chip" data-filter="cust-expired-master-active">🟣 จอลูกค้าหมด (หลักยังเหลือ)</button>
-        <button type="button" class="bind-filter-chip" data-filter="master-expiring-before-cust">⚠️ หลักหมดก่อนลูกค้า</button>
-        <button type="button" class="bind-filter-chip" data-filter="today">🟡 หมดวันนี้</button>
-        <button type="button" class="bind-filter-chip" data-filter="expiring">🔵 ใกล้หมด (3 วัน)</button>
-        <button type="button" class="bind-filter-chip" data-filter="active">🟢 กำลังใช้งาน</button>
-        <button type="button" class="bind-filter-chip" data-filter="reverted">⚪ ดีดคืนแล้ว</button>
+        <button type="button" class="bind-filter-chip chip-urgent-red" data-filter="expired" title="ลูกค้าที่หมดอายุแล้ว (แตะซ้ำเพื่อกลับไปดูทั้งหมด)">
+          <span>🔴</span><span>หมดอายุ</span><span class="bind-filter-cnt" id="bind-cnt-expired">0</span>
+        </button>
+        <button type="button" class="bind-filter-chip chip-urgent-purple" data-filter="cust-expired-master-active" title="ลูกค้าหมดอายุแล้ว แต่บัญชีหลักยังเหลือวันใช้งาน (ดีดคืนเข้าคลังขายต่อได้)">
+          <span>🟣</span><span>ลูกค้าหมด (หลักเหลือ)</span><span class="bind-filter-cnt" id="bind-cnt-cust-expired-master-active">0</span>
+        </button>
+        <button type="button" class="bind-filter-chip chip-urgent-amber" data-filter="master-expiring-before-cust" title="บัญชีหลักหมดอายุก่อนวันหมดอายุของลูกค้า (ควรรีบเคลมจอ/ย้ายบัญชี)">
+          <span>⚠️</span><span>หลักหมดก่อนลูกค้า</span><span class="bind-filter-cnt" id="bind-cnt-master-expiring-before-cust">0</span>
+        </button>
+        <button type="button" class="bind-filter-chip chip-urgent-yellow" data-filter="today" title="ลูกค้าที่หมดอายุภายในวันนี้">
+          <span>🟡</span><span>หมดวันนี้</span><span class="bind-filter-cnt" id="bind-cnt-today">0</span>
+        </button>
       </div>
 
-      <!-- Expiry Date Filter Bar (Master Account / Customer Expiry + Thai Calendar) -->
-      <div class="binding-date-filter-wrap" id="binding-date-filter-bar">
+      <!-- Compact Utility Toolbar: Collapsible Date Filter + Sort + 1-Tap Copy Summary -->
+      <div class="binding-utility-toolbar">
+        <button type="button" id="btn-toggle-binding-date-bar" class="bind-util-btn bind-date-toggle-btn" aria-expanded="false" aria-controls="binding-date-filter-bar" title="เปิด/พับตัวกรองวันหมดอายุ (บัญชีหลัก / ลูกค้า)">
+          <span>📅</span>
+          <span id="binding-date-toggle-label">กรองวันที่</span>
+          <svg class="bind-util-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 6 8 10 12 6"/></svg>
+        </button>
+
+        <div class="bind-sort-wrap" id="binding-sort-wrap" title="เลือกการเรียงลำดับรายการสิทธิ์ลูกค้า">
+          <svg class="bind-sort-ico" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v10M5 3L2.5 5.5M5 3l2.5 2.5M11 13V3M11 13l-2.5-2.5M11 13l2.5-2.5"/></svg>
+          <select id="binding-sort-select" class="bind-sort-select" aria-label="เรียงลำดับรายการสิทธิ์">
+            <option value="default">เรียง: อัตโนมัติ</option>
+            <option value="cust-exp-asc">ลูกค้าหมดก่อน ↑</option>
+            <option value="master-exp-asc">บัญชีหลักหมดก่อน ↑</option>
+            <option value="newest">ล่าสุดก่อน</option>
+            <option value="oldest">เก่าสุดก่อน</option>
+          </select>
+        </div>
+
+        <button type="button" id="btn-copy-filtered-bindings" class="bind-util-btn bind-copy-summary-btn" title="คัดลอกสรุปรายการสิทธิ์ที่กรองอยู่ตอนนี้">
+          <span>📋</span>
+          <span>คัดลอกสรุป</span>
+          <span class="bind-copy-cnt" id="binding-copy-summary-count">0</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Expiry Date Filter Bar (Master Account / Customer Expiry + Thai Calendar) -->
+      <div class="binding-date-filter-wrap is-collapsed" id="binding-date-filter-bar" aria-hidden="true">
         <div class="binding-date-filter-row">
           <div class="binding-date-target-seg" id="binding-date-target-seg" role="group" aria-label="เลือกประเภทวันหมดอายุที่ต้องการกรอง">
             <button type="button" class="bind-date-target-btn active" data-date-target="master" title="กรองจากวันหมดอายุของบัญชีหลัก">🔑 บัญชีหลัก</button>
@@ -637,6 +661,11 @@
           </div>
           <span id="binding-date-result-pill" class="bind-date-result-pill" style="display: none;"></span>
         </div>
+      </div>
+
+      <!-- Compact Live Summary Strip (Shown when any filter/search is active) -->
+      <div id="binding-active-summary-strip" class="binding-active-summary-strip" style="display: none;">
+        <span id="binding-active-summary-text" class="binding-active-summary-text"></span>
       </div>
     </div>
 
@@ -2003,7 +2032,7 @@
   </button>
 
   <script src="icons.js?v=1.3"></script>
-  <script src="app.js?v=3.12"></script>
+  <script src="app.js?v=3.15"></script>
 </body>
 
 </html>

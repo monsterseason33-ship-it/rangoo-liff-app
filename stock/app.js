@@ -67,6 +67,9 @@ let bindingAppFilter = "all"; // "all" | canonical app key (e.g. "netflix", "dis
 let bindingDateTarget = "master"; // "master" | "customer"
 let bindingDateMode = "none"; // "none" | "exact" | "today" | "tomorrow" | "3days" | "7days"
 let bindingDateExactKey = ""; // "YYYY-MM-DD" in local timezone when bindingDateMode === "exact"
+let bindingSortMode = "default"; // "default" | "cust-exp-asc" | "master-exp-asc" | "newest" | "oldest"
+let bindingDateBarExpanded = false;
+let lastRenderedFilteredBindings = [];
 let isPasswordHidden = false;
 let appGroups = {};
 let allAppGroups = {}; // Complete index across allAccountList (available, expired<=24h, broken, used, pending_verify) for guaranteed search lookup
@@ -301,22 +304,6 @@ function initUIEventListeners() {
     });
   }
 
-  // Random Customer Button (1-Tap instant randomize from database)
-  const randomCustBtn = document.getElementById("btn-random-customer");
-  if (randomCustBtn) {
-    randomCustBtn.addEventListener("click", pickRandomCustomer);
-  }
-
-  // Refresh Bindings Button
-  const refreshBindBtn = document.getElementById("btn-refresh-bindings");
-  if (refreshBindBtn) {
-    refreshBindBtn.addEventListener("click", () => {
-      haptic();
-      showToast("⏳ กำลังรีเฟรชการผูกสิทธิ์...");
-      loadData(true);
-    });
-  }
-
   // Binding App Filter Chips Event Delegation + Horizontal Drag Scroll
   const bindAppFilterChips = document.getElementById("binding-app-filter-chips");
   if (bindAppFilterChips) {
@@ -338,17 +325,55 @@ function initUIEventListeners() {
     });
   }
 
-  // Binding Filter Chips Event Delegation
+  // Binding Filter Chips Event Delegation (tap active chip again to toggle back to "all")
   const bindFilterChips = document.getElementById("binding-filter-chips");
   if (bindFilterChips) {
     bindFilterChips.addEventListener("click", (e) => {
       const chip = e.target.closest(".bind-filter-chip");
       if (chip && chip.dataset.filter) {
         haptic();
-        setBindingFilter(chip.dataset.filter);
+        const targetFilter = chip.dataset.filter;
+        setBindingFilter(bindingFilter === targetFilter ? "all" : targetFilter);
       }
     });
     enableHorizontalDragScroll(bindFilterChips);
+  }
+
+  // 1-Click Reset All Binding Filters Button
+  const btnResetAllBindFilters = document.getElementById("btn-reset-all-binding-filters");
+  if (btnResetAllBindFilters) {
+    btnResetAllBindFilters.addEventListener("click", () => {
+      haptic();
+      resetAllBindingFilters();
+    });
+  }
+
+  // Collapsible Expiry Date Filter Bar Toggle
+  const btnToggleBindDateBar = document.getElementById("btn-toggle-binding-date-bar");
+  if (btnToggleBindDateBar) {
+    btnToggleBindDateBar.addEventListener("click", () => {
+      haptic();
+      bindingDateBarExpanded = !bindingDateBarExpanded;
+      syncBindingDateBarCollapseUI();
+    });
+  }
+
+  // Binding Sort Mode Select
+  const bindSortSelect = document.getElementById("binding-sort-select");
+  if (bindSortSelect) {
+    bindSortSelect.addEventListener("change", (e) => {
+      haptic();
+      setBindingSortMode(e.target.value);
+    });
+  }
+
+  // 1-Tap Copy Filtered Bindings Summary Button
+  const btnCopyFilteredBindings = document.getElementById("btn-copy-filtered-bindings");
+  if (btnCopyFilteredBindings) {
+    btnCopyFilteredBindings.addEventListener("click", () => {
+      haptic();
+      copyFilteredBindingsSummary();
+    });
   }
 
   // Binding Expiry Date Filter Controls (Master Account / Customer Expiry + Thai Calendar)
@@ -2489,7 +2514,12 @@ function getBindingMatchFlags(b, query) {
   if (!query) return { all: true, id: false, email: false, password: false, pin: false, customer: false, app: false, any: true };
   const cleanIdQ = query.replace(/^#/, "").trim();
 
-  const id = cleanIdQ.length > 0 && Boolean(b._displayIdLower && b._displayIdLower.includes(cleanIdQ));
+  const claimedIdMatch = cleanIdQ.length > 0 && Array.isArray(b._claimHistoryIdsLower) &&
+    b._claimHistoryIdsLower.some(cid => cid && cid.includes(cleanIdQ));
+  const id = cleanIdQ.length > 0 && (
+    Boolean(b._displayIdLower && b._displayIdLower.includes(cleanIdQ)) ||
+    claimedIdMatch
+  );
   const email = Boolean(b._emailLower && b._emailLower.includes(query));
   const linkedAcc = b.account_id ? accountsByIdMap.get(b.account_id) : null;
   const pwLower = (b._passwordLower || (linkedAcc && linkedAcc.password ? String(linkedAcc.password).toLowerCase() : ""));
@@ -6881,8 +6911,8 @@ async function quickUpdateDuplicateAccountPassword() {
         let newRaw = `อีเมล: ${email}\nรหัสผ่าน: ${password}`;
         if (acc && acc.profile_name) newRaw += `\nโปรไฟล์: ${acc.profile_name}`;
         if (acc && acc.pin_code) newRaw += `\nรหัส PIN: ${acc.pin_code}`;
-        const borrowMatch = (bind.raw_account_data || "").match(/\[(?:ยืมจอ|ยีมฌอ)มาจาก:\s*([^\]]+)\]/);
-        if (borrowMatch) newRaw += `\n[ยืมจอมาจาก: ${borrowMatch[1]}]`;
+        const preservedMetaLines = extractBindingMetadataLines(bind.raw_account_data);
+        if (preservedMetaLines.length > 0) newRaw += `\n${preservedMetaLines.join("\n")}`;
         return patchDatabase("customer_bindings", bind.id, { raw_account_data: newRaw });
       }));
     }
@@ -7873,6 +7903,256 @@ function syncBindingDateFilterUI() {
       pickLabel.textContent = "เลือกวันที่หมดอายุ...";
     }
   }
+
+  syncBindingDateBarCollapseUI();
+}
+
+function getBindingDateShortLabel() {
+  if (bindingDateMode === "exact" && bindingDateExactKey) {
+    return formatDateKeyThaiShort(bindingDateExactKey);
+  }
+  if (bindingDateMode === "today") return "วันนี้";
+  if (bindingDateMode === "tomorrow") return "พรุ่งนี้";
+  if (bindingDateMode === "3days") return "ภายใน 3 วัน";
+  if (bindingDateMode === "7days") return "ภายใน 7 วัน";
+  return "";
+}
+
+function syncBindingDateBarCollapseUI() {
+  const bar = document.getElementById("binding-date-filter-bar");
+  const toggleBtn = document.getElementById("btn-toggle-binding-date-bar");
+  const toggleLabel = document.getElementById("binding-date-toggle-label");
+  const hasActiveDate = bindingDateMode !== "none";
+
+  if (bar) {
+    bar.classList.toggle("is-collapsed", !bindingDateBarExpanded);
+    bar.setAttribute("aria-hidden", bindingDateBarExpanded ? "false" : "true");
+  }
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-expanded", bindingDateBarExpanded ? "true" : "false");
+    toggleBtn.classList.toggle("is-open", bindingDateBarExpanded);
+    toggleBtn.classList.toggle("has-active-date", hasActiveDate);
+  }
+  if (toggleLabel) {
+    if (hasActiveDate) {
+      const targetShort = bindingDateTarget === "master" ? "หลัก" : "ลูกค้า";
+      toggleLabel.textContent = `${targetShort}: ${getBindingDateShortLabel()}`;
+    } else {
+      toggleLabel.textContent = "กรองวันที่";
+    }
+  }
+}
+
+function getBindingFilterThaiLabel(filterKey) {
+  const labels = {
+    all: "ทั้งหมด",
+    active: "กำลังใช้งาน",
+    expiring: "ใกล้หมด (<3วัน)",
+    expired: "หมดอายุ",
+    "cust-expired-master-active": "ลูกค้าหมด (หลักเหลือ)",
+    "master-expiring-before-cust": "หลักหมดก่อนลูกค้า",
+    today: "หมดวันนี้",
+    reverted: "ดีดคืนแล้ว"
+  };
+  return labels[filterKey] || filterKey || "ทั้งหมด";
+}
+
+function hasAnyActiveBindingFilter() {
+  return Boolean(
+    bindingAppFilter !== "all" ||
+    bindingFilter !== "all" ||
+    bindingDateMode !== "none" ||
+    bindingSortMode !== "default" ||
+    (bindingSearchQuery && bindingSearchQuery.trim() !== "")
+  );
+}
+
+function updateResetAllBindingFiltersUI() {
+  const resetAllBtn = document.getElementById("btn-reset-all-binding-filters");
+  if (resetAllBtn) {
+    resetAllBtn.style.display = hasAnyActiveBindingFilter() ? "inline-flex" : "none";
+  }
+
+  const sortSelect = document.getElementById("binding-sort-select");
+  const sortWrap = document.getElementById("binding-sort-wrap");
+  if (sortSelect && sortSelect.value !== bindingSortMode) {
+    sortSelect.value = bindingSortMode;
+  }
+  if (sortWrap) {
+    sortWrap.classList.toggle("is-active", bindingSortMode !== "default");
+  }
+}
+
+function updateBindingStatusChipCounts() {
+  const now = new Date();
+  const counts = {
+    expired: 0,
+    "cust-expired-master-active": 0,
+    "master-expiring-before-cust": 0,
+    today: 0
+  };
+
+  (rawBindings || []).forEach(b => {
+    if (bindingAppFilter !== "all" && b._appKey !== bindingAppFilter) return;
+    if (!doesBindingMatchDateFilter(b, now)) return;
+    if (b._isReverted) return;
+
+    if (doesBindingMatchStatusFilter(b, "expired", now)) counts.expired++;
+    if (doesBindingMatchStatusFilter(b, "cust-expired-master-active", now)) counts["cust-expired-master-active"]++;
+    if (doesBindingMatchStatusFilter(b, "master-expiring-before-cust", now)) counts["master-expiring-before-cust"]++;
+    if (doesBindingMatchStatusFilter(b, "today", now)) counts.today++;
+  });
+
+  Object.entries(counts).forEach(([key, val]) => {
+    const cntEl = document.getElementById(`bind-cnt-${key}`);
+    if (cntEl) cntEl.textContent = val.toLocaleString();
+    const chipEl = document.querySelector(`#binding-filter-chips .bind-filter-chip[data-filter="${key}"]`);
+    if (chipEl) {
+      chipEl.classList.toggle("is-zero", val === 0);
+      chipEl.classList.toggle("has-count", val > 0);
+    }
+  });
+}
+
+function setBindingSortMode(mode) {
+  const allowed = new Set(["default", "cust-exp-asc", "master-exp-asc", "newest", "oldest"]);
+  bindingSortMode = allowed.has(mode) ? mode : "default";
+  bindingsRenderLimit = 50;
+  updateResetAllBindingFiltersUI();
+  renderBindingsFeed();
+}
+
+function resetAllBindingFilters() {
+  bindingAppFilter = "all";
+  bindingFilter = "all";
+  bindingDateMode = "none";
+  bindingDateExactKey = "";
+  bindingSortMode = "default";
+  bindingSearchQuery = "";
+  activeSearchCategory = "all";
+  bindingsRenderLimit = 50;
+
+  if (currentView === "bindings") {
+    const topSearch = document.getElementById("search-input");
+    const topClear = document.getElementById("search-clear");
+    if (topSearch) topSearch.value = "";
+    if (topClear) topClear.style.display = "none";
+  }
+
+  document.querySelectorAll(".interactive-metric").forEach(c => {
+    c.classList.toggle("active", c.dataset.filter === "all");
+  });
+  document.querySelectorAll("#binding-filter-chips .bind-filter-chip").forEach(c => {
+    c.classList.remove("active");
+  });
+
+  syncBindingDateFilterUI();
+  updateBindingMetrics();
+  renderBindingAppFilterChips();
+  updateBindingStatusChipCounts();
+  updateResetAllBindingFiltersUI();
+  renderBindingsFeed();
+  showToast("✨ ล้างตัวกรองทั้งหมดแล้ว");
+}
+
+function copyFilteredBindingsSummary() {
+  const items = Array.isArray(lastRenderedFilteredBindings) ? lastRenderedFilteredBindings : [];
+  if (items.length === 0) {
+    showToast("⚠️ ไม่มีรายการสิทธิ์สำหรับคัดลอก");
+    return;
+  }
+
+  const MAX_COPY_ITEMS = 120;
+  const sliced = items.slice(0, MAX_COPY_ITEMS);
+  const now = new Date();
+
+  const filterParts = [];
+  if (bindingAppFilter !== "all") {
+    filterParts.push(getCanonicalAppDisplayLabel(bindingAppFilter));
+  }
+  if (bindingFilter !== "all") {
+    filterParts.push(getBindingFilterThaiLabel(bindingFilter));
+  }
+  if (bindingDateMode !== "none") {
+    const targetTxt = bindingDateTarget === "master" ? "หลักหมดอายุ" : "ลูกค้าหมดอายุ";
+    filterParts.push(`${targetTxt}: ${getBindingDateShortLabel()}`);
+  }
+  if (bindingSearchQuery && bindingSearchQuery.trim()) {
+    filterParts.push(`ค้นหา "${bindingSearchQuery.trim()}"`);
+  }
+  const filterTitle = filterParts.length > 0 ? filterParts.join(" • ") : "ทั้งหมด";
+
+  // Group copied rows by master account while preserving filtered order
+  const masterGroups = new Map();
+  const allUniqueMasters = new Set();
+  items.forEach(b => {
+    const mk = b._masterEmailKey || (b.account_id ? `acc_${b.account_id}` : `b_${b.id}`);
+    if (mk) allUniqueMasters.add(mk);
+  });
+
+  sliced.forEach(b => {
+    const details = b._details || extractBindingDetails(b);
+    const masterAcc = getMasterAccountForBinding(b);
+    const appLabel = b._appLabel || cleanAppDisplayName(b.app_name || "");
+    const email = (masterAcc && masterAcc.email) || details.email || "ไม่ระบุอีเมล";
+    const groupKey = `${appLabel}:::${email.toLowerCase()}`;
+    if (!masterGroups.has(groupKey)) {
+      masterGroups.set(groupKey, {
+        appLabel,
+        email,
+        masterExpStr: masterAcc && masterAcc.expiry_date ? formatDateThaiShort(new Date(masterAcc.expiry_date)) : "-",
+        masterExpMs: masterAcc && masterAcc.expiry_date ? new Date(masterAcc.expiry_date).getTime() : NaN,
+        rows: []
+      });
+    }
+    masterGroups.get(groupKey).rows.push({ b, details });
+  });
+
+  const lines = [
+    `📋 สรุปรายการสิทธิ์ลูกค้า (${filterTitle})`,
+    `📊 ทั้งหมด ${items.length.toLocaleString()} สิทธิ์ • ${allUniqueMasters.size.toLocaleString()} บัญชีหลัก (${formatDateThai(now)})`,
+    "────────────────────"
+  ];
+
+  let idx = 1;
+  masterGroups.forEach(group => {
+    lines.push(`${idx}. [${group.appLabel}] ${group.email} (หลักหมด: ${group.masterExpStr})`);
+    group.rows.forEach(({ b, details }) => {
+      const custName = (b.customer_name || "ไม่ระบุชื่อ").trim();
+      const disp = details.displayId ? `#${details.displayId}` : "";
+      const prof = details.profileName ? ` ${details.profileName}` : "";
+      const custExpStr = b.expiry_date ? formatDateThaiShort(new Date(b.expiry_date)) : "-";
+      let gapNote = "";
+      if (Number.isFinite(group.masterExpMs) && b.expiry_date) {
+        const custMs = new Date(b.expiry_date).getTime();
+        if (Number.isFinite(custMs)) {
+          const dayDiff = Math.round((group.masterExpMs - custMs) / 86400000);
+          if (dayDiff < 0) gapNote = ` ⚠️หลักหมดก่อน ${Math.abs(dayDiff)} วัน`;
+          else if (custMs <= now.getTime() && group.masterExpMs > now.getTime()) gapNote = ` 🟣หลักเหลือ +${dayDiff} วัน`;
+        }
+      }
+      lines.push(`   • คุณ ${custName}${disp || prof ? ` (${(disp + prof).trim()})` : ""} | หมดลูกค้า: ${custExpStr}${gapNote}`);
+    });
+    idx++;
+  });
+
+  if (items.length > MAX_COPY_ITEMS) {
+    lines.push("────────────────────");
+    lines.push(`…แสดง ${MAX_COPY_ITEMS} จากทั้งหมด ${items.length.toLocaleString()} สิทธิ์ (แนะนำให้กรองแอปหรือสถานะเพิ่มเติมก่อนคัดลอก)`);
+  }
+
+  copyToClipboard(lines.join("\n"));
+
+  const btn = document.getElementById("btn-copy-filtered-bindings");
+  if (btn) {
+    btn.classList.add("is-copied");
+    setTimeout(() => btn.classList.remove("is-copied"), 1200);
+  }
+  showToast(
+    items.length > MAX_COPY_ITEMS
+      ? `📋 คัดลอกสรุป ${MAX_COPY_ITEMS} รายการแรก (จาก ${items.length.toLocaleString()} สิทธิ์) แล้ว`
+      : `📋 คัดลอกสรุป ${items.length.toLocaleString()} สิทธิ์ (${allUniqueMasters.size.toLocaleString()} บัญชีหลัก) แล้ว`
+  );
 }
 
 function setBindingDateTarget(target) {
@@ -7880,6 +8160,8 @@ function setBindingDateTarget(target) {
   bindingsRenderLimit = 50;
   syncBindingDateFilterUI();
   renderBindingAppFilterChips();
+  updateBindingStatusChipCounts();
+  updateResetAllBindingFiltersUI();
   renderBindingsFeed();
 }
 
@@ -7889,6 +8171,8 @@ function setBindingDateFilter(mode, exactKey = "") {
   bindingsRenderLimit = 50;
   syncBindingDateFilterUI();
   renderBindingAppFilterChips();
+  updateBindingStatusChipCounts();
+  updateResetAllBindingFiltersUI();
   renderBindingsFeed();
 }
 
@@ -7897,6 +8181,8 @@ function setBindingAppFilter(appKey) {
   bindingsRenderLimit = 50;
   updateBindingMetrics();
   renderBindingAppFilterChips();
+  updateBindingStatusChipCounts();
+  updateResetAllBindingFiltersUI();
   renderBindingsFeed();
 }
 
@@ -7988,6 +8274,7 @@ function setBindingFilter(filterKey) {
   });
 
   renderBindingAppFilterChips();
+  updateResetAllBindingFiltersUI();
   renderBindingsFeed();
 }
 
@@ -8037,6 +8324,158 @@ function updateBindingMetrics() {
 }
 
 // ----------------------------------------------------------------------------
+// 🔄 Claim / Swap History Helpers (Stored in raw_account_data — Zero DB Migration)
+// Format: [ประวัติเคลม: #5942 -> #7481 | 14 ธ.ค. 69 20:45]
+// ----------------------------------------------------------------------------
+const CLAIM_HISTORY_LINE_REGEX = /^\[ประวัติเคลม:\s*(.+?)\s*(?:->|→)\s*(.+?)(?:\s*\|\s*([^\]]+))?\]$/i;
+const CLAIM_HISTORY_STRIP_REGEX = /(?:^|\r?\n)\[ประวัติเคลม:[^\]]*\]/gi;
+const BORROW_META_LINE_REGEX = /^\[(?:ยืมจอ|ยีมฌอ)มาจาก:\s*([^\]]+)\]$/i;
+
+function stripClaimHistoryLines(rawText) {
+  if (!rawText) return "";
+  return String(rawText).replace(CLAIM_HISTORY_STRIP_REGEX, "").trim();
+}
+
+function extractBindingMetadataLines(rawText) {
+  if (!rawText) return [];
+  const lines = String(rawText).split(/\r?\n/);
+  const metaLines = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (BORROW_META_LINE_REGEX.test(trimmed) || CLAIM_HISTORY_LINE_REGEX.test(trimmed)) {
+      metaLines.push(trimmed);
+    }
+  }
+  return metaLines;
+}
+
+function parseClaimSwapHistory(rawText) {
+  if (!rawText) return [];
+  const lines = String(rawText).split(/\r?\n/);
+  const history = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    const m = trimmed.match(CLAIM_HISTORY_LINE_REGEX);
+    if (!m) continue;
+    const fromRaw = (m[1] || "").trim();
+    const toRaw = (m[2] || "").trim();
+    const timeStr = (m[3] || "").trim();
+    const fromIdClean = fromRaw.replace(/^#/, "").trim();
+    const toIdClean = toRaw.replace(/^#/, "").trim();
+    history.push({
+      fromLabel: fromRaw || "-",
+      toLabel: toRaw || "-",
+      fromId: fromIdClean,
+      toId: toIdClean,
+      fromIdLower: fromIdClean.toLowerCase(),
+      toIdLower: toIdClean.toLowerCase(),
+      timeStr
+    });
+  }
+  return history;
+}
+
+function formatClaimHistoryTimestamp(dateObj = new Date()) {
+  const shortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const d = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const day = d.getDate();
+  const month = shortMonths[d.getMonth()];
+  const beShort = String((d.getFullYear() + 543) % 100).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${day} ${month} ${beShort} ${hh}:${mm}`;
+}
+
+function appendClaimHistoryToRawData(baseRaw, prevRaw, oldScreenLabel, newScreenLabel, now = new Date()) {
+  const prevMeta = extractBindingMetadataLines(prevRaw);
+  const borrowLines = prevMeta.filter(l => BORROW_META_LINE_REGEX.test(l));
+  const claimLines = prevMeta.filter(l => CLAIM_HISTORY_LINE_REGEX.test(l));
+
+  const cleanOld = String(oldScreenLabel || "").trim() || "จอเดิม";
+  const cleanNew = String(newScreenLabel || "").trim() || "จอใหม่";
+  const newEntry = `[ประวัติเคลม: ${cleanOld} -> ${cleanNew} | ${formatClaimHistoryTimestamp(now)}]`;
+
+  // Keep up to 8 most recent claim steps so raw_account_data stays compact
+  const mergedClaims = [...claimLines, newEntry].slice(-8);
+  return [String(baseRaw || "").trim(), ...borrowLines, ...mergedClaims].filter(Boolean).join("\n");
+}
+
+function buildClaimHistoryBannerHtml(b, details) {
+  const history = Array.isArray(b?._claimHistory) ? b._claimHistory : parseClaimSwapHistory(b?.raw_account_data);
+  if (!history || history.length === 0) return { bannerHtml: "", matchedOldLabel: "" };
+
+  const latest = history[history.length - 1];
+  const currentIdClean = details?.displayId ? String(details.displayId).replace(/^#/, "").trim() : latest.toId;
+  const currentLabel = currentIdClean ? `#${currentIdClean}` : latest.toLabel;
+
+  // Build compact chain of screen IDs: e.g. #5942 -> #7481 (or #5942 -> #7010 -> #7481)
+  const chainLabels = [];
+  history.forEach((step, idx) => {
+    if (idx === 0) chainLabels.push(step.fromLabel);
+    chainLabels.push(step.toLabel);
+  });
+  // Ensure the final label reflects current screen ID if it was updated later
+  if (currentLabel && chainLabels.length > 0 && chainLabels[chainLabels.length - 1].toLowerCase() !== currentLabel.toLowerCase()) {
+    chainLabels[chainLabels.length - 1] = currentLabel;
+  }
+
+  // Detect if user's current search query specifically matched an OLD claimed ID (not the current screen ID)
+  const cleanQ = (bindingSearchQuery || "").trim().replace(/^#/, "").toLowerCase();
+  const curIdLower = (currentIdClean || "").toLowerCase();
+  let matchedOldLabel = "";
+  if (cleanQ && (!curIdLower || !curIdLower.includes(cleanQ))) {
+    const hitStep = history.find(h => h.fromIdLower && h.fromIdLower.includes(cleanQ));
+    if (hitStep) matchedOldLabel = hitStep.fromLabel;
+  }
+
+  const isMulti = history.length > 1;
+  const chainHtml = chainLabels.map((lbl, idx) => {
+    const isLast = idx === chainLabels.length - 1;
+    const isHit = matchedOldLabel && lbl.toLowerCase() === matchedOldLabel.toLowerCase();
+    const cls = isLast
+      ? "claim-hist-id is-new"
+      : (isHit ? "claim-hist-id is-old is-hit" : "claim-hist-id is-old");
+    return `<span class="${cls}">${escapeHtml(lbl)}</span>`;
+  }).join(`<span class="claim-hist-arrow" aria-hidden="true">→</span>`);
+
+  const titlePrefix = matchedOldLabel
+    ? `ย้ายจากจอเดิม`
+    : (isMulti ? `เคลมแล้ว ${history.length} ครั้ง:` : `เคลมจากจอเดิม`);
+
+  const timeHtml = latest.timeStr
+    ? `<span class="claim-hist-time">· ${escapeHtml(latest.timeStr)}</span>`
+    : "";
+
+  const copyNewBtnHtml = currentIdClean
+    ? `<button type="button" class="claim-hist-action-btn is-copy btn-copy-cred" data-copy="${escapeHtml(currentIdClean)}" data-label="ID จอใหม่" title="คัดลอก ID จอใหม่ #${escapeHtml(currentIdClean)}"><span>📋</span><span>#${escapeHtml(currentIdClean)}</span></button>`
+    : "";
+
+  const jumpNewBtnHtml = (matchedOldLabel && currentIdClean)
+    ? `<button type="button" class="claim-hist-action-btn is-jump btn-search-this-screen" data-screen-id="${escapeHtml(currentIdClean)}" title="สลับไปค้นหาจอใหม่ #${escapeHtml(currentIdClean)}"><span>🔍</span><span>ดูจอใหม่</span></button>`
+    : "";
+
+  const bannerHtml = `
+    <div class="binding-claim-history-banner ${matchedOldLabel ? 'is-search-hit' : ''}">
+      <div class="claim-hist-left">
+        <span class="claim-hist-ico" aria-hidden="true">🔄</span>
+        <div class="claim-hist-text">
+          <span class="claim-hist-prefix">${titlePrefix}</span>
+          <span class="claim-hist-chain">${chainHtml}</span>
+          ${timeHtml}
+        </div>
+      </div>
+      <div class="claim-hist-actions">
+        ${copyNewBtnHtml}
+        ${jumpNewBtnHtml}
+      </div>
+    </div>
+  `;
+
+  return { bannerHtml, matchedOldLabel };
+}
+
+// ----------------------------------------------------------------------------
 // 📋 Data Extractor: Combines Linked Account & Raw Account Data (Memoized)
 // ----------------------------------------------------------------------------
 function extractBindingDetails(b, linkedAccount) {
@@ -8055,7 +8494,8 @@ function extractBindingDetails(b, linkedAccount) {
   let displayId = linkedAccount ? (linkedAccount.display_id || "") : "";
   let deviceType = (b && b.device_type) ? b.device_type : (linkedAccount ? linkedAccount.device_type : "สมาร์ททีวี / มือถือ");
 
-  const raw = (b && b.raw_account_data) ? b.raw_account_data : "";
+  // Strip [ประวัติเคลม: ...] metadata before regex fallback so historical screen IDs never overwrite current displayId
+  const raw = (b && b.raw_account_data) ? stripClaimHistoryLines(b.raw_account_data) : "";
 
   if (!email && raw) {
     const m = raw.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/i) ||
@@ -8141,6 +8581,16 @@ function preprocessBindings() {
       }
     }
 
+    // Pre-index claim/swap history so searching an old screen ID (e.g. "5942") still locates the customer's new screen
+    const claimHistory = parseClaimSwapHistory(b.raw_account_data);
+    b._claimHistory = claimHistory;
+    const claimIdSet = new Set();
+    claimHistory.forEach(h => {
+      if (h.fromIdLower) claimIdSet.add(h.fromIdLower);
+      if (h.toIdLower) claimIdSet.add(h.toIdLower);
+    });
+    b._claimHistoryIdsLower = Array.from(claimIdSet);
+
     // Fast search string (precomputed lowercase)
     b._searchStr = [
       b.customer_name || "",
@@ -8169,6 +8619,9 @@ function preprocessBindings() {
 
     // Pre-index Customer & Master Account expiry date keys and searchable Thai/numeric date tokens
     const masterAccForIdx = linkedAcc || getMasterAccountForBinding(b);
+    b._masterAccRef = masterAccForIdx || null;
+    b._custExpMs = (expMs && !isNaN(expMs)) ? expMs : NaN;
+    b._createdMs = b.created_at ? (new Date(b.created_at).getTime() || 0) : 0;
     b._custExpiryKey = toLocalDateKey(b.expiry_date);
     b._masterExpiryKey = toLocalDateKey(masterAccForIdx && masterAccForIdx.expiry_date);
     b._masterEmailKey = ((masterAccForIdx && masterAccForIdx.email) || details.email || "").trim().toLowerCase();
@@ -8295,56 +8748,9 @@ function preprocessBindings() {
   });
 
   renderBindingAppFilterChips();
-}
-
-// ----------------------------------------------------------------------------
-// 🎲 Random Customer Selector
-// ----------------------------------------------------------------------------
-function pickRandomCustomer() {
-  haptic();
-  if (!rawBindings || rawBindings.length === 0) {
-    showToast("⚠️ ยังไม่มีข้อมูลการผูกสิทธิ์ในระบบ");
-    return;
-  }
-
-  // Respect active app filter in Tab 2 when picking a random customer
-  const appFilteredBase = bindingAppFilter !== "all"
-    ? rawBindings.filter(b => b._appKey === bindingAppFilter)
-    : rawBindings;
-
-  // Prioritize active bindings with non-empty customer_name
-  const activePool = appFilteredBase.filter(b => !b.reverted && b.customer_name && b.customer_name.trim() !== "");
-  const pool = activePool.length > 0 ? activePool : appFilteredBase.filter(b => b.customer_name && b.customer_name.trim() !== "");
-
-  if (pool.length === 0) {
-    showToast(bindingAppFilter !== "all"
-      ? `⚠️ ไม่พบชื่อลูกค้าในแอป ${getCanonicalAppDisplayLabel(bindingAppFilter)}`
-      : "⚠️ ไม่พบชื่อลูกค้าในรายการผูกสิทธิ์");
-    return;
-  }
-
-  const randomBinding = pool[Math.floor(Math.random() * pool.length)];
-  const name = randomBinding.customer_name.trim();
-
-  bindingSearchQuery = name.toLowerCase();
-
-  const topSearch = document.getElementById("search-input");
-  const topClear = document.getElementById("search-clear");
-  if (topSearch) {
-    topSearch.value = name;
-    if (topClear) topClear.style.display = "block";
-    topSearch.classList.add("parser-success-flash");
-    setTimeout(() => topSearch.classList.remove("parser-success-flash"), 800);
-  }
-
-  renderBindingsFeed();
-  showToast(`🎲 สุ่มลูกค้า: คุณ ${name} (${randomBinding.app_name || ''})`);
-
-  // Scroll smoothly to feed
-  const feed = document.getElementById("bindings-feed");
-  if (feed) {
-    feed.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  updateBindingStatusChipCounts();
+  syncBindingDateBarCollapseUI();
+  updateResetAllBindingFiltersUI();
 }
 
 // ----------------------------------------------------------------------------
@@ -8388,6 +8794,9 @@ function getMasterAccountForBinding(bindObj) {
   if (!bindObj) return null;
   if (bindObj.account_id && accountsByIdMap.has(bindObj.account_id)) {
     return accountsByIdMap.get(bindObj.account_id);
+  }
+  if (Object.prototype.hasOwnProperty.call(bindObj, "_masterAccRef")) {
+    return bindObj._masterAccRef;
   }
   const details = bindObj._details || extractBindingDetails(bindObj);
   const emailVal = (details.email || "").toLowerCase().trim();
@@ -8618,6 +9027,8 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
       ? `<span class="binding-mini-tier-pill tier-regular" title="ลูกค้าประจำ">💎 ประจำ</span>`
       : "");
 
+  const { bannerHtml: claimHistoryBannerHtml, matchedOldLabel: claimMatchedOldLabel } = buildClaimHistoryBannerHtml(b, details);
+
   let topNoticeHtml = "";
   if (isClusterMember) {
     topNoticeHtml = `
@@ -8627,6 +9038,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
           <span class="binding-compact-avatar">${escapeHtml(customerInitial)}</span>
           <span class="binding-compact-name">คุณ ${escapeHtml(b.customer_name || 'ลูกค้า')}</span>
           ${crmTierMiniHtml}
+          ${claimMatchedOldLabel ? `<span class="binding-compact-claim-pill" title="เคลมมาจากจอเดิม ${escapeHtml(claimMatchedOldLabel)}">🔄 จาก ${escapeHtml(claimMatchedOldLabel)}</span>` : ''}
         </span>
         <span class="binding-compact-right">
           ${isAccountBroken ? `<span class="binding-compact-broken-dot" title="บัญชีนี้ติดสถานะมีปัญหา">🚨</span>` : ''}
@@ -8650,6 +9062,7 @@ function createBindingCardElement(b, now, memberIndex = -1, totalMembers = 1, co
 
   const cardDetailsHtml = `
     ${brokenNoticeHtml}
+    ${claimHistoryBannerHtml}
     ${isClusterMember ? '' : topNoticeHtml}
 
     <!-- Header: Customer Info & Status -->
@@ -8885,17 +9298,19 @@ function renderBindingsFeed() {
     renderSearchFacetsBar(query, bindingFacetCounts);
   }
 
+  // Compute unique master accounts once for both date pill, summary strip & copy button
+  const uniqueMastersSet = new Set();
+  filtered.forEach(b => {
+    const mk = b._masterEmailKey || (b.account_id ? `acc_${b.account_id}` : `b_${b.id}`);
+    if (mk) uniqueMastersSet.add(mk);
+  });
+
   // Update date filter live result summary pill (bindings + unique master accounts)
   const dateResultPill = document.getElementById("binding-date-result-pill");
   if (dateResultPill) {
     if (bindingDateMode !== "none") {
-      const uniqueMasters = new Set();
-      filtered.forEach(b => {
-        const mk = b._masterEmailKey || (b.account_id ? `acc_${b.account_id}` : `b_${b.id}`);
-        if (mk) uniqueMasters.add(mk);
-      });
       dateResultPill.style.display = "inline-flex";
-      dateResultPill.textContent = `พบ ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMasters.size.toLocaleString()} บัญชีหลัก`;
+      dateResultPill.textContent = `พบ ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก`;
     } else {
       dateResultPill.style.display = "none";
       dateResultPill.textContent = "";
@@ -8911,6 +9326,7 @@ function renderBindingsFeed() {
     const pin = b._pinLower || "";
 
     if (cleanSearchId && disp === cleanSearchId) return 1000;
+    if (cleanSearchId && Array.isArray(b._claimHistoryIdsLower) && b._claimHistoryIdsLower.includes(cleanSearchId)) return 900;
     if (cust === query || em === query) return 850;
     if (cleanSearchId && disp && disp.startsWith(cleanSearchId)) return 650;
     if (cleanSearchId && pin === cleanSearchId) return 450;
@@ -8918,8 +9334,43 @@ function renderBindingsFeed() {
     return 100;
   };
 
-  // Sort logic: Search Relevance Priority FIRST (exact #display_id at #1), then Expiry Tracker / Created Date
-  if (query && filtered.length > 1) {
+  const getCustExpSortMs = (b) => {
+    if (Number.isFinite(b._custExpMs)) return b._custExpMs;
+    const ms = b.expiry_date ? new Date(b.expiry_date).getTime() : NaN;
+    return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+  };
+  const getMasterExpSortMs = (b) => {
+    const acc = getMasterAccountForBinding(b);
+    const ms = acc && acc.expiry_date ? new Date(acc.expiry_date).getTime() : NaN;
+    return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+  };
+  const getCreatedSortMs = (b) => {
+    if (b._createdMs) return b._createdMs;
+    return b.created_at ? (new Date(b.created_at).getTime() || 0) : 0;
+  };
+
+  // Sort logic: Honor explicit user sort mode first, else automatic smart priority
+  if (bindingSortMode === "cust-exp-asc") {
+    filtered.sort((a, b) => {
+      const diff = getCustExpSortMs(a) - getCustExpSortMs(b);
+      if (diff !== 0) return diff;
+      const mDiff = getMasterExpSortMs(a) - getMasterExpSortMs(b);
+      if (mDiff !== 0) return mDiff;
+      return getCreatedSortMs(b) - getCreatedSortMs(a);
+    });
+  } else if (bindingSortMode === "master-exp-asc") {
+    filtered.sort((a, b) => {
+      const diff = getMasterExpSortMs(a) - getMasterExpSortMs(b);
+      if (diff !== 0) return diff;
+      const cDiff = getCustExpSortMs(a) - getCustExpSortMs(b);
+      if (cDiff !== 0) return cDiff;
+      return getCreatedSortMs(b) - getCreatedSortMs(a);
+    });
+  } else if (bindingSortMode === "newest") {
+    filtered.sort((a, b) => getCreatedSortMs(b) - getCreatedSortMs(a));
+  } else if (bindingSortMode === "oldest") {
+    filtered.sort((a, b) => getCreatedSortMs(a) - getCreatedSortMs(b));
+  } else if (query && filtered.length > 1) {
     filtered.sort((a, b) => {
       const scoreDiff = getBindingSearchRelevance(b) - getBindingSearchRelevance(a);
       if (scoreDiff !== 0) return scoreDiff;
@@ -8932,9 +9383,7 @@ function renderBindingsFeed() {
       if (bindingFilter === "expired" || bindingFilter === "today" || bindingFilter === "expiring") {
         return new Date(a.expiry_date || 0) - new Date(b.expiry_date || 0);
       }
-      const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
-      const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
-      return bTime - aTime;
+      return getCreatedSortMs(b) - getCreatedSortMs(a);
     });
   } else if (bindingFilter === "cust-expired-master-active" || bindingFilter === "master-expiring-before-cust") {
     filtered.sort((a, b) => {
@@ -8946,6 +9395,34 @@ function renderBindingsFeed() {
   } else if (bindingFilter === "expired" || bindingFilter === "today" || bindingFilter === "expiring") {
     filtered.sort((a, b) => new Date(a.expiry_date || 0) - new Date(b.expiry_date || 0));
   }
+
+  // Sync filtered snapshot, copy button counter & active filter summary strip
+  lastRenderedFilteredBindings = filtered;
+  const copyCntEl = document.getElementById("binding-copy-summary-count");
+  const copyBtnEl = document.getElementById("btn-copy-filtered-bindings");
+  if (copyCntEl) copyCntEl.textContent = filtered.length.toLocaleString();
+  if (copyBtnEl) copyBtnEl.disabled = filtered.length === 0;
+
+  const summaryStrip = document.getElementById("binding-active-summary-strip");
+  const summaryText = document.getElementById("binding-active-summary-text");
+  if (summaryStrip && summaryText) {
+    if (hasAnyActiveBindingFilter()) {
+      const tags = [];
+      if (bindingAppFilter !== "all") tags.push(getCanonicalAppDisplayLabel(bindingAppFilter));
+      if (bindingFilter !== "all") tags.push(getBindingFilterThaiLabel(bindingFilter));
+      if (bindingDateMode !== "none") {
+        tags.push(`${bindingDateTarget === "master" ? "หลักหมด" : "ลูกค้าหมด"}: ${getBindingDateShortLabel()}`);
+      }
+      if (query) tags.push(`"${bindingSearchQuery.trim()}"`);
+      const filterDesc = tags.length > 0 ? `${tags.join(" · ")} — ` : "";
+      summaryText.textContent = `🎯 ${filterDesc}พบ ${filtered.length.toLocaleString()} สิทธิ์ (${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก)`;
+      summaryStrip.style.display = "flex";
+    } else {
+      summaryStrip.style.display = "none";
+      summaryText.textContent = "";
+    }
+  }
+  updateResetAllBindingFiltersUI();
 
   // 1-Click Batch Unlink Banner Management
   const batchBanner = document.getElementById("batch-unlink-expired-banner");
@@ -10283,8 +10760,16 @@ async function executeConfirmSwap() {
     }
     await patchDatabase("accounts", newAcc.id, newAccPatch);
 
-    // 3. Update customer_binding
-    const newRawData = `อีเมล: ${newAcc.email}\nรหัสผ่าน: ${newAcc.password}\nID จอ: #${newAcc.display_id || '-'}\nโปรไฟล์: ${newAcc.profile_name || 'จอที่กำหนด'}${newAcc.pin_code ? '\nPIN: ' + newAcc.pin_code : ''}`;
+    // 3. Update customer_binding (and append persistent claim history so searching old screen ID still finds the new screen!)
+    const prevLinkedAcc = b.account_id ? allAccountsList.find(a => a.id === b.account_id) : null;
+    const prevDetails = extractBindingDetails(b, prevLinkedAcc);
+    const oldDisplayClean = String((prevLinkedAcc && prevLinkedAcc.display_id) || prevDetails.displayId || "").replace(/^#/, "").trim();
+    const newDisplayClean = String(newAcc.display_id || "").replace(/^#/, "").trim();
+    const oldScreenLabel = oldDisplayClean ? `#${oldDisplayClean}` : ((prevLinkedAcc && prevLinkedAcc.email) || prevDetails.email || "จอเดิม");
+    const newScreenLabel = newDisplayClean ? `#${newDisplayClean}` : (newAcc.email || "จอใหม่");
+
+    const baseNewRawData = `อีเมล: ${newAcc.email}\nรหัสผ่าน: ${newAcc.password}\nID จอ: #${newAcc.display_id || '-'}\nโปรไฟล์: ${newAcc.profile_name || 'จอที่กำหนด'}${newAcc.pin_code ? '\nPIN: ' + newAcc.pin_code : ''}`;
+    const newRawData = appendClaimHistoryToRawData(baseNewRawData, b.raw_account_data, oldScreenLabel, newScreenLabel, new Date());
     await patchDatabase("customer_bindings", b.id, {
       account_id: newAcc.id,
       supplier_order_id: newAcc.supplier_order_id || b.supplier_order_id || null,
@@ -10297,7 +10782,7 @@ async function executeConfirmSwap() {
 
     await copyToClipboard(handoverText);
     closeSwapModal();
-    showToast(`✅ เคลมจอสำเร็จ & คัดลอกข้อมูลใหม่ส่งลูกค้าแล้ว!`);
+    showToast(`✅ เคลมจอสำเร็จ (${oldScreenLabel} → ${newScreenLabel}) & คัดลอกข้อมูลใหม่แล้ว!`);
     await loadData(true);
   } catch (err) {
     console.error("Swap account error:", err);
@@ -11324,6 +11809,8 @@ async function executeConfirmEditCreds() {
     if (newPin) updatedRaw += `\nPIN: ${newPin}`;
     updatedRaw += `\nอุปกรณ์: ${deviceDisplay}`;
     if (newOtp) updatedRaw += `\nเว็บรับ OTP: ${newOtp}`;
+    const preservedEditMetaLines = extractBindingMetadataLines(b.raw_account_data);
+    if (preservedEditMetaLines.length > 0) updatedRaw += `\n${preservedEditMetaLines.join("\n")}`;
 
     // 3. Update customer_bindings table
     const bindingPayload = {
