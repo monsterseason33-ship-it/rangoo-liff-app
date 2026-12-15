@@ -19473,7 +19473,8 @@ function createDefaultCentralShopSettings() {
     faqCategories: [],
     faqCategoryKeywords: {},
     appApiFetchSettingsMap: {},
-    deliveryDeviceConfig: { customDevices: [], byApp: {}, byPackage: {} }
+    deliveryDeviceConfig: { customDevices: [], byApp: {}, byPackage: {} },
+    postSlipAskDeviceConfig: { byApp: {} }
   };
 }
 
@@ -19501,7 +19502,8 @@ function normalizeCentralShopSettings(raw) {
     faqCategories: Array.isArray(raw.faqCategories) ? raw.faqCategories : [],
     faqCategoryKeywords: (raw.faqCategoryKeywords && typeof raw.faqCategoryKeywords === "object") ? raw.faqCategoryKeywords : {},
     appApiFetchSettingsMap: (raw.appApiFetchSettingsMap && typeof raw.appApiFetchSettingsMap === "object") ? raw.appApiFetchSettingsMap : {},
-    deliveryDeviceConfig: normalizeDeliveryDeviceConfig(raw.deliveryDeviceConfig)
+    deliveryDeviceConfig: normalizeDeliveryDeviceConfig(raw.deliveryDeviceConfig),
+    postSlipAskDeviceConfig: (raw.postSlipAskDeviceConfig && typeof raw.postSlipAskDeviceConfig === "object") ? raw.postSlipAskDeviceConfig : { byApp: {} }
   };
 }
 
