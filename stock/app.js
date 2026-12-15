@@ -509,6 +509,13 @@ function initUIEventListeners() {
       openDeliveryDeviceConfigModal(activeAppFilter !== "all" ? activeAppFilter : null, null);
     });
   }
+  const compatConfigBtn = document.getElementById("btn-open-compat-config-modal");
+  if (compatConfigBtn) {
+    compatConfigBtn.addEventListener("click", () => {
+      haptic();
+      openPackageCompatConfigModal(activeAppFilter !== "all" ? activeAppFilter : null, null);
+    });
+  }
   const sendBindDevCfgBtn = document.getElementById("btn-send-bind-open-device-config");
   if (sendBindDevCfgBtn) {
     sendBindDevCfgBtn.addEventListener("click", () => {
@@ -3472,7 +3479,7 @@ function isOverlayVisible(el) {
 
 function hasAnyVisibleModal() {
   if (isRecentMessagesModalOpen) return true;
-  if (document.querySelector(".thai-datepicker-overlay, .script-studio-overlay, #boss-cleanup-expired-modal, #prem-resolve-broken-modal, .chip-quick-menu-overlay")) {
+  if (document.querySelector(".thai-datepicker-overlay, .script-studio-overlay, #boss-compat-config-modal, #boss-device-config-modal, #boss-cleanup-expired-modal, #prem-resolve-broken-modal, .chip-quick-menu-overlay")) {
     return true;
   }
   const overlays = document.querySelectorAll(".modal-overlay, .recent-msg-modal-overlay");
@@ -3498,6 +3505,18 @@ function closeTopmostModal() {
   const cleanupModal = document.getElementById("boss-cleanup-expired-modal");
   if (cleanupModal) {
     cleanupModal.remove();
+    return true;
+  }
+
+  const compatCfgModal = document.getElementById("boss-compat-config-modal");
+  if (compatCfgModal) {
+    compatCfgModal.remove();
+    return true;
+  }
+
+  const devCfgModal = document.getElementById("boss-device-config-modal");
+  if (devCfgModal) {
+    devCfgModal.remove();
     return true;
   }
 
@@ -17885,10 +17904,16 @@ function updateSmartFetchModalCandidates(options = {}) {
   const daysVal = parseInt(document.getElementById("smart-fetch-days")?.value, 10) || (activePkg?.days || 30);
   const pkgMatcher = activePkg || daysVal;
 
-  // Filter accounts belonging to current appId (or all)
+  // Filter accounts belonging to current appId (and compatible packages when a specific package is chosen)
+  const compatInfo = (activeAppObj && activePkg && typeof resolvePackageCompatibility === "function")
+    ? resolvePackageCompatibility(activeAppObj, activePkg)
+    : null;
   const pool = (allAccountsList || []).filter(a => {
     if (smartFetchState.appId && a.app_id !== smartFetchState.appId) return false;
     if (a.status === "broken" || a.hasBroken) return false;
+    if (compatInfo && !compatInfo.isAllShared && a.package_id) {
+      if (!compatInfo.pkgIds.some(id => String(id) === String(a.package_id))) return false;
+    }
     return true;
   });
 
@@ -19434,6 +19459,7 @@ function createDefaultCentralShopSettings() {
     paymentChannels: null,
     packageCompatibilities: {},
     packageFloorPrices: {},
+    appAllSharedCompatMap: {},
     packageOrderCache: {},
     appScriptStylesMap: {},
     packageDeviceTypesMap: {},
@@ -19461,6 +19487,7 @@ function normalizeCentralShopSettings(raw) {
     paymentChannels: (raw.paymentChannels && typeof raw.paymentChannels === "object") ? raw.paymentChannels : null,
     packageCompatibilities: (raw.packageCompatibilities && typeof raw.packageCompatibilities === "object") ? raw.packageCompatibilities : {},
     packageFloorPrices: (raw.packageFloorPrices && typeof raw.packageFloorPrices === "object") ? raw.packageFloorPrices : {},
+    appAllSharedCompatMap: (raw.appAllSharedCompatMap && typeof raw.appAllSharedCompatMap === "object") ? raw.appAllSharedCompatMap : {},
     packageOrderCache: (raw.packageOrderCache && typeof raw.packageOrderCache === "object") ? raw.packageOrderCache : {},
     appScriptStylesMap: (raw.appScriptStylesMap && typeof raw.appScriptStylesMap === "object") ? raw.appScriptStylesMap : {},
     packageDeviceTypesMap: (raw.packageDeviceTypesMap && typeof raw.packageDeviceTypesMap === "object") ? raw.packageDeviceTypesMap : {},
@@ -20184,6 +20211,528 @@ function openDeliveryDeviceConfigModal(initialAppId = null, initialPkgId = null)
         showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
       }
     });
+  };
+
+  renderModal();
+}
+
+// ============================================================================
+// 🔗 PACKAGE COMPATIBILITY & FLOOR PRICE CONFIG (Webapp-Only Editor -> D1 Sync)
+//    Default All-Shared Apps: Netflix & HBO (all packages share accounts by default).
+//    All other apps default to self-only unless admin configures links in Webapp.
+// ============================================================================
+function isDefaultAllSharedCompatApp(appOrName) {
+  if (!appOrName) return false;
+  const raw = typeof appOrName === "string"
+    ? appOrName
+    : `${appOrName.name || ""} ${appOrName.display_name || ""}`;
+  const clean = raw.toLowerCase().trim();
+  if (!clean) return false;
+  if (clean.includes("netflix")) return true;
+  if (/\bhbo\b/i.test(clean) || /hbo\s*(go|max)/i.test(clean)) return true;
+  const stripped = clean.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").trim();
+  if (/^max$/i.test(stripped)) return true;
+  return false;
+}
+
+function isAppAllSharedCompat(appOrId, settingsOverride = null) {
+  const settings = settingsOverride || loadCentralShopSettings();
+  const appObj = (appOrId && typeof appOrId === "object")
+    ? appOrId
+    : (rawApps || []).find(a => String(a.id) === String(appOrId)) || null;
+  const appId = appObj ? String(appObj.id) : String(appOrId || "");
+  const map = (settings && settings.appAllSharedCompatMap && typeof settings.appAllSharedCompatMap === "object")
+    ? settings.appAllSharedCompatMap
+    : {};
+  if (appId && Object.prototype.hasOwnProperty.call(map, appId)) {
+    return Boolean(map[appId]);
+  }
+  return isDefaultAllSharedCompatApp(appObj || appOrId);
+}
+
+function resolvePackageCompatibility(appOrId, pkgOrId, settingsOverride = null) {
+  const settings = settingsOverride || loadCentralShopSettings();
+  const pkgObj = (pkgOrId && typeof pkgOrId === "object")
+    ? pkgOrId
+    : (rawPackages || []).find(p => String(p.id) === String(pkgOrId)) || null;
+  const appObj = (appOrId && typeof appOrId === "object")
+    ? appOrId
+    : (rawApps || []).find(a => String(a.id) === String(appOrId || (pkgObj && pkgObj.app_id) || "")) || null;
+  const appId = appObj ? String(appObj.id) : String(appOrId || (pkgObj && pkgObj.app_id) || "");
+  const pkgId = pkgObj ? String(pkgObj.id) : String(pkgOrId || "");
+
+  const appPkgs = (rawPackages || []).filter(p => String(p.app_id) === appId);
+  const allAppPkgIds = appPkgs.map(p => String(p.id));
+  const compatMap = (settings && settings.packageCompatibilities && typeof settings.packageCompatibilities === "object")
+    ? settings.packageCompatibilities
+    : {};
+  const appAllShared = isAppAllSharedCompat(appObj || appId, settings);
+  const isBuiltinDefaultShared = isDefaultAllSharedCompatApp(appObj || appId);
+
+  if (pkgId && Array.isArray(compatMap[pkgId]) && compatMap[pkgId].length > 0) {
+    const validSet = new Set(allAppPkgIds);
+    const ids = [];
+    compatMap[pkgId].forEach(id => {
+      const s = String(id);
+      if ((!validSet.size || validSet.has(s)) && !ids.includes(s)) ids.push(s);
+    });
+    if (!ids.includes(pkgId)) ids.unshift(pkgId);
+    return {
+      isAllShared: allAppPkgIds.length > 0 && ids.length >= allAppPkgIds.length,
+      isExplicitOverride: true,
+      isAppAllShared: appAllShared,
+      isBuiltinDefaultShared,
+      pkgIds: ids,
+      totalAppPkgs: allAppPkgIds.length
+    };
+  }
+
+  if (appAllShared) {
+    const ids = allAppPkgIds.length > 0 ? allAppPkgIds.slice() : (pkgId ? [pkgId] : []);
+    if (pkgId && !ids.includes(pkgId)) ids.unshift(pkgId);
+    return {
+      isAllShared: true,
+      isExplicitOverride: false,
+      isAppAllShared: true,
+      isBuiltinDefaultShared,
+      pkgIds: ids,
+      totalAppPkgs: allAppPkgIds.length
+    };
+  }
+
+  return {
+    isAllShared: false,
+    isExplicitOverride: false,
+    isAppAllShared: false,
+    isBuiltinDefaultShared,
+    pkgIds: pkgId ? [pkgId] : [],
+    totalAppPkgs: allAppPkgIds.length
+  };
+}
+
+function getPackageFloorPrice(pkgId, settingsOverride = null) {
+  if (!pkgId) return null;
+  const settings = settingsOverride || loadCentralShopSettings();
+  const fpMap = (settings && settings.packageFloorPrices && typeof settings.packageFloorPrices === "object")
+    ? settings.packageFloorPrices
+    : {};
+  const val = fpMap[String(pkgId)];
+  if (val === undefined || val === null || val === "") return null;
+  const num = Number(val);
+  return (!isNaN(num) && num >= 0) ? num : null;
+}
+
+function openPackageCompatConfigModal(initialAppId = null, initialPkgId = null, onSavedCallback = null) {
+  const existing = document.getElementById("boss-compat-config-modal");
+  if (existing) existing.remove();
+
+  const appsList = Array.isArray(rawApps) ? rawApps : [];
+  if (appsList.length === 0) {
+    showToast("⚠️ ยังไม่มีรายชื่อแอปในระบบครับ", "warning");
+    return;
+  }
+
+  const baseSettings = loadCentralShopSettings();
+  let draftCompat = JSON.parse(JSON.stringify(baseSettings.packageCompatibilities || {}));
+  let draftFloor = JSON.parse(JSON.stringify(baseSettings.packageFloorPrices || {}));
+  let draftAllSharedMap = JSON.parse(JSON.stringify(baseSettings.appAllSharedCompatMap || {}));
+
+  let selectedAppId = (initialAppId && appsList.some(a => String(a.id) === String(initialAppId)))
+    ? String(initialAppId)
+    : String(appsList[0].id);
+  let selectedPkgId = initialPkgId ? String(initialPkgId) : "";
+
+  const getDraftSettings = () => ({
+    packageCompatibilities: draftCompat,
+    packageFloorPrices: draftFloor,
+    appAllSharedCompatMap: draftAllSharedMap
+  });
+
+  const getAppObj = () => appsList.find(a => String(a.id) === String(selectedAppId)) || appsList[0];
+  const getAppPkgs = (aid = selectedAppId) => (Array.isArray(rawPackages) ? rawPackages : [])
+    .filter(p => String(p.app_id) === String(aid))
+    .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+
+  const ensureSelectedPkg = () => {
+    const pkgs = getAppPkgs();
+    if (pkgs.length === 0) {
+      selectedPkgId = "";
+      return null;
+    }
+    if (!selectedPkgId || !pkgs.some(p => String(p.id) === String(selectedPkgId))) {
+      selectedPkgId = String(pkgs[0].id);
+    }
+    return pkgs.find(p => String(p.id) === String(selectedPkgId)) || pkgs[0];
+  };
+
+  const overlay = document.createElement("div");
+  overlay.id = "boss-compat-config-modal";
+  overlay.className = "devcfg-overlay pkgcompat-overlay";
+  document.body.appendChild(overlay);
+
+  const renderModal = () => {
+    const appObj = getAppObj();
+    const appIdStr = String(appObj.id);
+    const appPkgs = getAppPkgs(appIdStr);
+    const activePkg = ensureSelectedPkg();
+    const draftSnap = getDraftSettings();
+
+    const isBuiltinShared = isDefaultAllSharedCompatApp(appObj);
+    const appAllShared = isAppAllSharedCompat(appObj, draftSnap);
+    const hasExplicitAppFlag = Object.prototype.hasOwnProperty.call(draftAllSharedMap, appIdStr);
+    const cleanAppName = String(appObj.display_name || appObj.name || "App").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").trim() || appObj.name;
+
+    const appPillsHtml = appsList.map(a => {
+      const aid = String(a.id);
+      const aClean = String(a.display_name || a.name || "App").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").trim() || a.name;
+      const aShared = isAppAllSharedCompat(a, draftSnap);
+      const aPkgs = getAppPkgs(aid);
+      const hasCustomPkg = aPkgs.some(p =>
+        (Array.isArray(draftCompat[String(p.id)]) && draftCompat[String(p.id)].length > 0) ||
+        (draftFloor[String(p.id)] !== undefined && draftFloor[String(p.id)] !== "")
+      );
+      return `
+        <button type="button" class="devcfg-app-pill pkgcompat-app-pill ${aid === appIdStr ? "active" : ""} ${aShared ? "is-all-shared" : ""}" data-compat-app="${escapeHtml(aid)}">
+          <span>${escapeHtml(aClean)}</span>
+          ${aShared ? `<span class="pkgcompat-mini-shared-tag" title="ใช้แพ็กเกจร่วมกันทั้งหมดในแอปนี้">ร่วมทั้งหมด</span>` : ""}
+          ${hasCustomPkg ? `<span class="devcfg-dot-custom" title="มีการตั้งค่าจับคู่หรือราคาขั้นต่ำรายแพ็กเกจ"></span>` : ""}
+        </button>
+      `;
+    }).join("");
+
+    const modeBadgeHtml = appAllShared
+      ? (isBuiltinShared && !hasExplicitAppFlag
+          ? `<span class="pkgcompat-mode-pill is-default-shared">✨ ค่าเริ่มต้น (Netflix / HBO)</span>`
+          : `<span class="pkgcompat-mode-pill is-shared">🔗 เปิดใช้ร่วมกันทั้งหมด</span>`)
+      : `<span class="pkgcompat-mode-pill is-custom">🎯 แยกทีละแพ็กเกจ</span>`;
+
+    const pkgTabsHtml = appPkgs.length === 0
+      ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 8px;">แอปนี้ยังไม่มีแพ็กเกจในระบบครับ</div>`
+      : appPkgs.map(p => {
+          const pid = String(p.id);
+          const resolved = resolvePackageCompatibility(appObj, p, draftSnap);
+          const fp = getPackageFloorPrice(pid, draftSnap);
+          const isSelected = activePkg && String(activePkg.id) === pid;
+          const linkBadgeText = resolved.isAllShared
+            ? "ร่วมทั้งหมด"
+            : (resolved.pkgIds.length > 1 ? `ร่วม ${resolved.pkgIds.length}/${Math.max(1, resolved.totalAppPkgs)}` : "เฉพาะตัวเอง");
+          return `
+            <button type="button" class="pkgcompat-pkg-pill ${isSelected ? "active" : ""}" data-compat-pkg="${escapeHtml(pid)}">
+              <div class="pkgcompat-pkg-pill-top">
+                <span class="pkgcompat-pkg-pill-name">${escapeHtml(p.name)}</span>
+                <span class="pkgcompat-pkg-pill-price">฿${Number(p.price || 0).toLocaleString()}</span>
+              </div>
+              <div class="pkgcompat-pkg-pill-meta">
+                <span class="pkgcompat-link-tag ${resolved.isAllShared ? "is-all" : (resolved.pkgIds.length > 1 ? "is-multi" : "is-self")}">🔗 ${linkBadgeText}</span>
+                ${fp !== null ? `<span class="pkgcompat-floor-tag">💰 ขั้นต่ำ ฿${fp.toLocaleString()}</span>` : ""}
+                ${resolved.isExplicitOverride ? `<span class="pkgcompat-override-tag">กำหนดเอง</span>` : ""}
+              </div>
+            </button>
+          `;
+        }).join("");
+
+    let editorHtml = "";
+    if (activePkg) {
+      const pid = String(activePkg.id);
+      const resolved = resolvePackageCompatibility(appObj, activePkg, draftSnap);
+      const curFloor = getPackageFloorPrice(pid, draftSnap);
+      const checkedSet = new Set(resolved.pkgIds.map(String));
+
+      const checklistHtml = appPkgs.map(target => {
+        const tid = String(target.id);
+        const isSelf = tid === pid;
+        const isChecked = isSelf || checkedSet.has(tid);
+        const isOff = isPackageSaleDisabled(target);
+        return `
+          <label class="pkgcompat-check-row ${isChecked ? "is-checked" : ""} ${isSelf ? "is-self-row" : ""}">
+            <input type="checkbox" class="pkgcompat-target-cb" value="${escapeHtml(tid)}" ${isChecked ? "checked" : ""} ${isSelf ? "disabled" : ""}>
+            <span class="pkgcompat-check-main">
+              <span class="pkgcompat-check-name">${escapeHtml(target.name)}</span>
+              ${isSelf ? `<span class="pkgcompat-self-badge">แพ็กเกจหลัก</span>` : ""}
+              ${isOff ? `<span class="pkgcompat-closed-badge">ปิดขาย</span>` : ""}
+            </span>
+            <span class="pkgcompat-check-price">฿${Number(target.price || 0).toLocaleString()}</span>
+          </label>
+        `;
+      }).join("");
+
+      editorHtml = `
+        <div class="devcfg-card pkgcompat-editor-card">
+          <div class="pkgcompat-main-banner">
+            <div>
+              <div class="pkgcompat-main-kicker">📌 แพ็กเกจหลักที่กำลังตั้งค่า</div>
+              <div class="pkgcompat-main-title">${escapeHtml(activePkg.name)} <span>(${Number(activePkg.price || 0).toLocaleString()} บาท)</span></div>
+            </div>
+            <span class="pkgcompat-source-chip ${resolved.isExplicitOverride ? "is-override" : (resolved.isAllShared ? "is-all" : "")}">
+              ${resolved.isExplicitOverride
+                ? "★ กำหนดจับคู่เองเฉพาะแพ็กเกจนี้"
+                : (resolved.isAllShared ? "🔗 ใช้ค่าร่วมกันทั้งหมดของแอป" : "📦 เฉพาะแพ็กเกจตัวเอง")}
+            </span>
+          </div>
+
+          <div class="pkgcompat-floor-box">
+            <label for="pkgcompat-floor-input" class="pkgcompat-field-label">💰 ราคาขั้นต่ำของรอบโละ (Floor Price):</label>
+            <div class="pkgcompat-floor-input-row">
+              <input type="number" id="pkgcompat-floor-input" class="pkgcompat-floor-input" value="${curFloor !== null ? curFloor : ""}" placeholder="ระบุราคาขั้นต่ำ เช่น 29 (เว้นว่าง = ไม่จำกัด)" min="0" step="1">
+              <span class="pkgcompat-floor-unit">บาท</span>
+            </div>
+          </div>
+
+          <div class="pkgcompat-targets-head">
+            <span class="pkgcompat-field-label">☑️ เลือกแพ็กเกจร่วม (Compatible Targets) — ${checkedSet.size}/${appPkgs.length} แพ็กเกจ</span>
+            <div class="pkgcompat-quick-actions">
+              <button type="button" id="pkgcompat-select-all" class="pkgcompat-mini-btn">✓ เลือกทั้งหมด</button>
+              <button type="button" id="pkgcompat-select-self" class="pkgcompat-mini-btn">✕ เฉพาะตัวเอง</button>
+              ${resolved.isExplicitOverride ? `<button type="button" id="pkgcompat-reset-pkg" class="pkgcompat-mini-btn is-reset">↩️ ใช้ค่าแอป</button>` : ""}
+            </div>
+          </div>
+
+          <div class="pkgcompat-checklist">${checklistHtml}</div>
+        </div>
+      `;
+    }
+
+    overlay.innerHTML = `
+      <div class="devcfg-shell pkgcompat-shell">
+        <div class="devcfg-header pkgcompat-header">
+          <div class="devcfg-title-group">
+            <div class="devcfg-icon-badge pkgcompat-icon-badge">🔗</div>
+            <div>
+              <div class="devcfg-title">ตั้งค่าแพ็กเกจที่เข้ากันได้ & ราคาขั้นต่ำ (Floor Price)</div>
+              <div class="devcfg-sub">ตั้งค่าจุดเดียวบน Webapp — ซิงค์ผ่าน D1 ไปยังส่วนขยาย LINE OA (ค่าเริ่มต้น: Netflix และ HBO ใช้แพ็กเกจร่วมกันทั้งหมด)</div>
+            </div>
+          </div>
+          <button type="button" id="pkgcompat-close-btn" class="studio-close-btn" title="ปิด">✕</button>
+        </div>
+
+        <div class="devcfg-body">
+          <!-- 1. App Picker -->
+          <div class="devcfg-card">
+            <div class="devcfg-card-title">
+              <span>1️⃣ เลือกแอปพลิเคชัน</span>
+              <span style="font-size: 10.5px; color: #a78bfa; font-weight: 700;">ค่าเริ่มต้นร่วมทั้งหมด: Netflix, HBO</span>
+            </div>
+            <div class="devcfg-app-strip">${appPillsHtml}</div>
+
+            <!-- App-Level All-Shared Toggle -->
+            <div class="pkgcompat-app-toggle-box ${appAllShared ? "is-on" : ""}">
+              <div class="pkgcompat-app-toggle-info">
+                <div class="pkgcompat-app-toggle-title">
+                  <span>🔗 ใช้แพ็กเกจร่วมกันทั้งหมดในแอป ${escapeHtml(cleanAppName)}</span>
+                  ${modeBadgeHtml}
+                </div>
+                <div class="pkgcompat-app-toggle-desc">
+                  ${appAllShared
+                    ? "ทุกแพ็กเกจของแอปนี้จะแชร์บัญชีและดึงรหัสร่วมกันทั้งหมดอัตโนมัติ (สามารถแยกกำหนดเฉพาะบางแพ็กเกจด้านล่างได้)"
+                    : "แต่ละแพ็กเกจจะดึงรหัสเฉพาะแพ็กเกจตัวเองเป็นหลัก — แอดมินสามารถเปิดสวิตช์นี้เพื่อใช้ร่วมทั้งหมด หรือเลือกจับคู่ทีละแพ็กเกจด้านล่าง"}
+                </div>
+              </div>
+              <label class="studio-toggle-switch pkgcompat-app-switch" title="สลับโหมดใช้แพ็กเกจร่วมกันทั้งหมดสำหรับแอปนี้">
+                <input type="checkbox" id="pkgcompat-app-all-shared-toggle" ${appAllShared ? "checked" : ""}>
+                <span class="studio-toggle-slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 2. Package Selector -->
+          <div class="devcfg-card">
+            <div class="devcfg-card-title">
+              <span>2️⃣ เลือกแพ็กเกจหลักที่ต้องการตั้งค่า (${appPkgs.length} แพ็กเกจ)</span>
+              <span style="font-size: 10.5px; color: #94a3b8;">แตะที่แพ็กเกจเพื่อจับคู่หรือกำหนดราคาขั้นต่ำรอบโละ</span>
+            </div>
+            <div class="pkgcompat-pkg-grid">${pkgTabsHtml}</div>
+          </div>
+
+          <!-- 3. Active Package Compatibility & Floor Price Editor -->
+          ${editorHtml}
+        </div>
+
+        <div class="devcfg-footer pkgcompat-footer">
+          <button type="button" id="pkgcompat-reset-app-btn" class="studio-footer-btn">↩️ คืนค่าเริ่มต้นแอปนี้</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="pkgcompat-cancel-btn" class="studio-footer-btn">ปิด</button>
+            <button type="button" id="pkgcompat-save-btn" class="studio-footer-btn primary pkgcompat-save-btn">💾 บันทึกการเชื่อมโยง & ซิงค์ D1</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Bind events
+    overlay.querySelector("#pkgcompat-close-btn")?.addEventListener("click", () => overlay.remove());
+    overlay.querySelector("#pkgcompat-cancel-btn")?.addEventListener("click", () => overlay.remove());
+    overlay.onclick = (e) => {
+      if (e.target === overlay) overlay.remove();
+    };
+
+    overlay.querySelectorAll("[data-compat-app]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        selectedAppId = btn.dataset.compatApp;
+        selectedPkgId = "";
+        renderModal();
+      });
+    });
+
+    overlay.querySelectorAll("[data-compat-pkg]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        selectedPkgId = btn.dataset.compatPkg;
+        renderModal();
+      });
+    });
+
+    const appAllSharedToggle = overlay.querySelector("#pkgcompat-app-all-shared-toggle");
+    if (appAllSharedToggle) {
+      appAllSharedToggle.addEventListener("change", () => {
+        haptic();
+        const nextVal = Boolean(appAllSharedToggle.checked);
+        if (nextVal === isBuiltinShared) {
+          delete draftAllSharedMap[appIdStr];
+        } else {
+          draftAllSharedMap[appIdStr] = nextVal;
+        }
+        // Clear per-package overrides that now match the new app-level setting
+        appPkgs.forEach(p => {
+          const pid = String(p.id);
+          if (!Array.isArray(draftCompat[pid])) return;
+          if (nextVal && draftCompat[pid].length >= appPkgs.length) {
+            delete draftCompat[pid];
+          } else if (!nextVal && draftCompat[pid].length === 1 && String(draftCompat[pid][0]) === pid) {
+            delete draftCompat[pid];
+          }
+        });
+        renderModal();
+      });
+    }
+
+    if (activePkg) {
+      const pid = String(activePkg.id);
+      const allAppIds = appPkgs.map(p => String(p.id));
+
+      const applyDraftTargets = (nextIds) => {
+        const dedup = [];
+        nextIds.forEach(id => {
+          const s = String(id);
+          if (!dedup.includes(s)) dedup.push(s);
+        });
+        if (!dedup.includes(pid)) dedup.unshift(pid);
+        const matchesAppDefault = appAllShared
+          ? (dedup.length >= allAppIds.length && allAppIds.every(id => dedup.includes(id)))
+          : (dedup.length === 1 && dedup[0] === pid);
+        if (matchesAppDefault) {
+          delete draftCompat[pid];
+        } else {
+          draftCompat[pid] = dedup;
+        }
+        renderModal();
+      };
+
+      overlay.querySelectorAll(".pkgcompat-target-cb").forEach(cb => {
+        cb.addEventListener("change", () => {
+          haptic();
+          const checkedIds = [pid];
+          overlay.querySelectorAll(".pkgcompat-target-cb").forEach(el => {
+            if (el.checked && !checkedIds.includes(String(el.value))) {
+              checkedIds.push(String(el.value));
+            }
+          });
+          applyDraftTargets(checkedIds);
+        });
+      });
+
+      overlay.querySelector("#pkgcompat-select-all")?.addEventListener("click", () => {
+        haptic();
+        applyDraftTargets(allAppIds);
+      });
+
+      overlay.querySelector("#pkgcompat-select-self")?.addEventListener("click", () => {
+        haptic();
+        applyDraftTargets([pid]);
+      });
+
+      overlay.querySelector("#pkgcompat-reset-pkg")?.addEventListener("click", () => {
+        haptic();
+        delete draftCompat[pid];
+        renderModal();
+      });
+
+      const floorInp = overlay.querySelector("#pkgcompat-floor-input");
+      if (floorInp) {
+        floorInp.addEventListener("input", () => {
+          const rawStr = floorInp.value.trim();
+          if (rawStr === "") {
+            delete draftFloor[pid];
+          } else {
+            const parsed = parseInt(rawStr, 10);
+            if (!isNaN(parsed) && parsed >= 0) {
+              draftFloor[pid] = parsed;
+            }
+          }
+          // Live update active package pill's floor badge without losing input focus
+          const activePill = overlay.querySelector(`.pkgcompat-pkg-pill[data-compat-pkg="${CSS.escape(pid)}"] .pkgcompat-pkg-pill-meta`);
+          if (activePill) {
+            const existingFloorTag = activePill.querySelector(".pkgcompat-floor-tag");
+            const fpNow = getPackageFloorPrice(pid, getDraftSettings());
+            if (fpNow !== null) {
+              if (existingFloorTag) {
+                existingFloorTag.textContent = `💰 ขั้นต่ำ ฿${fpNow.toLocaleString()}`;
+              } else {
+                const span = document.createElement("span");
+                span.className = "pkgcompat-floor-tag";
+                span.textContent = `💰 ขั้นต่ำ ฿${fpNow.toLocaleString()}`;
+                activePill.appendChild(span);
+              }
+            } else if (existingFloorTag) {
+              existingFloorTag.remove();
+            }
+          }
+        });
+      }
+    }
+
+    overlay.querySelector("#pkgcompat-reset-app-btn")?.addEventListener("click", () => {
+      haptic();
+      delete draftAllSharedMap[appIdStr];
+      appPkgs.forEach(p => {
+        delete draftCompat[String(p.id)];
+        delete draftFloor[String(p.id)];
+      });
+      renderModal();
+      showToast(
+        isBuiltinShared
+          ? `↩️ คืนค่าเริ่มต้น ${cleanAppName} แล้ว (ใช้แพ็กเกจร่วมกันทั้งหมด — กดบันทึกเพื่อซิงค์ D1)`
+          : `↩️ คืนค่าเริ่มต้น ${cleanAppName} แล้ว (แยกเฉพาะแต่ละแพ็กเกจ — กดบันทึกเพื่อซิงค์ D1)`
+      );
+    });
+
+    const saveBtn = overlay.querySelector("#pkgcompat-save-btn");
+    if (saveBtn) {
+      saveBtn.addEventListener("click", async () => {
+        haptic();
+        saveBtn.disabled = true;
+        saveBtn.textContent = "⏳ กำลังบันทึก & ซิงค์ D1...";
+        const ok = await saveCentralShopSettingsToD1({
+          packageCompatibilities: draftCompat,
+          packageFloorPrices: draftFloor,
+          appAllSharedCompatMap: draftAllSharedMap
+        }, { updatedBy: "webapp" });
+
+        if (ok) {
+          showToast("🟢 บันทึกการเชื่อมโยงแพ็กเกจ & ราคาขั้นต่ำลง D1 สำเร็จ (ซิงค์ไปยังส่วนขยายแล้ว)");
+          if (typeof onSavedCallback === "function") {
+            try { onSavedCallback(); } catch (_) {}
+          }
+          if (typeof updateSmartFetchModalCandidates === "function" && isOverlayVisible(document.getElementById("modal-smart-fetch"))) {
+            updateSmartFetchModalCandidates({ preserveDevice: true });
+          }
+          overlay.remove();
+        } else {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "💾 บันทึกการเชื่อมโยง & ซิงค์ D1";
+          showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
+        }
+      });
+    }
   };
 
   renderModal();
@@ -21140,9 +21689,14 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             </div>
             <span id="studio-pkg-sale-summary-slot">${computeSaleSummaryHtml()}</span>
           </div>
-          <button type="button" id="studio-add-pkg-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 11px; font-weight: 700; cursor: pointer;">
-            ➕ เพิ่มแพ็กเกจใหม่
-          </button>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <button type="button" id="studio-open-compat-btn" class="studio-pkg-compat-head-btn" title="🔗 ตั้งค่าแพ็กเกจที่ใช้ร่วมกันได้ & ราคาขั้นต่ำรอบโละของแอปนี้ (ซิงค์ D1)">
+              <span>🔗</span><span>แพ็กเกจร่วม</span>
+            </button>
+            <button type="button" id="studio-add-pkg-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 11px; font-weight: 700; cursor: pointer;">
+              ➕ เพิ่มแพ็กเกจใหม่
+            </button>
+          </div>
         </div>
         <div style="font-size: 10.5px; color: #94a3b8;">
           สลับสวิตช์ เปิด/ปิดขาย เพื่อซ่อนแพ็กเกจทันที (ซิงค์ D1 อัตโนมัติ) — แตะ 📋 เพื่อคัดลอกแถว หรือแก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึก
@@ -21160,6 +21714,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจใหม่" ได้เลย</div>` : appPkgs.map(pkg => {
             const isSaleOff = isPackageSaleDisabled(pkg);
             const isDraft = Boolean(pkg._isDraft);
+            const compatInfo = !isDraft ? resolvePackageCompatibility(appObj, pkg) : null;
+            const floorVal = !isDraft ? getPackageFloorPrice(pkg.id) : null;
+            const compatTitle = !compatInfo
+              ? "บันทึกแพ็กเกจนี้ลง D1 ก่อนเพื่อตั้งค่าแพ็กเกจร่วม"
+              : `🔗 ตั้งค่าแพ็กเกจร่วม & ราคาขั้นต่ำ (${compatInfo.isAllShared ? "ใช้ร่วมกันทั้งหมด" : (compatInfo.pkgIds.length > 1 ? `ร่วม ${compatInfo.pkgIds.length}/${compatInfo.totalAppPkgs} แพ็กเกจ` : "เฉพาะตัวเอง")}${floorVal !== null ? ` • ขั้นต่ำ ฿${floorVal}` : ""})`;
+            const hasCompatHighlight = Boolean(compatInfo && (compatInfo.isAllShared || compatInfo.pkgIds.length > 1 || floorVal !== null));
             return `
             <div class="studio-pkg-row ${isSaleOff ? "is-sale-off" : ""} ${isDraft ? "is-draft" : ""}" data-pkg-id="${escapeHtml(pkg.id)}" data-is-draft="${isDraft ? "1" : "0"}">
               <div class="studio-pkg-name-wrap">
@@ -21175,6 +21735,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                   <span class="studio-toggle-slider"></span>
                 </label>
                 <span class="studio-pkg-sale-pill ${isSaleOff ? "is-off" : "is-on"}">${isSaleOff ? "ปิดขาย" : "เปิดขาย"}</span>
+                <button type="button" class="studio-icon-mini-btn studio-pkg-compat-btn ${hasCompatHighlight ? "is-configured" : ""}" ${isDraft ? "disabled" : ""} title="${escapeHtml(compatTitle)}">🔗</button>
                 <button type="button" class="studio-icon-mini-btn studio-pkg-dup-btn" title="📋 คัดลอกแถวแพ็กเกจนี้เพื่อสร้างแพ็กเกจใหม่">📋</button>
                 <button type="button" class="studio-icon-mini-btn studio-pkg-save-btn ${isDraft ? "is-draft-save" : ""}" title="${isDraft ? "💾 บันทึกแพ็กเกจใหม่นี้ลง D1" : "💾 บันทึกแพ็กเกจนี้ลง D1"}" style="border-color: rgba(52,211,153,0.45); color: #34d399;">💾</button>
                 <button type="button" class="studio-icon-mini-btn danger studio-pkg-del-btn" title="${isDraft ? "✕ ยกเลิกสำเนาที่ยังไม่บันทึก" : "🗑️ ลบแพ็กเกจนี้"}">${isDraft ? "✕" : "🗑️"}</button>
@@ -21196,6 +21757,14 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       const slot = pkgsContainerEl.querySelector("#studio-pkg-sale-summary-slot");
       if (slot) slot.innerHTML = computeSaleSummaryHtml();
     };
+
+    const headCompatBtn = pkgsContainerEl.querySelector("#studio-open-compat-btn");
+    if (headCompatBtn) {
+      headCompatBtn.addEventListener("click", () => {
+        haptic();
+        openPackageCompatConfigModal(appObj.id, null, () => renderPackagesEditor());
+      });
+    }
 
     // Live input sync to preview
     pkgsContainerEl.querySelectorAll(".studio-pkg-row").forEach(row => {
@@ -21223,6 +21792,15 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       };
 
       [nameEl, priceEl, daysEl, screensEl].forEach(inp => inp.addEventListener("input", syncLocalPkg));
+
+      // Open Package Compatibility & Floor Price Config Modal pre-selected to this exact package
+      const compatBtn = row.querySelector(".studio-pkg-compat-btn");
+      if (compatBtn && !isDraft) {
+        compatBtn.addEventListener("click", () => {
+          haptic();
+          openPackageCompatConfigModal(appObj.id, pkgObj.id, () => renderPackagesEditor());
+        });
+      }
 
       // Duplicate row inline as a ready-to-edit draft right below the source row
       const dupBtn = row.querySelector(".studio-pkg-dup-btn");
