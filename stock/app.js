@@ -21420,6 +21420,7 @@ function resolvePackageSourcingConfig(appOrId, pkgOrId, settingsOverride = null)
   const mapping = (appCat && appCat.package_mappings && typeof appCat.package_mappings === "object" && pkgId)
     ? appCat.package_mappings[pkgId]
     : null;
+  const restockEnabled = Boolean(appCat && appCat.restock_enabled);
 
   let sourcingType = "type_1";
   if (pkgId && (sourcingMap[pkgId] === "type_1" || sourcingMap[pkgId] === "type_2")) {
@@ -21428,24 +21429,35 @@ function resolvePackageSourcingConfig(appOrId, pkgOrId, settingsOverride = null)
     sourcingType = pkgObj.sourcing_type;
   } else if (pkgObj && String(pkgObj.profile_purchase_link || "").trim()) {
     sourcingType = "type_2";
-  } else if (mapping && (String(mapping.supplier_name || "").trim() || String(mapping.supplier_url || "").trim())) {
+  } else if (!restockEnabled && mapping && (String(mapping.supplier_name || "").trim() || String(mapping.supplier_url || "").trim())) {
     sourcingType = "type_2";
   }
 
   const directUrl = normalizeType2Url(pkgObj?.profile_purchase_link || pkgObj?.account_purchase_link || "");
   const supplierUrl = normalizeType2Url(mapping?.supplier_url || "");
   const categoryUrl = normalizeType2Url(appCat?.category_url || "");
+  const restockUrl = normalizeType2Url(appCat?.restock_url || "");
   const supplierName = String(mapping?.supplier_name || "").trim();
-  const effectiveUrl = directUrl || supplierUrl || categoryUrl || "";
+  const restockSupplierName = String(appCat?.restock_supplier_name || "").trim();
+  const effectiveRestockUrl = supplierUrl || restockUrl || categoryUrl || "";
+  const effectiveRestockName = supplierName || restockSupplierName || "";
+  const effectiveUrl = sourcingType === "type_2"
+    ? (directUrl || supplierUrl || categoryUrl || "")
+    : (restockEnabled ? effectiveRestockUrl : (directUrl || categoryUrl || ""));
 
   return {
     sourcingType,
     isType2: sourcingType === "type_2",
+    restockEnabled,
     directUrl,
     supplierUrl,
     categoryUrl,
+    restockUrl,
+    effectiveRestockUrl,
+    effectiveRestockName,
     effectiveUrl,
-    supplierName
+    supplierName,
+    restockSupplierName
   };
 }
 
@@ -21462,12 +21474,14 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
   let draftSourcingTypes = {};
   let draftCatMap = {};
   let draftDirectLinks = {};
+  let draftRestockPkgUrls = {};
 
   const initDraftsFromCurrentState = (settingsObj) => {
     const base = settingsObj || loadCentralShopSettings();
     draftSourcingTypes = JSON.parse(JSON.stringify(base.packageSourcingTypesMap || {}));
     draftCatMap = JSON.parse(JSON.stringify(base.appCategorySourcingMap || {}));
     draftDirectLinks = {};
+    draftRestockPkgUrls = {};
 
     const allPkgs = Array.isArray(rawPackages) ? rawPackages : [];
     allPkgs.forEach((pkg) => {
@@ -21477,7 +21491,13 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
       draftSourcingTypes[pid] = resolved.sourcingType;
       const existingDirect = String(pkg.profile_purchase_link || "").trim();
       const existingSupplierUrl = String(draftCatMap[aid]?.package_mappings?.[pid]?.supplier_url || "").trim();
-      draftDirectLinks[pid] = existingDirect || existingSupplierUrl || "";
+      if (resolved.sourcingType === "type_2") {
+        draftDirectLinks[pid] = existingDirect || existingSupplierUrl || "";
+        draftRestockPkgUrls[pid] = "";
+      } else {
+        draftDirectLinks[pid] = existingDirect || "";
+        draftRestockPkgUrls[pid] = existingSupplierUrl || "";
+      }
     });
   };
 
@@ -21495,7 +21515,13 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
   const ensureAppCatEntry = (aid) => {
     const key = String(aid);
     if (!draftCatMap[key] || typeof draftCatMap[key] !== "object") {
-      draftCatMap[key] = { category_url: "", package_mappings: {} };
+      draftCatMap[key] = {
+        category_url: "",
+        restock_enabled: false,
+        restock_url: "",
+        restock_supplier_name: "",
+        package_mappings: {}
+      };
     }
     if (!draftCatMap[key].package_mappings || typeof draftCatMap[key].package_mappings !== "object") {
       draftCatMap[key].package_mappings = {};
@@ -21503,13 +21529,14 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
     return draftCatMap[key];
   };
 
-  const countTotalType2 = () => {
+  const countGlobalStats = () => {
     const allPkgs = Array.isArray(rawPackages) ? rawPackages : [];
     let t2 = 0;
     allPkgs.forEach(p => {
       if (draftSourcingTypes[String(p.id)] === "type_2") t2++;
     });
-    return { t2, total: allPkgs.length };
+    const restockApps = appsList.filter(a => Boolean(draftCatMap[String(a.id)]?.restock_enabled)).length;
+    return { t2, total: allPkgs.length, restockApps };
   };
 
   const overlay = document.createElement("div");
@@ -21520,14 +21547,35 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
   const updateEffectivePreviewDom = (pid, aid) => {
     const noteEl = overlay.querySelector(`[data-type2-effective="${CSS.escape(pid)}"]`);
     if (!noteEl) return;
-    const direct = normalizeType2Url(draftDirectLinks[pid] || "");
-    const cat = normalizeType2Url(draftCatMap[aid]?.category_url || "");
-    const effective = direct || cat;
-    if (effective) {
-      const sourceText = direct ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป";
-      noteEl.innerHTML = `<span>🎯 ลิงก์ที่ใช้จริง (${sourceText}): <code>${escapeHtml(effective)}</code></span>`;
+    const isT2 = draftSourcingTypes[pid] === "type_2";
+    const appEntry = draftCatMap[aid] || {};
+    if (isT2) {
+      const direct = normalizeType2Url(draftDirectLinks[pid] || "");
+      const cat = normalizeType2Url(appEntry.category_url || "");
+      const effective = direct || cat;
+      if (effective) {
+        const sourceText = direct ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป";
+        noteEl.innerHTML = `<span>🎯 ลิงก์ที่ใช้จริง (${sourceText}): <code>${escapeHtml(effective)}</code></span>`;
+      } else {
+        noteEl.innerHTML = `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+      }
+      return;
+    }
+
+    // Type 1 Restock Check preview
+    const pkgRestockUrl = normalizeType2Url(draftRestockPkgUrls[pid] || "");
+    const appRestockUrl = normalizeType2Url(appEntry.restock_url || "");
+    const appCatUrl = normalizeType2Url(appEntry.category_url || "");
+    const effectiveUrl = pkgRestockUrl || appRestockUrl || appCatUrl;
+    const pkgSname = String(appEntry.package_mappings?.[pid]?.supplier_name || "").trim();
+    const appSname = String(appEntry.restock_supplier_name || "").trim();
+    const effectiveName = pkgSname || appSname;
+    if (effectiveUrl) {
+      const urlSrc = pkgRestockUrl ? "ลิงก์เฉพาะรุ่นนี้" : (appRestockUrl ? "ลิงก์เว็บยกแอคของแอป" : "ลิงก์หมวดหมู่ของแอป");
+      const namePart = effectiveName ? ` • จับคู่: <strong>${escapeHtml(effectiveName)}</strong>` : " • จับคู่อัตโนมัติ";
+      noteEl.innerHTML = `<span>🔄 เมื่อคลังร้านหมด (0 จอ) จะเช็ก (${urlSrc}): <code>${escapeHtml(effectiveUrl)}</code>${namePart}</span>`;
     } else {
-      noteEl.innerHTML = `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+      noteEl.innerHTML = `<span style="color: #fbbf24;">⚠️ เปิดโหมดเติมคลังแล้ว แต่ยังไม่ได้ใส่ลิงก์เว็บยกแอค (ใส่ด้านบนหรือเฉพาะแพ็กเกจนี้)</span>`;
     }
   };
 
@@ -21538,9 +21586,14 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
     const cleanAppName = String(appObj.display_name || appObj.name || "App")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
       .trim() || appObj.name;
-    const appCatUrl = String(draftCatMap[appIdStr]?.category_url || "");
+    const appEntry = draftCatMap[appIdStr] || {};
+    const appCatUrl = String(appEntry.category_url || "");
     const normalizedCatUrl = normalizeType2Url(appCatUrl);
-    const { t2: globalType2Count, total: globalPkgCount } = countTotalType2();
+    const appRestockEnabled = Boolean(appEntry.restock_enabled);
+    const appRestockUrl = String(appEntry.restock_url || "");
+    const normalizedRestockUrl = normalizeType2Url(appRestockUrl || appCatUrl);
+    const appRestockSname = String(appEntry.restock_supplier_name || "");
+    const { t2: globalType2Count, total: globalPkgCount, restockApps: globalRestockApps } = countGlobalStats();
 
     const appPillsHtml = appsList.map((a) => {
       const aid = String(a.id);
@@ -21552,13 +21605,16 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
       const aLogo = typeof getAppLogoHtml === "function" ? getAppLogoHtml(aRawName, "xs", aTheme) : "";
       const aPkgs = getAppPkgs(aid);
       const aType2Count = aPkgs.filter(p => draftSourcingTypes[String(p.id)] === "type_2").length;
-      const aHasCatUrl = Boolean(String(draftCatMap[aid]?.category_url || "").trim());
+      const aEntry = draftCatMap[aid] || {};
+      const aHasRestock = Boolean(aEntry.restock_enabled);
+      const aHasLink = Boolean(String(aEntry.category_url || aEntry.restock_url || "").trim());
       return `
         <button type="button" class="devcfg-app-pill type2cfg-app-pill ${aid === appIdStr ? "active" : ""} ${aType2Count > 0 ? "has-type2" : ""}" data-type2-app="${escapeHtml(aid)}">
           ${aLogo ? `<span class="type2cfg-app-logo">${aLogo}</span>` : ""}
           <span>${escapeHtml(aClean)}</span>
           ${aType2Count > 0 ? `<span class="type2cfg-app-count-tag" title="ตั้งเป็น Type 2 จำนวน ${aType2Count} จาก ${aPkgs.length} แพ็กเกจ">T2 ${aType2Count}/${aPkgs.length}</span>` : ""}
-          ${aHasCatUrl ? `<span class="type2cfg-app-link-dot" title="มีลิงก์หมวดหมู่เว็บต้นทาง">🔗</span>` : ""}
+          ${aHasRestock ? `<span class="type2cfg-app-restock-tag" title="เปิดเช็กสต็อกเว็บยกแอคสำหรับ Type 1 เมื่อคลังหมด">🔄 เติมคลัง</span>` : ""}
+          ${aHasLink ? `<span class="type2cfg-app-link-dot" title="มีลิงก์เว็บต้นทาง">🔗</span>` : ""}
         </button>
       `;
     }).join("");
@@ -21573,19 +21629,83 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           const isOff = typeof isPackageSaleDisabled === "function" ? isPackageSaleDisabled(p) : false;
           const directLink = String(draftDirectLinks[pid] || "");
           const normalizedDirect = normalizeType2Url(directLink);
-          const mapping = draftCatMap[appIdStr]?.package_mappings?.[pid] || {};
+          const mapping = appEntry.package_mappings?.[pid] || {};
           const supplierName = String(mapping.supplier_name || "");
-          const effective = normalizedDirect || normalizedCatUrl;
-          const effectiveHtml = effective
-            ? `<span>🎯 ลิงก์ที่ใช้จริง (${normalizedDirect ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป"}): <code>${escapeHtml(effective)}</code></span>`
-            : `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+          const pkgRestockLink = String(draftRestockPkgUrls[pid] || "");
+          const normalizedPkgRestock = normalizeType2Url(pkgRestockLink);
+
+          let detailsHtml = "";
+          if (isT2) {
+            const effective = normalizedDirect || normalizedCatUrl;
+            const effectiveHtml = effective
+              ? `<span>🎯 ลิงก์ที่ใช้จริง (${normalizedDirect ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป"}): <code>${escapeHtml(effective)}</code></span>`
+              : `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+
+            detailsHtml = `
+              <div class="type2cfg-pkg-details">
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="type2-url-${escapeHtml(pid)}">
+                    <span>🔗 ลิงก์สั่งซื้อเฉพาะแพ็กเกจ</span>
+                    <span class="type2cfg-field-subhint">profile_purchase_link</span>
+                  </label>
+                  <div class="type2cfg-url-row">
+                    <input type="url" id="type2-url-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-url="${escapeHtml(pid)}" value="${escapeHtml(directLink)}" placeholder="เช่น https://supplier.com/products/... (เว้นว่างใช้ลิงก์หมวดหมู่)">
+                    <button type="button" class="type2cfg-open-link-btn" data-type2-open-pkg-url="${escapeHtml(pid)}" ${normalizedDirect ? "" : "disabled"} title="เปิดลิงก์สั่งซื้อในแท็บใหม่">🔗 เปิด</button>
+                  </div>
+                </div>
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="type2-sname-${escapeHtml(pid)}">
+                    <span>🏷️ ชื่อสินค้าบนเว็บต้นทาง</span>
+                    <span class="type2cfg-field-subhint">ใช้จับคู่สต็อกอัตโนมัติ</span>
+                  </label>
+                  <input type="text" id="type2-sname-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-sname="${escapeHtml(pid)}" value="${escapeHtml(supplierName)}" placeholder="ระบุชื่อสินค้าให้ตรงกับเว็บต้นทาง (ถ้าใช้หน้าหมวดหมู่)">
+                </div>
+                <div class="type2cfg-effective-note" data-type2-effective="${escapeHtml(pid)}">
+                  ${effectiveHtml}
+                </div>
+              </div>
+            `;
+          } else if (appRestockEnabled) {
+            const effectiveRestockUrl = normalizedPkgRestock || normalizedRestockUrl;
+            const effectiveRestockName = supplierName || appRestockSname;
+            const urlSrc = normalizedPkgRestock ? "ลิงก์เฉพาะรุ่นนี้" : (normalizeType2Url(appRestockUrl) ? "ลิงก์เว็บยกแอคของแอป" : "ลิงก์หมวดหมู่ของแอป");
+            const restockEffectiveHtml = effectiveRestockUrl
+              ? `<span>🔄 เมื่อคลังร้านหมด (0 จอ) จะเช็ก (${urlSrc}): <code>${escapeHtml(effectiveRestockUrl)}</code>${effectiveRestockName ? ` • จับคู่: <strong>${escapeHtml(effectiveRestockName)}</strong>` : " • จับคู่อัตโนมัติ"}</span>`
+              : `<span style="color: #fbbf24;">⚠️ เปิดโหมดเติมคลังแล้ว แต่ยังไม่ได้ใส่ลิงก์เว็บยกแอค (ใส่ด้านบนหรือเฉพาะแพ็กเกจนี้)</span>`;
+
+            detailsHtml = `
+              <div class="type2cfg-pkg-restock-details">
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="restock-url-${escapeHtml(pid)}">
+                    <span>🔗 ลิงก์เว็บยกแอคเฉพาะรุ่นนี้</span>
+                    <span class="type2cfg-field-subhint" style="color: #fbbf24;">เว้นว่าง = ใช้ลิงก์หลักของแอป</span>
+                  </label>
+                  <div class="type2cfg-url-row">
+                    <input type="url" id="restock-url-${escapeHtml(pid)}" class="type2cfg-input is-restock" data-restock-pkg-url="${escapeHtml(pid)}" value="${escapeHtml(pkgRestockLink)}" placeholder="เช่น ลิงก์ HBO Full HD ยกแอค หรือ HBO 4K ยกแอค">
+                    <button type="button" class="type2cfg-open-link-btn is-restock" data-restock-open-pkg-url="${escapeHtml(pid)}" ${normalizedPkgRestock ? "" : "disabled"} title="เปิดลิงก์เติมคลังเฉพาะรุ่นนี้">🔗 เปิด</button>
+                  </div>
+                </div>
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="restock-sname-${escapeHtml(pid)}">
+                    <span>🏷️ ชื่อสินค้ายกแอคบนเว็บนอก</span>
+                    <span class="type2cfg-field-subhint" style="color: #fbbf24;">ใช้เมื่อหน้าเว็บมีหลายรุ่น</span>
+                  </label>
+                  <input type="text" id="restock-sname-${escapeHtml(pid)}" class="type2cfg-input is-restock" data-type2-pkg-sname="${escapeHtml(pid)}" value="${escapeHtml(supplierName)}" placeholder="เช่น HBO Full HD ยกแอค หรือ HBO 4K ยกแอค">
+                </div>
+                <div class="type2cfg-effective-note is-restock" data-type2-effective="${escapeHtml(pid)}">
+                  ${restockEffectiveHtml}
+                </div>
+              </div>
+            `;
+          }
 
           return `
-            <div class="type2cfg-pkg-row ${isT2 ? "is-type2" : ""}" data-type2-pkg-row="${escapeHtml(pid)}">
+            <div class="type2cfg-pkg-row ${isT2 ? "is-type2" : (appRestockEnabled ? "is-restock-enabled" : "")}" data-type2-pkg-row="${escapeHtml(pid)}">
               <div class="type2cfg-pkg-row-top">
                 <div class="type2cfg-pkg-info">
                   <div class="type2cfg-pkg-title-line">
                     <span class="type2cfg-pkg-name">${escapeHtml(p.name || "แพ็กเกจ")}</span>
+                    ${!isT2 && appRestockEnabled ? `<span class="type2cfg-restock-badge-inline">🔄 เช็กเติมคลังเมื่อหมด</span>` : ""}
                     ${isOff ? `<span class="pkgcompat-closed-badge">ปิดขาย</span>` : ""}
                   </div>
                   <div class="type2cfg-pkg-meta">
@@ -21599,42 +21719,19 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
                   <button type="button" class="type2cfg-seg-btn is-t2 ${isT2 ? "active" : ""}" data-type2-set-mode="type_2" data-pkg-id="${escapeHtml(pid)}">🛒 Type 2 (สั่งเว็บนอก)</button>
                 </div>
               </div>
-              ${isT2 ? `
-                <div class="type2cfg-pkg-details">
-                  <div class="type2cfg-field-col">
-                    <label class="type2cfg-field-label" for="type2-url-${escapeHtml(pid)}">
-                      <span>🔗 ลิงก์สั่งซื้อเฉพาะแพ็กเกจ</span>
-                      <span class="type2cfg-field-subhint">profile_purchase_link</span>
-                    </label>
-                    <div class="type2cfg-url-row">
-                      <input type="url" id="type2-url-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-url="${escapeHtml(pid)}" value="${escapeHtml(directLink)}" placeholder="เช่น https://supplier.com/products/... (เว้นว่างใช้ลิงก์หมวดหมู่)">
-                      <button type="button" class="type2cfg-open-link-btn" data-type2-open-pkg-url="${escapeHtml(pid)}" ${normalizedDirect ? "" : "disabled"} title="เปิดลิงก์สั่งซื้อในแท็บใหม่">🔗 เปิด</button>
-                    </div>
-                  </div>
-                  <div class="type2cfg-field-col">
-                    <label class="type2cfg-field-label" for="type2-sname-${escapeHtml(pid)}">
-                      <span>🏷️ ชื่อสินค้าบนเว็บต้นทาง</span>
-                      <span class="type2cfg-field-subhint">ใช้จับคู่สต็อกอัตโนมัติ</span>
-                    </label>
-                    <input type="text" id="type2-sname-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-sname="${escapeHtml(pid)}" value="${escapeHtml(supplierName)}" placeholder="ระบุชื่อสินค้าให้ตรงกับเว็บต้นทาง (ถ้าใช้หน้าหมวดหมู่)">
-                  </div>
-                  <div class="type2cfg-effective-note" data-type2-effective="${escapeHtml(pid)}">
-                    ${effectiveHtml}
-                  </div>
-                </div>
-              ` : ""}
+              ${detailsHtml}
             </div>
           `;
         }).join("");
 
     overlay.innerHTML = `
-      <div class="devcfg-shell type2cfg-shell" role="dialog" aria-modal="true" aria-label="ตั้งค่าแพ็กเกจ Type 2 และลิงก์เว็บสั่งซื้อ">
+      <div class="devcfg-shell type2cfg-shell" role="dialog" aria-modal="true" aria-label="ตั้งค่าแพ็กเกจ Type 2 และเช็กสต็อกเติมคลังเว็บนอก">
         <div class="devcfg-header type2cfg-header">
           <div class="devcfg-title-group">
             <div class="devcfg-icon-badge type2cfg-icon-badge">🛒</div>
             <div>
-              <div class="devcfg-title">ตั้งค่าแพ็กเกจ Type 2 &amp; ลิงก์เว็บสั่งซื้อ</div>
-              <div class="devcfg-sub">จัดการ Type 1 / Type 2 + ลิงก์หมวดหมู่และลิงก์สั่งซื้อที่เดียว ซิงค์ D1 ไปยังส่วนขยายทุกเครื่องอัตโนมัติ</div>
+              <div class="devcfg-title">ตั้งค่า Type 2 &amp; เช็กเติมคลังเว็บนอก (Restock)</div>
+              <div class="devcfg-sub">จัดการ Type 1 / Type 2 + โหมดเช็กสต็อกเว็บยกแอคเมื่อคลังร้านหมด ซิงค์ D1 ไปยังส่วนขยายทุกเครื่องอัตโนมัติ</div>
             </div>
           </div>
           <button type="button" class="studio-close-btn" id="type2cfg-close-btn" title="ปิดหน้าต่าง">✕</button>
@@ -21649,10 +21746,53 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
         <div class="devcfg-body">
           <div class="type2cfg-summary-strip">
             <div class="type2cfg-summary-left">
-              <span>📊 ทั้งร้านตั้ง Type 2 อยู่ <strong style="color: #38bdf8;">${globalType2Count}</strong> / ${globalPkgCount} แพ็กเกจ</span>
+              <span>📊 Type 2: <strong style="color: #38bdf8;">${globalType2Count}</strong>/${globalPkgCount} แพ็กเกจ</span>
+              <span>• 🔄 เช็กเติมคลัง Type 1: <strong style="color: #fbbf24;">${globalRestockApps}</strong> แอป</span>
               <span class="type2cfg-sync-badge">☁️ Cloudflare D1 Sync</span>
             </div>
-            <button type="button" class="type2cfg-mini-btn is-accent" id="type2cfg-pull-d1-btn" title="ดึงค่า Type 2 ล่าสุดจาก Cloudflare D1 (เช่น หลังจับคู่สินค้าจากส่วนขยาย)">🔄 ดึงค่าล่าสุดจาก D1</button>
+            <button type="button" class="type2cfg-mini-btn is-accent" id="type2cfg-pull-d1-btn" title="ดึงค่า Type 2 และ Restock ล่าสุดจาก Cloudflare D1">🔄 ดึงค่าล่าสุดจาก D1</button>
+          </div>
+
+          <!-- Type 1 Restock Check Mode Card (Whole-account supplier check when store stock = 0) -->
+          <div class="type2cfg-restock-card ${appRestockEnabled ? "is-on" : ""}">
+            <div class="type2cfg-restock-head">
+              <div class="type2cfg-restock-head-info">
+                <div class="type2cfg-restock-title">
+                  <span>🔄 เช็กสต็อกเว็บยกแอคสำหรับ Type 1 เมื่อคลังร้านหมด (${escapeHtml(cleanAppName)})</span>
+                  <span class="type2cfg-restock-pill ${appRestockEnabled ? "is-on" : "is-off"}">${appRestockEnabled ? "เปิดใช้งานแล้ว" : "ปิดอยู่"}</span>
+                </div>
+                <div class="type2cfg-restock-desc">
+                  ${appRestockEnabled
+                    ? "แพ็กเกจที่เป็น Type 1 จะยังคงขายและตัดสต็อกจากคลังร้านปกติ แต่เมื่อจอว่างเหลือ 0 ระบบจะเช็กสต็อกเว็บยกแอคให้อัตโนมัติ พร้อมปุ่มเปิดซื้อมาเติมคลัง (ไม่สลับเป็น Type 2)"
+                    : "เหมาะสำหรับแอปคลังร้านที่ซื้อยกแอคมาแบ่งขาย เช่น HBO, Netflix, Prime — เปิดเพื่อให้ระบบเช็กเว็บนอกเฉพาะตอนคลังร้านหมด (0 จอ)"}
+                </div>
+              </div>
+              <label class="studio-toggle-switch" title="เปิด/ปิดโหมดเช็กสต็อกเติมคลังเว็บนอกสำหรับ Type 1">
+                <input type="checkbox" id="type2cfg-restock-toggle" ${appRestockEnabled ? "checked" : ""}>
+                <span class="studio-toggle-slider"></span>
+              </label>
+            </div>
+            ${appRestockEnabled ? `
+              <div class="type2cfg-restock-grid">
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="type2cfg-restock-url">
+                    <span>🔗 ลิงก์เว็บยกแอคหลักของแอป (Restock URL)</span>
+                    <span class="type2cfg-field-subhint" style="color: #fbbf24;">เว้นว่างใช้ลิงก์หมวดหมู่ด้านล่าง</span>
+                  </label>
+                  <div class="type2cfg-url-row">
+                    <input type="url" id="type2cfg-restock-url" class="type2cfg-input is-restock" value="${escapeHtml(appRestockUrl)}" placeholder="🔗 https://supplier.com/products/hbo-account หรือหน้าหมวดหมู่">
+                    <button type="button" class="type2cfg-open-link-btn is-restock" id="type2cfg-open-restock-url-btn" ${normalizedRestockUrl ? "" : "disabled"} title="เปิดลิงก์เว็บยกแอคในแท็บใหม่">🔗 เปิดเว็บ</button>
+                  </div>
+                </div>
+                <div class="type2cfg-field-col">
+                  <label class="type2cfg-field-label" for="type2cfg-restock-sname">
+                    <span>🏷️ ชื่อสินค้ายกแอคเริ่มต้น</span>
+                    <span class="type2cfg-field-subhint" style="color: #fbbf24;">แยกรายรุ่นด้านล่างได้</span>
+                  </label>
+                  <input type="text" id="type2cfg-restock-sname" class="type2cfg-input is-restock" value="${escapeHtml(appRestockSname)}" placeholder="เช่น HBO Max ยกแอค 30 วัน (ถ้ามีตัวเดียวเว้นว่างได้)">
+                </div>
+              </div>
+            ` : ""}
           </div>
 
           <div class="devcfg-card type2cfg-cat-card">
@@ -21667,7 +21807,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
                 <button type="button" class="type2cfg-mini-btn is-danger" id="type2cfg-clear-cat-btn" ${appCatUrl ? "" : "disabled"}>🗑️ ล้างลิงก์หมวดหมู่</button>
               </div>
             </div>
-            <div class="type2cfg-cat-hint">ใส่ลิงก์หน้าหมวดหมู่ (เช่น <code>.../categories/...</code>) หรือลิงก์สินค้าหลักของเว็บต้นทาง ส่วนขยายจะใช้ลิงก์นี้ดึงสถานะคลัง Type 2 และจับคู่สินค้าอัตโนมัติ</div>
+            <div class="type2cfg-cat-hint">ใส่ลิงก์หน้าหมวดหมู่ (เช่น <code>.../categories/...</code>) หรือลิงก์สินค้าหลักของเว็บต้นทาง ใช้ได้ทั้งกับแพ็กเกจ Type 2 และเป็นลิงก์หลักให้โหมดเช็กเติมคลัง Type 1</div>
             <div class="type2cfg-url-row">
               <input type="url" id="type2cfg-cat-url" class="type2cfg-input" value="${escapeHtml(appCatUrl)}" placeholder="🔗 https://supplier.com/categories/... หรือลิงก์สินค้าหลัก">
               <button type="button" class="type2cfg-open-link-btn" id="type2cfg-open-cat-url-btn" ${normalizedCatUrl ? "" : "disabled"} title="เปิดลิงก์หมวดหมู่ในแท็บใหม่">🔗 เปิดเว็บ</button>
@@ -21683,7 +21823,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           <div class="type2cfg-footer-hint">บันทึกแล้วซิงค์ลงตาราง <strong>packages</strong> และ <strong>D1 Settings</strong> ให้ส่วนขยายทุกเครื่องใช้งานได้ทันที</div>
           <div class="type2cfg-footer-actions">
             <button type="button" class="studio-footer-btn" id="type2cfg-cancel-btn">ยกเลิก</button>
-            <button type="button" class="studio-footer-btn primary type2cfg-save-btn" id="type2cfg-save-btn">💾 บันทึก Type 2 &amp; ซิงค์ D1</button>
+            <button type="button" class="studio-footer-btn primary type2cfg-save-btn" id="type2cfg-save-btn">💾 บันทึก &amp; ซิงค์ D1</button>
           </div>
         </div>
       </div>
@@ -21716,12 +21856,59 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           const fresh = await syncCentralShopSettingsFromD1();
           initDraftsFromCurrentState(fresh);
           renderModal();
-          showToast("☁️ ดึงการตั้งค่า Type 2 ล่าสุดจาก D1 แล้ว");
+          showToast("☁️ ดึงการตั้งค่า Type 2 & เติมคลังล่าสุดจาก D1 แล้ว");
         } catch (err) {
           pullBtn.disabled = false;
           pullBtn.textContent = "🔄 ดึงค่าล่าสุดจาก D1";
           showToast("⚠️ ดึงข้อมูลจาก D1 ไม่สำเร็จ", "warning");
         }
+      });
+    }
+
+    // Restock toggle & app-level restock fields
+    const restockToggle = overlay.querySelector("#type2cfg-restock-toggle");
+    if (restockToggle) {
+      restockToggle.addEventListener("change", () => {
+        haptic();
+        const entry = ensureAppCatEntry(appIdStr);
+        entry.restock_enabled = Boolean(restockToggle.checked);
+        renderModal();
+      });
+    }
+
+    const restockUrlInput = overlay.querySelector("#type2cfg-restock-url");
+    const openRestockUrlBtn = overlay.querySelector("#type2cfg-open-restock-url-btn");
+    if (restockUrlInput) {
+      restockUrlInput.addEventListener("input", () => {
+        const val = restockUrlInput.value.trim();
+        const entry = ensureAppCatEntry(appIdStr);
+        entry.restock_url = val;
+        if (openRestockUrlBtn) openRestockUrlBtn.disabled = !normalizeType2Url(val || entry.category_url || "");
+        appPkgs.forEach(p => {
+          if (draftSourcingTypes[String(p.id)] !== "type_2") {
+            updateEffectivePreviewDom(String(p.id), appIdStr);
+          }
+        });
+      });
+    }
+    if (openRestockUrlBtn) {
+      openRestockUrlBtn.addEventListener("click", () => {
+        const entry = draftCatMap[appIdStr] || {};
+        const norm = normalizeType2Url(entry.restock_url || entry.category_url || "");
+        if (norm) window.open(norm, "_blank", "noopener,noreferrer");
+      });
+    }
+
+    const restockSnameInput = overlay.querySelector("#type2cfg-restock-sname");
+    if (restockSnameInput) {
+      restockSnameInput.addEventListener("input", () => {
+        const entry = ensureAppCatEntry(appIdStr);
+        entry.restock_supplier_name = restockSnameInput.value.trim();
+        appPkgs.forEach(p => {
+          if (draftSourcingTypes[String(p.id)] !== "type_2") {
+            updateEffectivePreviewDom(String(p.id), appIdStr);
+          }
+        });
       });
     }
 
@@ -21737,10 +21924,9 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
         const norm = normalizeType2Url(val);
         if (openCatBtn) openCatBtn.disabled = !norm;
         if (clearCatBtn) clearCatBtn.disabled = !val;
+        if (openRestockUrlBtn) openRestockUrlBtn.disabled = !normalizeType2Url(entry.restock_url || val);
         appPkgs.forEach(p => {
-          if (draftSourcingTypes[String(p.id)] === "type_2") {
-            updateEffectivePreviewDom(String(p.id), appIdStr);
-          }
+          updateEffectivePreviewDom(String(p.id), appIdStr);
         });
       });
     }
@@ -21783,7 +21969,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
       });
     });
 
-    // Per-package URL input
+    // Per-package Type 2 URL input
     overlay.querySelectorAll("[data-type2-pkg-url]").forEach((input) => {
       input.addEventListener("input", () => {
         const pid = input.getAttribute("data-type2-pkg-url");
@@ -21796,7 +21982,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
       });
     });
 
-    // Per-package open link button
+    // Per-package Type 2 open link button
     overlay.querySelectorAll("[data-type2-open-pkg-url]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const pid = btn.getAttribute("data-type2-open-pkg-url");
@@ -21805,7 +21991,29 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
       });
     });
 
-    // Per-package supplier_name input
+    // Per-package Type 1 Restock URL input
+    overlay.querySelectorAll("[data-restock-pkg-url]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const pid = input.getAttribute("data-restock-pkg-url");
+        if (!pid) return;
+        const val = input.value.trim();
+        draftRestockPkgUrls[pid] = val;
+        const openBtn = overlay.querySelector(`[data-restock-open-pkg-url="${CSS.escape(pid)}"]`);
+        if (openBtn) openBtn.disabled = !normalizeType2Url(val);
+        updateEffectivePreviewDom(pid, appIdStr);
+      });
+    });
+
+    // Per-package Type 1 Restock open link button
+    overlay.querySelectorAll("[data-restock-open-pkg-url]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-restock-open-pkg-url");
+        const norm = normalizeType2Url(draftRestockPkgUrls[pid] || "");
+        if (norm) window.open(norm, "_blank", "noopener,noreferrer");
+      });
+    });
+
+    // Per-package supplier_name input (shared for Type 2 & Type 1 Restock)
     overlay.querySelectorAll("[data-type2-pkg-sname]").forEach((input) => {
       input.addEventListener("input", () => {
         const pid = input.getAttribute("data-type2-pkg-sname");
@@ -21815,6 +22023,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           entry.package_mappings[pid] = { supplier_name: "", supplier_url: null };
         }
         entry.package_mappings[pid].supplier_name = input.value.trim();
+        updateEffectivePreviewDom(pid, appIdStr);
       });
     });
 
@@ -21831,13 +22040,22 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
         const cleanCatMap = {};
         const pkgUpdatesToPatch = [];
 
-        // Preserve category_url per app
+        // Preserve category_url & restock settings per app
         Object.keys(draftCatMap).forEach((aid) => {
           const rawEntry = draftCatMap[aid];
           if (!rawEntry || typeof rawEntry !== "object") return;
           const catUrl = String(rawEntry.category_url || "").trim();
-          if (catUrl) {
-            cleanCatMap[aid] = { category_url: catUrl, package_mappings: {} };
+          const restockOn = Boolean(rawEntry.restock_enabled);
+          const restockUrl = String(rawEntry.restock_url || "").trim();
+          const restockSname = String(rawEntry.restock_supplier_name || "").trim();
+          if (catUrl || restockOn || restockUrl || restockSname) {
+            cleanCatMap[aid] = {
+              category_url: catUrl,
+              restock_enabled: restockOn,
+              restock_url: restockUrl,
+              restock_supplier_name: restockSname,
+              package_mappings: {}
+            };
           }
         });
 
@@ -21845,26 +22063,52 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           const pid = String(pkg.id);
           const aid = String(pkg.app_id || "");
           const mode = draftSourcingTypes[pid] === "type_2" ? "type_2" : "type_1";
+          const appRestockOn = Boolean(draftCatMap[aid]?.restock_enabled);
           const directUrlRaw = String(draftDirectLinks[pid] || "").trim();
+          const restockPkgUrlRaw = String(draftRestockPkgUrls[pid] || "").trim();
           const finalLink = mode === "type_2" ? (directUrlRaw || null) : null;
           const prevType = (pkg.sourcing_type === "type_2" || String(pkg.profile_purchase_link || "").trim()) ? "type_2" : "type_1";
           const prevLink = String(pkg.profile_purchase_link || "").trim() || null;
+          const sName = String(draftCatMap[aid]?.package_mappings?.[pid]?.supplier_name || "").trim();
 
           if (mode === "type_2") {
             cleanSourcingTypes[pid] = "type_2";
-            const sName = String(draftCatMap[aid]?.package_mappings?.[pid]?.supplier_name || "").trim();
             if (sName || finalLink) {
               if (!cleanCatMap[aid]) {
-                cleanCatMap[aid] = { category_url: String(draftCatMap[aid]?.category_url || "").trim(), package_mappings: {} };
+                cleanCatMap[aid] = {
+                  category_url: String(draftCatMap[aid]?.category_url || "").trim(),
+                  restock_enabled: appRestockOn,
+                  restock_url: String(draftCatMap[aid]?.restock_url || "").trim(),
+                  restock_supplier_name: String(draftCatMap[aid]?.restock_supplier_name || "").trim(),
+                  package_mappings: {}
+                };
               }
               cleanCatMap[aid].package_mappings[pid] = {
                 supplier_name: sName,
                 supplier_url: finalLink || null
               };
             }
-          } else if (prevType === "type_2" || prevLink) {
-            // Keep explicit type_1 override if DB previously had type_2 so Extension never falls back to stale type_2
-            cleanSourcingTypes[pid] = "type_1";
+          } else {
+            // Type 1 package
+            if (appRestockOn && (sName || restockPkgUrlRaw)) {
+              if (!cleanCatMap[aid]) {
+                cleanCatMap[aid] = {
+                  category_url: String(draftCatMap[aid]?.category_url || "").trim(),
+                  restock_enabled: true,
+                  restock_url: String(draftCatMap[aid]?.restock_url || "").trim(),
+                  restock_supplier_name: String(draftCatMap[aid]?.restock_supplier_name || "").trim(),
+                  package_mappings: {}
+                };
+              }
+              cleanCatMap[aid].package_mappings[pid] = {
+                supplier_name: sName,
+                supplier_url: restockPkgUrlRaw || null
+              };
+              // Explicitly record type_1 so Extension never infers type_2 from package_mappings
+              cleanSourcingTypes[pid] = "type_1";
+            } else if (prevType === "type_2" || prevLink || appRestockOn) {
+              cleanSourcingTypes[pid] = "type_1";
+            }
           }
 
           if (mode !== prevType || finalLink !== prevLink) {
@@ -21876,8 +22120,9 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
         Object.keys(cleanCatMap).forEach((aid) => {
           const entry = cleanCatMap[aid];
           const hasCat = Boolean(String(entry.category_url || "").trim());
+          const hasRestock = Boolean(entry.restock_enabled);
           const hasMaps = entry.package_mappings && Object.keys(entry.package_mappings).length > 0;
-          if (!hasCat && !hasMaps) delete cleanCatMap[aid];
+          if (!hasCat && !hasRestock && !hasMaps) delete cleanCatMap[aid];
         });
 
         const settingsOk = await saveCentralShopSettingsToD1({
@@ -21907,7 +22152,6 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
                 })
               });
               if (!res.ok) {
-                // Fallback for schemas without sourcing_type column
                 res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(item.pid)}`, {
                   method: "PATCH",
                   headers,
@@ -21929,7 +22173,6 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
             }
           }));
         } else {
-          // Still update local in-memory state when offline/testing
           pkgUpdatesToPatch.forEach((item) => {
             item.pkg.sourcing_type = item.mode;
             item.pkg.profile_purchase_link = item.finalLink;
@@ -21938,11 +22181,15 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
 
         if (settingsOk) {
           const t2Total = Object.values(cleanSourcingTypes).filter(v => v === "type_2").length;
-          const extraMsg = patchedCount > 0 ? ` (อัปเดต ${patchedCount} แพ็กเกจ)` : "";
+          const restockTotal = Object.values(cleanCatMap).filter(e => e && e.restock_enabled).length;
+          const extraParts = [];
+          if (restockTotal > 0) extraParts.push(`เติมคลัง ${restockTotal} แอป`);
+          if (patchedCount > 0) extraParts.push(`อัปเดต ${patchedCount} แพ็กเกจ`);
+          const extraMsg = extraParts.length > 0 ? ` (${extraParts.join(" • ")})` : "";
           if (patchFailedCount > 0) {
             showToast(`🟡 บันทึก D1 Settings แล้ว (Type 2: ${t2Total} แพ็กเกจ) แต่อัปเดตตาราง packages พลาด ${patchFailedCount} รายการ`, "warning");
           } else {
-            showToast(`🟢 บันทึกการตั้งค่า Type 2 ลง D1 สำเร็จ (${t2Total} แพ็กเกจ${extraMsg}) — ซิงค์ไปยังส่วนขยายแล้ว`);
+            showToast(`🟢 บันทึก Type 2 & โหมดเติมคลังลง D1 สำเร็จ (Type 2: ${t2Total}${extraMsg}) — ซิงค์ไปยังส่วนขยายแล้ว`);
           }
           if (typeof renderStockFeed === "function") {
             try { renderStockFeed(); } catch (_) {}
@@ -21956,7 +22203,7 @@ function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = nul
           overlay.remove();
         } else {
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 บันทึก Type 2 & ซิงค์ D1";
+          saveBtn.textContent = "💾 บันทึก & ซิงค์ D1";
           showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
         }
       });
