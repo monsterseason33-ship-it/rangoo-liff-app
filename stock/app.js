@@ -11425,7 +11425,7 @@ function buildSwapHandoverText(b, newAcc) {
     profile: cleanScreenName,
     pin: (newAcc.pin_code && newAcc.pin_code !== "-" && newAcc.pin_code !== "undefined") ? newAcc.pin_code : "ไม่มี PIN",
     device: b.device_type || "มือถือ / PC",
-    expiry_date: b.expiry_date ? formatDateThai(new Date(b.expiry_date)) : "-",
+    expiry_date: b.expiry_date ? formatCustomerDeliveryExpiryThai(new Date(b.expiry_date), null, { includeBreakdown: false }) : "-",
     otp_link: newAcc.cookie_data || ""
   });
   if (studioClaim) return studioClaim;
@@ -11436,7 +11436,7 @@ function buildSwapHandoverText(b, newAcc) {
   }
   script += `━━━━━━━━━━━━━━━━━━\n`;
   script += `👤 คุณ ${b.customer_name}\n`;
-  script += `⏳ วันหมดอายุคงเดิม: ${formatDateThai(b.expiry_date ? new Date(b.expiry_date) : new Date())}\n`;
+  script += `⏳ วันหมดอายุคงเดิม: ${formatCustomerDeliveryExpiryThai(b.expiry_date ? new Date(b.expiry_date) : new Date(), null, { includeBreakdown: false })}\n`;
   script += `━━━━━━━━━━━━━━━━━━\n`;
   script += `📧 อีเมล: ${newAcc.email || "-"}\n`;
   script += `🔑 รหัสผ่าน: ${passwordDisplay}\n`;
@@ -12650,7 +12650,15 @@ async function copyBindingHandoverScript(bindingId, btnElement = null) {
 
   const linkedAcc = b.account_id ? allAccountsList.find(a => a.id === b.account_id) : null;
   const details = extractBindingDetails(b, linkedAcc);
-  const expStr = b.expiry_date ? formatDateThai(new Date(b.expiry_date)) : "-";
+  const pkgDaysFromName = (() => {
+    const pm = String(b.package_name || "").match(/(\d+)\s*(?:วัน|day)/i);
+    if (pm) return parseInt(pm[1], 10);
+    const ym = String(b.package_name || "").match(/(\d+)\s*(?:ปี|year)/i);
+    if (ym) return parseInt(ym[1], 10) * 365;
+    return 0;
+  })();
+  const handoverDays = Number(b.days || 0) || pkgDaysFromName || 0;
+  const expStr = b.expiry_date ? formatCustomerDeliveryExpiryThai(new Date(b.expiry_date), handoverDays, { includeBreakdown: handoverDays >= 2 }) : "-";
 
   const appName = b.app_name || (linkedAcc ? linkedAcc.app_name : "") || "App";
   const cleanId = (details.displayId && details.displayId !== "-" && details.displayId !== "undefined")
@@ -12975,6 +12983,70 @@ function formatDateThai(dateObj) {
   const y = dateObj.getFullYear() + 543;
   const time = `${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
   return `${d} ${m} ${y} (${time} น.)`;
+}
+
+// Crystal-clear customer-facing expiry text (100% parity with Extension — keeps DB timestamp at 23:59 untouched!)
+function formatCustomerDeliveryExpiryThai(dateInput, daysCount = null, opts = {}) {
+  if (!dateInput) return "-";
+  const dateObj = dateInput instanceof Date ? new Date(dateInput.getTime()) : new Date(dateInput);
+  if (!dateObj || isNaN(dateObj.getTime())) return "-";
+
+  const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const pad = n => String(n).padStart(2, "0");
+  const d = dateObj.getDate();
+  const m = thaiMonths[dateObj.getMonth()];
+  const y = dateObj.getFullYear() + 543;
+  const hrs = dateObj.getHours();
+  const mins = dateObj.getMinutes();
+  const timeStr = `${pad(hrs)}:${pad(mins)}`;
+  const isEndOfDay = hrs === 23 && mins === 59;
+
+  if (!isEndOfDay) {
+    return `${d} ${m} ${y} (${timeStr} น.)`;
+  }
+
+  const nextDay = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate() + 1);
+  const nextDayShort = `${nextDay.getDate()} ${thaiMonths[nextDay.getMonth()]}`;
+  const includeBreakdown = opts && opts.includeBreakdown !== false;
+  const numDays = Number(daysCount || 0);
+
+  if (!includeBreakdown || !(numDays >= 2 && numDays <= 400)) {
+    return `คืนวันที่ ${d} ${m} ${y} (23:59 น. • ตัดสิทธิ์เที่ยงคืนก่อนเข้า ${nextDayShort} 00:00 น.)`;
+  }
+
+  const expMidnight = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const startDate = new Date(expMidnight.getFullYear(), expMidnight.getMonth(), expMidnight.getDate() - numDays + 1);
+  const startShort = `${startDate.getDate()} ${thaiMonths[startDate.getMonth()]}`;
+  const endShort = `${d} ${m}`;
+
+  const monthSegments = [];
+  let cur = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+  const endMonthFirst = new Date(expMidnight.getFullYear(), expMidnight.getMonth(), 1);
+  while (cur <= endMonthFirst) {
+    const yr = cur.getFullYear();
+    const mo = cur.getMonth();
+    const lastDayOfMo = new Date(yr, mo + 1, 0).getDate();
+    const segStart = (yr === startDate.getFullYear() && mo === startDate.getMonth()) ? startDate.getDate() : 1;
+    const segEnd = (yr === expMidnight.getFullYear() && mo === expMidnight.getMonth()) ? expMidnight.getDate() : lastDayOfMo;
+    const segDays = segEnd - segStart + 1;
+    if (segDays > 0) {
+      monthSegments.push(`${thaiMonths[mo]} ${segDays} วัน`);
+    }
+    cur = new Date(yr, mo + 1, 1);
+  }
+
+  let rangeDesc = "";
+  if (monthSegments.length === 1) {
+    rangeDesc = `เริ่มนับวันแรก ${startShort} – ${endShort}`;
+  } else if (monthSegments.length <= 3) {
+    rangeDesc = `เริ่ม ${startShort} – ${endShort}: ${monthSegments.join(" + ")}`;
+  } else {
+    const startYearShort = String(startDate.getFullYear() + 543).slice(-2);
+    const endYearShort = String(y).slice(-2);
+    rangeDesc = `เริ่มนับวันแรก ${startShort} ${startYearShort} – ${endShort} ${endYearShort}`;
+  }
+
+  return `คืนวันที่ ${d} ${m} ${y} (23:59 น.)\n💡 นับครบ ${numDays} วัน (${rangeDesc} • ตัดสิทธิ์เที่ยงคืนก่อนเข้า ${nextDayShort} 00:00 น.)`;
 }
 
 // ============================================================================
@@ -15267,7 +15339,7 @@ function buildUnifiedHandoverText(customerName, context, days, expiryDateObj, de
     pinDisplay = rawPin ? `PIN: ${rawPin}` : "ไม่มี PIN";
   }
 
-  const expStr = formatDateThai(expiryDateObj);
+  const expStr = formatCustomerDeliveryExpiryThai(expiryDateObj, days, { includeBreakdown: true });
 
   const isNetflix = (context.appName || '').toLowerCase().includes("netflix");
   const isWrongPassword = isNetflix && (
@@ -22082,8 +22154,17 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         || (resolvedPkgName ? appAccs.find(a => (a.package_name || "").trim().toLowerCase() === resolvedPkgName.trim().toLowerCase()) : null)
         || appAccs[0]
         || sourceAccs[0];
+      const previewPkgDays = Number(previewPkgObj?.days || 0) || (String(resolvedPkgName || "").match(/(\d+)\s*(?:วัน|day)/i) ? parseInt(String(resolvedPkgName).match(/(\d+)\s*(?:วัน|day)/i)[1], 10) : 30);
+      const previewSampleExpDate = (() => {
+        const d = new Date();
+        d.setDate(d.getDate() + (previewPkgDays || 30) - 1);
+        d.setHours(23, 59, 0, 0);
+        return d;
+      })();
       if (matchedRealAcc) {
-        const expStr = matchedRealAcc.expiry_date ? formatDateThai(new Date(matchedRealAcc.expiry_date)) : "25 ธ.ค. 2569";
+        const expStr = matchedRealAcc.expiry_date
+          ? formatCustomerDeliveryExpiryThai(new Date(matchedRealAcc.expiry_date), previewPkgDays, { includeBreakdown: activeTab === "delivery" })
+          : formatCustomerDeliveryExpiryThai(previewSampleExpDate, previewPkgDays, { includeBreakdown: activeTab === "delivery" });
         return {
           app_name: (matchedRealAcc.app_name || appName).toUpperCase(),
           package_name: resolvedPkgName,
@@ -22102,6 +22183,14 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       }
     }
 
+    const fallbackSampleDays = Number(previewPkgObj?.days || 0) || (String(resolvedPkgName || "").match(/(\d+)\s*(?:วัน|day)/i) ? parseInt(String(resolvedPkgName).match(/(\d+)\s*(?:วัน|day)/i)[1], 10) : 30);
+    const fallbackSampleDate = (() => {
+      const d = new Date();
+      d.setDate(d.getDate() + (fallbackSampleDays || 30) - 1);
+      d.setHours(23, 59, 0, 0);
+      return d;
+    })();
+
     return {
       app_name: appName.toUpperCase(),
       package_name: resolvedPkgName,
@@ -22113,7 +22202,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       profile: "จอ 1",
       pin: "1111",
       device: previewDefaultDev,
-      expiry_date: "26 ธ.ค. 2569",
+      expiry_date: formatCustomerDeliveryExpiryThai(fallbackSampleDate, fallbackSampleDays, { includeBreakdown: activeTab === "delivery" }),
       otp_link: "https://code.varinzxify.com/",
       packages_list: buildPackagesListText(appObj)
     };

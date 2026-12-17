@@ -974,16 +974,26 @@ function renderSubscriptions() {
     const pin = acc.pin_code || extractPattern(sub.raw_account_data, /(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || extractPattern(sub.raw_account_data, /📌\s*(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || extractPattern(sub.raw_account_data, /🔒\s*(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || "-";
     const chatId = extractChatId(sub.chat_url);
 
-    // Format full Thai Expiry Date & Time
-    const formattedExpiryDateTime = sub.expiry_date
-      ? new Date(sub.expiry_date).toLocaleString('th-TH', {
+    // Format full Thai Expiry Date & Time (with midnight clarification for 23:59)
+    const formattedExpiryDateTime = (() => {
+      if (!sub.expiry_date) return "ไม่ระบุ";
+      const dObj = new Date(sub.expiry_date);
+      if (isNaN(dObj.getTime())) return "ไม่ระบุ";
+      const base = dObj.toLocaleString('th-TH', {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit'
-      }) + " น."
-      : "ไม่ระบุ";
+      }) + " น.";
+      if (dObj.getHours() === 23 && dObj.getMinutes() === 59) {
+        const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+        const nextDay = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate() + 1);
+        const nextShort = `${nextDay.getDate()} ${thaiMonths[nextDay.getMonth()]}`;
+        return `คืนวันที่ ${base} (ตัดสิทธิ์ก่อนเข้า ${nextShort} 00:00 น.)`;
+      }
+      return base;
+    })();
 
     // Extract Customer WebApp direct URL
     const customerCode = sub.customer_name || extractChatId(sub.chat_url) || localStorage.getItem("boss_customer_code") || "";
@@ -1932,15 +1942,25 @@ function copyAllSubscriptionDetails(subId, event) {
   const pin = acc.pin_code || extractPattern(sub.raw_account_data, /(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || extractPattern(sub.raw_account_data, /📌\s*(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || extractPattern(sub.raw_account_data, /🔒\s*(?:รหัส\s*)?PIN:\s*([^\n]+)/i) || "-";
   const device = sub.device_type || acc.device_type || "มือถือ / PC";
 
-  const formattedExpiry = sub.expiry_date
-    ? new Date(sub.expiry_date).toLocaleString('th-TH', {
+  const formattedExpiry = (() => {
+    if (!sub.expiry_date) return "-";
+    const dObj = new Date(sub.expiry_date);
+    if (isNaN(dObj.getTime())) return "-";
+    const base = dObj.toLocaleString('th-TH', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
-    }) + " น."
-    : "-";
+    }) + " น.";
+    if (dObj.getHours() === 23 && dObj.getMinutes() === 59) {
+      const thaiMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      const nextDay = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate() + 1);
+      const nextShort = `${nextDay.getDate()} ${thaiMonths[nextDay.getMonth()]}`;
+      return `คืนวันที่ ${base} (ตัดสิทธิ์เที่ยงคืนก่อนเข้า ${nextShort} 00:00 น.)`;
+    }
+    return base;
+  })();
 
   const textToCopy = `🎬 แอป: ${sub.app_name}
 ⭐ แพ็กเกจ: ${getFormattedPackageName(sub)}
