@@ -5540,6 +5540,12 @@ button:hover .ui-ico,
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
 }
 
+.app-brand-logo-xs {
+  width: 16px;
+  height: 16px;
+  border-radius: 4.5px;
+}
+
 .app-brand-logo-sm {
   width: 19px;
   height: 19px;
@@ -16116,6 +16122,8 @@ html, body {
   padding: 10px 14px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   background: rgba(2, 6, 23, 0.45);
+  max-height: 120px;
+  overflow-y: auto;
   flex-shrink: 0;
 }
 
@@ -16165,7 +16173,22 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.type2cfg-app-logo img,
+.type2cfg-app-logo .app-brand-logo {
+  width: 18px !important;
+  height: 18px !important;
+  max-width: 18px !important;
+  max-height: 18px !important;
+  object-fit: cover;
+  border-radius: 5px;
+  display: block;
 }
 
 .type2cfg-app-count-tag {
