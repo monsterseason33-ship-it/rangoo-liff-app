@@ -516,6 +516,13 @@ function initUIEventListeners() {
       openPackageCompatConfigModal(activeAppFilter !== "all" ? activeAppFilter : null, null);
     });
   }
+  const type2ConfigBtn = document.getElementById("btn-open-type2-config-modal");
+  if (type2ConfigBtn) {
+    type2ConfigBtn.addEventListener("click", () => {
+      haptic();
+      openType2SourcingConfigModal(activeAppFilter !== "all" ? activeAppFilter : null, null);
+    });
+  }
   const sendBindDevCfgBtn = document.getElementById("btn-send-bind-open-device-config");
   if (sendBindDevCfgBtn) {
     sendBindDevCfgBtn.addEventListener("click", () => {
@@ -16232,10 +16239,15 @@ function findDisneyPackageByName(pkgName) {
 
 function getDisneyPackagePurchaseLink(pkg) {
   if (!pkg) return null;
-  const rawLink = (pkg.profile_purchase_link || pkg.account_purchase_link || "").trim();
-  if (!rawLink) return null;
-  if (/^https?:\/\//i.test(rawLink)) return rawLink;
-  return `https://${rawLink}`;
+  const directRaw = (pkg.profile_purchase_link || pkg.account_purchase_link || "").trim();
+  if (directRaw) {
+    return /^https?:\/\//i.test(directRaw) ? directRaw : `https://${directRaw}`;
+  }
+  if (typeof resolvePackageSourcingConfig === "function") {
+    const resolved = resolvePackageSourcingConfig(pkg.app_id, pkg);
+    if (resolved && resolved.effectiveUrl) return resolved.effectiveUrl;
+  }
+  return null;
 }
 
 function updateDisneyWizardPackagePurchaseUI() {
@@ -20104,6 +20116,7 @@ function createDefaultCentralShopSettings() {
     appMaxDevicesMap: {},
     packageSourcingTypesMap: {},
     appCategorySourcingMap: {},
+    type2ConfiguredInD1: false,
     pkgMappingRules: {},
     disneyScripts: {},
     faqMetadata: {},
@@ -20133,6 +20146,7 @@ function normalizeCentralShopSettings(raw) {
     appMaxDevicesMap: (raw.appMaxDevicesMap && typeof raw.appMaxDevicesMap === "object") ? raw.appMaxDevicesMap : {},
     packageSourcingTypesMap: (raw.packageSourcingTypesMap && typeof raw.packageSourcingTypesMap === "object") ? raw.packageSourcingTypesMap : {},
     appCategorySourcingMap: (raw.appCategorySourcingMap && typeof raw.appCategorySourcingMap === "object") ? raw.appCategorySourcingMap : {},
+    type2ConfiguredInD1: Boolean(raw.type2ConfiguredInD1),
     pkgMappingRules: (raw.pkgMappingRules && typeof raw.pkgMappingRules === "object") ? raw.pkgMappingRules : {},
     disneyScripts: (raw.disneyScripts && typeof raw.disneyScripts === "object") ? raw.disneyScripts : {},
     faqMetadata: (raw.faqMetadata && typeof raw.faqMetadata === "object") ? raw.faqMetadata : {},
@@ -21368,6 +21382,581 @@ function openPackageCompatConfigModal(initialAppId = null, initialPkgId = null, 
         } else {
           saveBtn.disabled = false;
           saveBtn.textContent = "💾 บันทึกการเชื่อมโยง & ซิงค์ D1";
+          showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
+        }
+      });
+    }
+  };
+
+  renderModal();
+}
+
+// --- Unified Type 2 Sourcing & Supplier Link Config (Webapp <-> D1 <-> Extension) ---
+function normalizeType2Url(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  return `https://${s}`;
+}
+
+function resolvePackageSourcingConfig(appOrId, pkgOrId, settingsOverride = null) {
+  const settings = settingsOverride || loadCentralShopSettings();
+  const sourcingMap = (settings && settings.packageSourcingTypesMap && typeof settings.packageSourcingTypesMap === "object")
+    ? settings.packageSourcingTypesMap
+    : {};
+  const catMap = (settings && settings.appCategorySourcingMap && typeof settings.appCategorySourcingMap === "object")
+    ? settings.appCategorySourcingMap
+    : {};
+
+  const pkgObj = (pkgOrId && typeof pkgOrId === "object")
+    ? pkgOrId
+    : (Array.isArray(rawPackages) ? rawPackages.find(p => String(p.id) === String(pkgOrId)) : null);
+  const pkgId = pkgObj ? String(pkgObj.id) : String(pkgOrId || "");
+  const appId = (appOrId && typeof appOrId === "object")
+    ? String(appOrId.id || "")
+    : String(appOrId || pkgObj?.app_id || "");
+
+  const appCat = (appId && catMap[appId] && typeof catMap[appId] === "object") ? catMap[appId] : null;
+  const mapping = (appCat && appCat.package_mappings && typeof appCat.package_mappings === "object" && pkgId)
+    ? appCat.package_mappings[pkgId]
+    : null;
+
+  let sourcingType = "type_1";
+  if (pkgId && (sourcingMap[pkgId] === "type_1" || sourcingMap[pkgId] === "type_2")) {
+    sourcingType = sourcingMap[pkgId];
+  } else if (pkgObj && (pkgObj.sourcing_type === "type_1" || pkgObj.sourcing_type === "type_2")) {
+    sourcingType = pkgObj.sourcing_type;
+  } else if (pkgObj && String(pkgObj.profile_purchase_link || "").trim()) {
+    sourcingType = "type_2";
+  } else if (mapping && (String(mapping.supplier_name || "").trim() || String(mapping.supplier_url || "").trim())) {
+    sourcingType = "type_2";
+  }
+
+  const directUrl = normalizeType2Url(pkgObj?.profile_purchase_link || pkgObj?.account_purchase_link || "");
+  const supplierUrl = normalizeType2Url(mapping?.supplier_url || "");
+  const categoryUrl = normalizeType2Url(appCat?.category_url || "");
+  const supplierName = String(mapping?.supplier_name || "").trim();
+  const effectiveUrl = directUrl || supplierUrl || categoryUrl || "";
+
+  return {
+    sourcingType,
+    isType2: sourcingType === "type_2",
+    directUrl,
+    supplierUrl,
+    categoryUrl,
+    effectiveUrl,
+    supplierName
+  };
+}
+
+function openType2SourcingConfigModal(initialAppId = null, onSavedCallback = null) {
+  const existing = document.getElementById("boss-type2-config-modal");
+  if (existing) existing.remove();
+
+  const appsList = Array.isArray(rawApps) ? rawApps : [];
+  if (appsList.length === 0) {
+    showToast("⚠️ ยังไม่มีรายชื่อแอปในระบบครับ", "warning");
+    return;
+  }
+
+  let draftSourcingTypes = {};
+  let draftCatMap = {};
+  let draftDirectLinks = {};
+
+  const initDraftsFromCurrentState = (settingsObj) => {
+    const base = settingsObj || loadCentralShopSettings();
+    draftSourcingTypes = JSON.parse(JSON.stringify(base.packageSourcingTypesMap || {}));
+    draftCatMap = JSON.parse(JSON.stringify(base.appCategorySourcingMap || {}));
+    draftDirectLinks = {};
+
+    const allPkgs = Array.isArray(rawPackages) ? rawPackages : [];
+    allPkgs.forEach((pkg) => {
+      const pid = String(pkg.id);
+      const aid = String(pkg.app_id || "");
+      const resolved = resolvePackageSourcingConfig(aid, pkg, base);
+      draftSourcingTypes[pid] = resolved.sourcingType;
+      const existingDirect = String(pkg.profile_purchase_link || "").trim();
+      const existingSupplierUrl = String(draftCatMap[aid]?.package_mappings?.[pid]?.supplier_url || "").trim();
+      draftDirectLinks[pid] = existingDirect || existingSupplierUrl || "";
+    });
+  };
+
+  initDraftsFromCurrentState(loadCentralShopSettings());
+
+  let selectedAppId = (initialAppId && appsList.some(a => String(a.id) === String(initialAppId)))
+    ? String(initialAppId)
+    : String(appsList[0].id);
+
+  const getAppObj = () => appsList.find(a => String(a.id) === String(selectedAppId)) || appsList[0];
+  const getAppPkgs = (aid = selectedAppId) => (Array.isArray(rawPackages) ? rawPackages : [])
+    .filter(p => String(p.app_id) === String(aid))
+    .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+
+  const ensureAppCatEntry = (aid) => {
+    const key = String(aid);
+    if (!draftCatMap[key] || typeof draftCatMap[key] !== "object") {
+      draftCatMap[key] = { category_url: "", package_mappings: {} };
+    }
+    if (!draftCatMap[key].package_mappings || typeof draftCatMap[key].package_mappings !== "object") {
+      draftCatMap[key].package_mappings = {};
+    }
+    return draftCatMap[key];
+  };
+
+  const countTotalType2 = () => {
+    const allPkgs = Array.isArray(rawPackages) ? rawPackages : [];
+    let t2 = 0;
+    allPkgs.forEach(p => {
+      if (draftSourcingTypes[String(p.id)] === "type_2") t2++;
+    });
+    return { t2, total: allPkgs.length };
+  };
+
+  const overlay = document.createElement("div");
+  overlay.id = "boss-type2-config-modal";
+  overlay.className = "devcfg-overlay type2cfg-overlay";
+  document.body.appendChild(overlay);
+
+  const updateEffectivePreviewDom = (pid, aid) => {
+    const noteEl = overlay.querySelector(`[data-type2-effective="${CSS.escape(pid)}"]`);
+    if (!noteEl) return;
+    const direct = normalizeType2Url(draftDirectLinks[pid] || "");
+    const cat = normalizeType2Url(draftCatMap[aid]?.category_url || "");
+    const effective = direct || cat;
+    if (effective) {
+      const sourceText = direct ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป";
+      noteEl.innerHTML = `<span>🎯 ลิงก์ที่ใช้จริง (${sourceText}): <code>${escapeHtml(effective)}</code></span>`;
+    } else {
+      noteEl.innerHTML = `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+    }
+  };
+
+  const renderModal = () => {
+    const appObj = getAppObj();
+    const appIdStr = String(appObj.id);
+    const appPkgs = getAppPkgs(appIdStr);
+    const cleanAppName = String(appObj.display_name || appObj.name || "App")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
+      .trim() || appObj.name;
+    const appCatUrl = String(draftCatMap[appIdStr]?.category_url || "");
+    const normalizedCatUrl = normalizeType2Url(appCatUrl);
+    const { t2: globalType2Count, total: globalPkgCount } = countTotalType2();
+
+    const appPillsHtml = appsList.map((a) => {
+      const aid = String(a.id);
+      const aRawName = a.display_name || a.name || "App";
+      const aClean = String(aRawName)
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "")
+        .trim() || aRawName;
+      const aTheme = typeof getAppTheme === "function" ? getAppTheme(aRawName, a.name || "") : null;
+      const aLogo = typeof getAppLogoHtml === "function" ? getAppLogoHtml(aRawName, "xs", aTheme) : "";
+      const aPkgs = getAppPkgs(aid);
+      const aType2Count = aPkgs.filter(p => draftSourcingTypes[String(p.id)] === "type_2").length;
+      const aHasCatUrl = Boolean(String(draftCatMap[aid]?.category_url || "").trim());
+      return `
+        <button type="button" class="devcfg-app-pill type2cfg-app-pill ${aid === appIdStr ? "active" : ""} ${aType2Count > 0 ? "has-type2" : ""}" data-type2-app="${escapeHtml(aid)}">
+          ${aLogo ? `<span class="type2cfg-app-logo">${aLogo}</span>` : ""}
+          <span>${escapeHtml(aClean)}</span>
+          ${aType2Count > 0 ? `<span class="type2cfg-app-count-tag" title="ตั้งเป็น Type 2 จำนวน ${aType2Count} จาก ${aPkgs.length} แพ็กเกจ">T2 ${aType2Count}/${aPkgs.length}</span>` : ""}
+          ${aHasCatUrl ? `<span class="type2cfg-app-link-dot" title="มีลิงก์หมวดหมู่เว็บต้นทาง">🔗</span>` : ""}
+        </button>
+      `;
+    }).join("");
+
+    const appType2Count = appPkgs.filter(p => draftSourcingTypes[String(p.id)] === "type_2").length;
+
+    const pkgRowsHtml = appPkgs.length === 0
+      ? `<div style="font-size: 12px; color: #94a3b8; padding: 14px; text-align: center;">แอปนี้ยังไม่มีแพ็กเกจในระบบครับ</div>`
+      : appPkgs.map((p) => {
+          const pid = String(p.id);
+          const isT2 = draftSourcingTypes[pid] === "type_2";
+          const isOff = typeof isPackageSaleDisabled === "function" ? isPackageSaleDisabled(p) : false;
+          const directLink = String(draftDirectLinks[pid] || "");
+          const normalizedDirect = normalizeType2Url(directLink);
+          const mapping = draftCatMap[appIdStr]?.package_mappings?.[pid] || {};
+          const supplierName = String(mapping.supplier_name || "");
+          const effective = normalizedDirect || normalizedCatUrl;
+          const effectiveHtml = effective
+            ? `<span>🎯 ลิงก์ที่ใช้จริง (${normalizedDirect ? "ลิงก์สั่งซื้อเฉพาะแพ็กเกจ" : "ลิงก์หมวดหมู่ของแอป"}): <code>${escapeHtml(effective)}</code></span>`
+            : `<span style="color: #fbbf24;">⚠️ ยังไม่ได้ระบุลิงก์สั่งซื้อเฉพาะแพ็กเกจหรือลิงก์หมวดหมู่ของแอป</span>`;
+
+          return `
+            <div class="type2cfg-pkg-row ${isT2 ? "is-type2" : ""}" data-type2-pkg-row="${escapeHtml(pid)}">
+              <div class="type2cfg-pkg-row-top">
+                <div class="type2cfg-pkg-info">
+                  <div class="type2cfg-pkg-title-line">
+                    <span class="type2cfg-pkg-name">${escapeHtml(p.name || "แพ็กเกจ")}</span>
+                    ${isOff ? `<span class="pkgcompat-closed-badge">ปิดขาย</span>` : ""}
+                  </div>
+                  <div class="type2cfg-pkg-meta">
+                    <span class="type2cfg-pkg-price">฿${Number(p.price || 0).toLocaleString()}</span>
+                    <span>• ${Number(p.screens || 1)} จอ</span>
+                    <span>• ${Number(p.days || 30)} วัน</span>
+                  </div>
+                </div>
+                <div class="type2cfg-seg-control" role="group" aria-label="เลือกประเภทแหล่งที่มา">
+                  <button type="button" class="type2cfg-seg-btn is-t1 ${!isT2 ? "active" : ""}" data-type2-set-mode="type_1" data-pkg-id="${escapeHtml(pid)}">📦 Type 1 (คลังร้าน)</button>
+                  <button type="button" class="type2cfg-seg-btn is-t2 ${isT2 ? "active" : ""}" data-type2-set-mode="type_2" data-pkg-id="${escapeHtml(pid)}">🛒 Type 2 (สั่งเว็บนอก)</button>
+                </div>
+              </div>
+              ${isT2 ? `
+                <div class="type2cfg-pkg-details">
+                  <div class="type2cfg-field-col">
+                    <label class="type2cfg-field-label" for="type2-url-${escapeHtml(pid)}">
+                      <span>🔗 ลิงก์สั่งซื้อเฉพาะแพ็กเกจ</span>
+                      <span class="type2cfg-field-subhint">profile_purchase_link</span>
+                    </label>
+                    <div class="type2cfg-url-row">
+                      <input type="url" id="type2-url-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-url="${escapeHtml(pid)}" value="${escapeHtml(directLink)}" placeholder="เช่น https://supplier.com/products/... (เว้นว่างใช้ลิงก์หมวดหมู่)">
+                      <button type="button" class="type2cfg-open-link-btn" data-type2-open-pkg-url="${escapeHtml(pid)}" ${normalizedDirect ? "" : "disabled"} title="เปิดลิงก์สั่งซื้อในแท็บใหม่">🔗 เปิด</button>
+                    </div>
+                  </div>
+                  <div class="type2cfg-field-col">
+                    <label class="type2cfg-field-label" for="type2-sname-${escapeHtml(pid)}">
+                      <span>🏷️ ชื่อสินค้าบนเว็บต้นทาง</span>
+                      <span class="type2cfg-field-subhint">ใช้จับคู่สต็อกอัตโนมัติ</span>
+                    </label>
+                    <input type="text" id="type2-sname-${escapeHtml(pid)}" class="type2cfg-input" data-type2-pkg-sname="${escapeHtml(pid)}" value="${escapeHtml(supplierName)}" placeholder="ระบุชื่อสินค้าให้ตรงกับเว็บต้นทาง (ถ้าใช้หน้าหมวดหมู่)">
+                  </div>
+                  <div class="type2cfg-effective-note" data-type2-effective="${escapeHtml(pid)}">
+                    ${effectiveHtml}
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          `;
+        }).join("");
+
+    overlay.innerHTML = `
+      <div class="devcfg-shell type2cfg-shell" role="dialog" aria-modal="true" aria-label="ตั้งค่าแพ็กเกจ Type 2 และลิงก์เว็บสั่งซื้อ">
+        <div class="devcfg-header type2cfg-header">
+          <div class="devcfg-title-group">
+            <div class="devcfg-icon-badge type2cfg-icon-badge">🛒</div>
+            <div>
+              <div class="devcfg-title">ตั้งค่าแพ็กเกจ Type 2 &amp; ลิงก์เว็บสั่งซื้อ</div>
+              <div class="devcfg-sub">จัดการ Type 1 / Type 2 + ลิงก์หมวดหมู่และลิงก์สั่งซื้อที่เดียว ซิงค์ D1 ไปยังส่วนขยายทุกเครื่องอัตโนมัติ</div>
+            </div>
+          </div>
+          <button type="button" class="studio-close-btn" id="type2cfg-close-btn" title="ปิดหน้าต่าง">✕</button>
+        </div>
+
+        <div class="type2cfg-app-strip-bar">
+          <div class="devcfg-app-strip" id="type2cfg-app-strip">
+            ${appPillsHtml}
+          </div>
+        </div>
+
+        <div class="devcfg-body">
+          <div class="type2cfg-summary-strip">
+            <div class="type2cfg-summary-left">
+              <span>📊 ทั้งร้านตั้ง Type 2 อยู่ <strong style="color: #38bdf8;">${globalType2Count}</strong> / ${globalPkgCount} แพ็กเกจ</span>
+              <span class="type2cfg-sync-badge">☁️ Cloudflare D1 Sync</span>
+            </div>
+            <button type="button" class="type2cfg-mini-btn is-accent" id="type2cfg-pull-d1-btn" title="ดึงค่า Type 2 ล่าสุดจาก Cloudflare D1 (เช่น หลังจับคู่สินค้าจากส่วนขยาย)">🔄 ดึงค่าล่าสุดจาก D1</button>
+          </div>
+
+          <div class="devcfg-card type2cfg-cat-card">
+            <div class="type2cfg-cat-head">
+              <div class="type2cfg-cat-title">
+                <span>🏬 ลิงก์หมวดหมู่เว็บต้นทางของ ${escapeHtml(cleanAppName)}</span>
+                <span class="type2cfg-app-count-tag">Type 2: ${appType2Count}/${appPkgs.length}</span>
+              </div>
+              <div class="type2cfg-bulk-actions">
+                <button type="button" class="type2cfg-mini-btn is-accent" id="type2cfg-all-t2-btn">⚡ ตั้ง Type 2 ทั้งแอป</button>
+                <button type="button" class="type2cfg-mini-btn is-warn" id="type2cfg-all-t1-btn">↩️ ตั้ง Type 1 ทั้งแอป</button>
+                <button type="button" class="type2cfg-mini-btn is-danger" id="type2cfg-clear-cat-btn" ${appCatUrl ? "" : "disabled"}>🗑️ ล้างลิงก์หมวดหมู่</button>
+              </div>
+            </div>
+            <div class="type2cfg-cat-hint">ใส่ลิงก์หน้าหมวดหมู่ (เช่น <code>.../categories/...</code>) หรือลิงก์สินค้าหลักของเว็บต้นทาง ส่วนขยายจะใช้ลิงก์นี้ดึงสถานะคลัง Type 2 และจับคู่สินค้าอัตโนมัติ</div>
+            <div class="type2cfg-url-row">
+              <input type="url" id="type2cfg-cat-url" class="type2cfg-input" value="${escapeHtml(appCatUrl)}" placeholder="🔗 https://supplier.com/categories/... หรือลิงก์สินค้าหลัก">
+              <button type="button" class="type2cfg-open-link-btn" id="type2cfg-open-cat-url-btn" ${normalizedCatUrl ? "" : "disabled"} title="เปิดลิงก์หมวดหมู่ในแท็บใหม่">🔗 เปิดเว็บ</button>
+            </div>
+          </div>
+
+          <div class="type2cfg-pkg-list">
+            ${pkgRowsHtml}
+          </div>
+        </div>
+
+        <div class="devcfg-footer type2cfg-footer">
+          <div class="type2cfg-footer-hint">บันทึกแล้วซิงค์ลงตาราง <strong>packages</strong> และ <strong>D1 Settings</strong> ให้ส่วนขยายทุกเครื่องใช้งานได้ทันที</div>
+          <div class="type2cfg-footer-actions">
+            <button type="button" class="studio-footer-btn" id="type2cfg-cancel-btn">ยกเลิก</button>
+            <button type="button" class="studio-footer-btn primary type2cfg-save-btn" id="type2cfg-save-btn">💾 บันทึก Type 2 &amp; ซิงค์ D1</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const closeModal = () => overlay.remove();
+    overlay.querySelector("#type2cfg-close-btn")?.addEventListener("click", closeModal);
+    overlay.querySelector("#type2cfg-cancel-btn")?.addEventListener("click", closeModal);
+    overlay.onclick = (e) => {
+      if (e.target === overlay) closeModal();
+    };
+
+    // App switch
+    overlay.querySelectorAll("[data-type2-app]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic();
+        selectedAppId = btn.getAttribute("data-type2-app") || selectedAppId;
+        renderModal();
+      });
+    });
+
+    // Pull latest from D1
+    const pullBtn = overlay.querySelector("#type2cfg-pull-d1-btn");
+    if (pullBtn) {
+      pullBtn.addEventListener("click", async () => {
+        haptic();
+        pullBtn.disabled = true;
+        pullBtn.textContent = "⏳ กำลังดึง D1...";
+        try {
+          const fresh = await syncCentralShopSettingsFromD1();
+          initDraftsFromCurrentState(fresh);
+          renderModal();
+          showToast("☁️ ดึงการตั้งค่า Type 2 ล่าสุดจาก D1 แล้ว");
+        } catch (err) {
+          pullBtn.disabled = false;
+          pullBtn.textContent = "🔄 ดึงค่าล่าสุดจาก D1";
+          showToast("⚠️ ดึงข้อมูลจาก D1 ไม่สำเร็จ", "warning");
+        }
+      });
+    }
+
+    // Category URL input (update live without losing focus)
+    const catUrlInput = overlay.querySelector("#type2cfg-cat-url");
+    const openCatBtn = overlay.querySelector("#type2cfg-open-cat-url-btn");
+    const clearCatBtn = overlay.querySelector("#type2cfg-clear-cat-btn");
+    if (catUrlInput) {
+      catUrlInput.addEventListener("input", () => {
+        const val = catUrlInput.value.trim();
+        const entry = ensureAppCatEntry(appIdStr);
+        entry.category_url = val;
+        const norm = normalizeType2Url(val);
+        if (openCatBtn) openCatBtn.disabled = !norm;
+        if (clearCatBtn) clearCatBtn.disabled = !val;
+        appPkgs.forEach(p => {
+          if (draftSourcingTypes[String(p.id)] === "type_2") {
+            updateEffectivePreviewDom(String(p.id), appIdStr);
+          }
+        });
+      });
+    }
+    if (openCatBtn) {
+      openCatBtn.addEventListener("click", () => {
+        const norm = normalizeType2Url(draftCatMap[appIdStr]?.category_url || "");
+        if (norm) window.open(norm, "_blank", "noopener,noreferrer");
+      });
+    }
+    if (clearCatBtn) {
+      clearCatBtn.addEventListener("click", () => {
+        haptic();
+        const entry = ensureAppCatEntry(appIdStr);
+        entry.category_url = "";
+        renderModal();
+      });
+    }
+
+    // Bulk buttons
+    overlay.querySelector("#type2cfg-all-t2-btn")?.addEventListener("click", () => {
+      haptic();
+      appPkgs.forEach(p => { draftSourcingTypes[String(p.id)] = "type_2"; });
+      renderModal();
+    });
+    overlay.querySelector("#type2cfg-all-t1-btn")?.addEventListener("click", () => {
+      haptic();
+      appPkgs.forEach(p => { draftSourcingTypes[String(p.id)] = "type_1"; });
+      renderModal();
+    });
+
+    // Segmented mode toggle per package
+    overlay.querySelectorAll("[data-type2-set-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        haptic();
+        const mode = btn.getAttribute("data-type2-set-mode");
+        const pid = btn.getAttribute("data-pkg-id");
+        if (!pid || (mode !== "type_1" && mode !== "type_2")) return;
+        draftSourcingTypes[pid] = mode;
+        renderModal();
+      });
+    });
+
+    // Per-package URL input
+    overlay.querySelectorAll("[data-type2-pkg-url]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const pid = input.getAttribute("data-type2-pkg-url");
+        if (!pid) return;
+        const val = input.value.trim();
+        draftDirectLinks[pid] = val;
+        const openBtn = overlay.querySelector(`[data-type2-open-pkg-url="${CSS.escape(pid)}"]`);
+        if (openBtn) openBtn.disabled = !normalizeType2Url(val);
+        updateEffectivePreviewDom(pid, appIdStr);
+      });
+    });
+
+    // Per-package open link button
+    overlay.querySelectorAll("[data-type2-open-pkg-url]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-type2-open-pkg-url");
+        const norm = normalizeType2Url(draftDirectLinks[pid] || "");
+        if (norm) window.open(norm, "_blank", "noopener,noreferrer");
+      });
+    });
+
+    // Per-package supplier_name input
+    overlay.querySelectorAll("[data-type2-pkg-sname]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const pid = input.getAttribute("data-type2-pkg-sname");
+        if (!pid) return;
+        const entry = ensureAppCatEntry(appIdStr);
+        if (!entry.package_mappings[pid] || typeof entry.package_mappings[pid] !== "object") {
+          entry.package_mappings[pid] = { supplier_name: "", supplier_url: null };
+        }
+        entry.package_mappings[pid].supplier_name = input.value.trim();
+      });
+    });
+
+    // Save & Sync to D1
+    const saveBtn = overlay.querySelector("#type2cfg-save-btn");
+    if (saveBtn) {
+      saveBtn.addEventListener("click", async () => {
+        haptic();
+        saveBtn.disabled = true;
+        saveBtn.textContent = "⏳ กำลังบันทึก & ซิงค์ D1...";
+
+        const allPkgs = Array.isArray(rawPackages) ? rawPackages : [];
+        const cleanSourcingTypes = {};
+        const cleanCatMap = {};
+        const pkgUpdatesToPatch = [];
+
+        // Preserve category_url per app
+        Object.keys(draftCatMap).forEach((aid) => {
+          const rawEntry = draftCatMap[aid];
+          if (!rawEntry || typeof rawEntry !== "object") return;
+          const catUrl = String(rawEntry.category_url || "").trim();
+          if (catUrl) {
+            cleanCatMap[aid] = { category_url: catUrl, package_mappings: {} };
+          }
+        });
+
+        allPkgs.forEach((pkg) => {
+          const pid = String(pkg.id);
+          const aid = String(pkg.app_id || "");
+          const mode = draftSourcingTypes[pid] === "type_2" ? "type_2" : "type_1";
+          const directUrlRaw = String(draftDirectLinks[pid] || "").trim();
+          const finalLink = mode === "type_2" ? (directUrlRaw || null) : null;
+          const prevType = (pkg.sourcing_type === "type_2" || String(pkg.profile_purchase_link || "").trim()) ? "type_2" : "type_1";
+          const prevLink = String(pkg.profile_purchase_link || "").trim() || null;
+
+          if (mode === "type_2") {
+            cleanSourcingTypes[pid] = "type_2";
+            const sName = String(draftCatMap[aid]?.package_mappings?.[pid]?.supplier_name || "").trim();
+            if (sName || finalLink) {
+              if (!cleanCatMap[aid]) {
+                cleanCatMap[aid] = { category_url: String(draftCatMap[aid]?.category_url || "").trim(), package_mappings: {} };
+              }
+              cleanCatMap[aid].package_mappings[pid] = {
+                supplier_name: sName,
+                supplier_url: finalLink || null
+              };
+            }
+          } else if (prevType === "type_2" || prevLink) {
+            // Keep explicit type_1 override if DB previously had type_2 so Extension never falls back to stale type_2
+            cleanSourcingTypes[pid] = "type_1";
+          }
+
+          if (mode !== prevType || finalLink !== prevLink) {
+            pkgUpdatesToPatch.push({ pkg, pid, mode, finalLink });
+          }
+        });
+
+        // Clean empty app category entries
+        Object.keys(cleanCatMap).forEach((aid) => {
+          const entry = cleanCatMap[aid];
+          const hasCat = Boolean(String(entry.category_url || "").trim());
+          const hasMaps = entry.package_mappings && Object.keys(entry.package_mappings).length > 0;
+          if (!hasCat && !hasMaps) delete cleanCatMap[aid];
+        });
+
+        const settingsOk = await saveCentralShopSettingsToD1({
+          packageSourcingTypesMap: cleanSourcingTypes,
+          appCategorySourcingMap: cleanCatMap,
+          type2ConfiguredInD1: true
+        }, { updatedBy: "webapp" });
+
+        // PATCH changed packages in D1 packages table
+        let patchedCount = 0;
+        let patchFailedCount = 0;
+        if (pkgUpdatesToPatch.length > 0 && currentShop && currentShop.url) {
+          const headers = {
+            "apikey": currentShop.key,
+            "Authorization": `Bearer ${currentShop.key}`,
+            "Content-Type": "application/json",
+            "Prefer": "return=representation"
+          };
+          await Promise.all(pkgUpdatesToPatch.map(async (item) => {
+            try {
+              let res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(item.pid)}`, {
+                method: "PATCH",
+                headers,
+                body: JSON.stringify({
+                  sourcing_type: item.mode,
+                  profile_purchase_link: item.finalLink
+                })
+              });
+              if (!res.ok) {
+                // Fallback for schemas without sourcing_type column
+                res = await fetch(`${currentShop.url}/rest/v1/packages?id=eq.${encodeURIComponent(item.pid)}`, {
+                  method: "PATCH",
+                  headers,
+                  body: JSON.stringify({
+                    profile_purchase_link: item.finalLink
+                  })
+                });
+              }
+              if (res.ok) {
+                item.pkg.sourcing_type = item.mode;
+                item.pkg.profile_purchase_link = item.finalLink;
+                patchedCount++;
+              } else {
+                patchFailedCount++;
+              }
+            } catch (e) {
+              console.warn("[Type2Config] Package PATCH failed:", item.pid, e);
+              patchFailedCount++;
+            }
+          }));
+        } else {
+          // Still update local in-memory state when offline/testing
+          pkgUpdatesToPatch.forEach((item) => {
+            item.pkg.sourcing_type = item.mode;
+            item.pkg.profile_purchase_link = item.finalLink;
+          });
+        }
+
+        if (settingsOk) {
+          const t2Total = Object.values(cleanSourcingTypes).filter(v => v === "type_2").length;
+          const extraMsg = patchedCount > 0 ? ` (อัปเดต ${patchedCount} แพ็กเกจ)` : "";
+          if (patchFailedCount > 0) {
+            showToast(`🟡 บันทึก D1 Settings แล้ว (Type 2: ${t2Total} แพ็กเกจ) แต่อัปเดตตาราง packages พลาด ${patchFailedCount} รายการ`, "warning");
+          } else {
+            showToast(`🟢 บันทึกการตั้งค่า Type 2 ลง D1 สำเร็จ (${t2Total} แพ็กเกจ${extraMsg}) — ซิงค์ไปยังส่วนขยายแล้ว`);
+          }
+          if (typeof renderStockFeed === "function") {
+            try { renderStockFeed(); } catch (_) {}
+          }
+          if (typeof updateDisneyWizardPackagePurchaseUI === "function") {
+            try { updateDisneyWizardPackagePurchaseUI(); } catch (_) {}
+          }
+          if (typeof onSavedCallback === "function") {
+            try { onSavedCallback(); } catch (_) {}
+          }
+          overlay.remove();
+        } else {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "💾 บันทึก Type 2 & ซิงค์ D1";
           showToast("⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ D1 ไม่สำเร็จ ลองกดอีกครั้งครับ", "warning");
         }
       });
