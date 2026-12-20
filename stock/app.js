@@ -22940,6 +22940,186 @@ const STUDIO_PKG_NAME_PRESETS = [
 
 const STUDIO_PKG_DECOR_SNIPPETS = ["▸ ", "🔹 ", "🔸 ", "✦ ", "🔥 ", "💎 ", "👑 ", "📌 ", "▪️ ", "• ", "【 】", "➜ ", "➔ ", "━━ ", " | ", " ✨"];
 
+const STUDIO_PKG_TYPE_DEFINITIONS = [
+  { key: "conflict", icon: "⚡", label: "หาร (มีโอกาสจอชน)", shortLabel: "หารจอชน", groupTitle: "แบบหาร (ประหยัด)" },
+  { key: "no_conflict", icon: "🛡️", label: "หาร (จอไม่ชน / ดูยาว)", shortLabel: "จอไม่ชน", groupTitle: "แบบหาร (จอไม่ชน)" },
+  { key: "mobile", icon: "📱", label: "มือถือ / ไอแพด / PC", shortLabel: "มือถือ/PC", groupTitle: "มือถือ / ไอแพด / PC" },
+  { key: "tv", icon: "📺", label: "ทีวี / ทุกอุปกรณ์", shortLabel: "ทีวี/ทุกอุปกรณ์", groupTitle: "ทีวี / ทุกอุปกรณ์" },
+  { key: "shared", icon: "👥", label: "แบบหารทั่วไป", shortLabel: "แบบหาร", groupTitle: "แบบหาร" },
+  { key: "private", icon: "👑", label: "บัญชีส่วนตัว / ยกบัญชี", shortLabel: "บัญชีส่วนตัว", groupTitle: "บัญชีส่วนตัว (ยกบัญชี)" }
+];
+
+const STUDIO_PKG_DEFAULT_TYPE_ORDER = STUDIO_PKG_TYPE_DEFINITIONS.map(t => t.key);
+
+const STUDIO_PKG_TYPE_ORDER_PRESETS = [
+  {
+    id: "economy_first",
+    label: "ประหยัด ➔ พรีเมียม",
+    order: ["conflict", "no_conflict", "mobile", "tv", "shared", "private"]
+  },
+  {
+    id: "premium_first",
+    label: "พรีเมียม ➔ ประหยัด",
+    order: ["private", "no_conflict", "tv", "mobile", "shared", "conflict"]
+  },
+  {
+    id: "device_first",
+    label: "มือถือ ➔ ทีวี ➔ ส่วนตัว",
+    order: ["mobile", "tv", "no_conflict", "conflict", "shared", "private"]
+  }
+];
+
+const STUDIO_PKG_GROUP_HEADER_PRESETS = [
+  { id: "cal_modern", name: "โมเดิร์นคลีน", badge: "แนะนำ", icon: "📆", template: "{{group_icon}} *แพ็กเกจ {{group_label}}*" },
+  { id: "bracket_lux", name: "กรอบบูทีค", badge: "หรูหรา", icon: "👑", template: "【 {{group_icon}} *{{group_label}}* 】" },
+  { id: "ribbon_bold", name: "ริบบิ้นเด่น", badge: "ชัดมาก", icon: "🎀", template: "━━ {{group_icon}} *{{group_label}}* ━━" },
+  { id: "box_frame", name: "กรอบหัวข้อ VIP", badge: "VIP", icon: "💎", template: "╭── {{group_icon}} *{{group_label}}* ──╮" },
+  { id: "price_hook", name: "โชว์ราคาเริ่มต้น", badge: "ปิดการขาย", icon: "✨", template: "✨ *{{group_label}}* (เริ่มต้น {{min_price}}.-)" },
+  { id: "promo_count", name: "ป้ายโปร + จำนวน", badge: "ครบชัด", icon: "🔥", template: "🔥 *แบบ {{group_label}}* ({{count}} ตัวเลือก)" },
+  { id: "app_pair", name: "คู่ชื่อแอป", badge: "แบรนด์ชัด", icon: "🎬", template: "🎬 *{{app_short}} • {{group_label}}*" },
+  { id: "minimal_clean", name: "มินิมอลกระชับ", badge: "เรียบง่าย", icon: "⚡", template: "▸ *{{group_label}}*" }
+];
+
+const STUDIO_PKG_GROUP_HEADER_VARS = [
+  { token: "{{group_icon}}", label: "🎯 ไอคอนกลุ่ม", bg: "rgba(56,189,248,0.18)", border: "rgba(56,189,248,0.48)", color: "#e0f2fe" },
+  { token: "{{group_label}}", label: "🏷️ ชื่อกลุ่ม (วัน/ประเภท)", bg: "rgba(99,102,241,0.22)", border: "rgba(129,140,248,0.55)", color: "#e0e7ff" },
+  { token: "{{app_short}}", label: "🎬 ชื่อแอปสั้น", bg: "rgba(236,72,153,0.18)", border: "rgba(244,114,182,0.5)", color: "#fce7f3" },
+  { token: "{{count}}", label: "🔢 จำนวนแพ็ก", bg: "rgba(245,158,11,0.18)", border: "rgba(251,191,36,0.5)", color: "#fef3c7" },
+  { token: "{{min_price}}", label: "💰 ราคาเริ่มต้น", bg: "rgba(16,185,129,0.2)", border: "rgba(52,211,153,0.52)", color: "#d1fae5" }
+];
+
+const STUDIO_PKG_GROUP_DIVIDER_MAP = {
+  blank: "\n\n",
+  line: "\n───────────────────\n",
+  dots: "\n· · · · · · · · · · · · ·\n",
+  none: "\n"
+};
+
+function normalizeStudioPkgLineConfig(raw) {
+  const defTpl = STUDIO_PKG_LINE_PRESETS[0].template;
+  const defHead = STUDIO_PKG_GROUP_HEADER_PRESETS[0].template;
+  const baseObj = (typeof raw === "string" && raw.trim())
+    ? { template: raw.trim() }
+    : ((raw && typeof raw === "object") ? raw : {});
+
+  const template = (typeof baseObj.template === "string" && baseObj.template.trim())
+    ? baseObj.template
+    : defTpl;
+  const groupMode = ["none", "by_days", "by_type"].includes(baseObj.groupMode) ? baseObj.groupMode : "none";
+  const groupHeaderTemplate = (typeof baseObj.groupHeaderTemplate === "string" && baseObj.groupHeaderTemplate.trim())
+    ? baseObj.groupHeaderTemplate
+    : defHead;
+  const matchedHeadPreset = STUDIO_PKG_GROUP_HEADER_PRESETS.find(p => p.template.trim() === groupHeaderTemplate.trim());
+  const groupOrder = baseObj.groupOrder === "desc" ? "desc" : "asc";
+  const groupDivider = ["blank", "line", "dots", "none"].includes(baseObj.groupDivider) ? baseObj.groupDivider : "blank";
+  const sortMode = ["type_then_price", "price_asc", "price_desc", "days_then_type", "days_then_price"].includes(baseObj.sortMode)
+    ? baseObj.sortMode
+    : "type_then_price";
+  const priceOrder = baseObj.priceOrder === "desc" ? "desc" : "asc";
+
+  const validTypeSet = new Set(STUDIO_PKG_DEFAULT_TYPE_ORDER);
+  const rawOrder = Array.isArray(baseObj.typeOrder) ? baseObj.typeOrder.filter(k => validTypeSet.has(k)) : [];
+  const typeOrder = [...rawOrder];
+  STUDIO_PKG_DEFAULT_TYPE_ORDER.forEach(k => {
+    if (!typeOrder.includes(k)) typeOrder.push(k);
+  });
+
+  return {
+    template,
+    presetId: baseObj.presetId || (STUDIO_PKG_LINE_PRESETS.find(p => p.template.trim() === template.trim())?.id || ""),
+    groupMode,
+    groupHeaderPreset: baseObj.groupHeaderPreset || (matchedHeadPreset ? matchedHeadPreset.id : ""),
+    groupHeaderTemplate,
+    groupOrder,
+    groupDivider,
+    hideRedundantDuration: baseObj.hideRedundantDuration !== false,
+    indentGroupItems: Boolean(baseObj.indentGroupItems),
+    sortMode,
+    priceOrder,
+    typeOrder
+  };
+}
+
+function getStudioPackageDaysNum(pkgObj, rawNameOverride = null) {
+  const rawName = rawNameOverride !== null ? String(rawNameOverride) : String((pkgObj && pkgObj.name) || "");
+  const explicitDays = Number((pkgObj && pkgObj.days) || 0);
+  if (explicitDays > 0) return explicitDays;
+  const yrM = rawName.match(/(\d+)\s*(?:ปี|years?)/i);
+  if (yrM) return parseInt(yrM[1], 10) * 365;
+  const dM = rawName.match(/(\d+)\s*(?:วัน|days?|d\b)/i);
+  if (dM) return parseInt(dM[1], 10);
+  return 30;
+}
+
+function formatStudioDurationLabel(daysNum) {
+  const d = Number(daysNum) || 30;
+  if (d > 0 && d % 365 === 0) return `${d / 365} ปี`;
+  return `${d} วัน`;
+}
+
+function detectStudioPackageTypeKey(rawName = "", pkgObj = null) {
+  const txt = String(rawName || (pkgObj && pkgObj.name) || "").trim();
+  const lower = txt.toLowerCase();
+  const cls = classifyStudioPackage(txt, pkgObj);
+  if (cls.isPrivate) return "private";
+  if (cls.isConflict) return "conflict";
+  if (cls.isNoConflict) return "no_conflict";
+  const devStr = `${txt} ${(pkgObj && pkgObj.device_type) || ""}`.toLowerCase();
+  const hasTv = /ทีวี|\btv\b|smart\s*tv|ทุกอุปกรณ์/i.test(devStr);
+  const hasMobile = /มือถือ|ไอแพด|ipad|แท็บเล็ต|\bpc\b|คอมพิวเตอร์|คอม/i.test(devStr);
+  if (hasTv) return "tv";
+  if (hasMobile) return "mobile";
+  return "shared";
+}
+
+function getStudioPackageTypeMeta(typeKey) {
+  return STUDIO_PKG_TYPE_DEFINITIONS.find(t => t.key === typeKey) || STUDIO_PKG_TYPE_DEFINITIONS[4];
+}
+
+function sortStudioPackages(pkgsList, cfgInput = null, appObj = null) {
+  if (!Array.isArray(pkgsList) || pkgsList.length <= 1) return Array.isArray(pkgsList) ? pkgsList.slice() : [];
+  const cfg = normalizeStudioPkgLineConfig(cfgInput);
+  const typeRankMap = new Map(cfg.typeOrder.map((k, idx) => [k, idx]));
+  const priceDir = cfg.priceOrder === "desc" ? -1 : 1;
+  const daysDir = cfg.groupOrder === "desc" ? -1 : 1;
+
+  return pkgsList.slice().sort((a, b) => {
+    const nameA = resolvePackageNameTokens((a && a.name) || "", appObj, a);
+    const nameB = resolvePackageNameTokens((b && b.name) || "", appObj, b);
+    const priceA = Number((a && a.price) || 0);
+    const priceB = Number((b && b.price) || 0);
+    const daysA = getStudioPackageDaysNum(a, nameA);
+    const daysB = getStudioPackageDaysNum(b, nameB);
+    const typeA = typeRankMap.has(detectStudioPackageTypeKey(nameA, a)) ? typeRankMap.get(detectStudioPackageTypeKey(nameA, a)) : 99;
+    const typeB = typeRankMap.has(detectStudioPackageTypeKey(nameB, b)) ? typeRankMap.get(detectStudioPackageTypeKey(nameB, b)) : 99;
+
+    if (cfg.sortMode === "price_asc") {
+      if (priceA !== priceB) return priceA - priceB;
+      if (daysA !== daysB) return daysA - daysB;
+      return typeA - typeB;
+    }
+    if (cfg.sortMode === "price_desc") {
+      if (priceA !== priceB) return priceB - priceA;
+      if (daysA !== daysB) return daysB - daysA;
+      return typeA - typeB;
+    }
+    if (cfg.sortMode === "days_then_price") {
+      if (daysA !== daysB) return (daysA - daysB) * daysDir;
+      if (priceA !== priceB) return (priceA - priceB) * priceDir;
+      return typeA - typeB;
+    }
+    if (cfg.sortMode === "days_then_type") {
+      if (daysA !== daysB) return (daysA - daysB) * daysDir;
+      if (typeA !== typeB) return typeA - typeB;
+      return (priceA - priceB) * priceDir;
+    }
+    // Default: type_then_price
+    if (typeA !== typeB) return typeA - typeB;
+    if (priceA !== priceB) return (priceA - priceB) * priceDir;
+    return (daysA - daysB) * daysDir;
+  });
+}
+
 function getStudioShortAppName(appObj) {
   const raw = cleanAppDisplayName((appObj && (appObj.display_name || appObj.name)) || "");
   if (!raw) return "Premium";
@@ -23008,6 +23188,12 @@ function extractStudioPackageBaseName(rawName, appObj, days) {
   s = s.replace(/^[\s\-—–•|/:·]+|[\s\-—–•|/:·]+$/g, "").trim();
   if (s.startsWith("(") && s.endsWith(")") && s.indexOf("(", 1) === -1) {
     s = s.slice(1, -1).trim();
+  } else {
+    // Unwrap leading "(หาร4 มีโอกาสจอชน) 🖐" -> "หาร4 มีโอกาสจอชน 🖐" so templates like "({{package_base}})" never produce "((...))"
+    const leadParen = s.match(/^\(([^()]+)\)\s*(.*)$/);
+    if (leadParen) {
+      s = `${leadParen[1].trim()}${leadParen[2] ? " " + leadParen[2].trim() : ""}`.trim();
+    }
   }
   return s;
 }
@@ -23015,15 +23201,28 @@ function extractStudioPackageBaseName(rawName, appObj, days) {
 function cleanupResolvedPkgText(str) {
   return String(str || "")
     .split("\n")
-    .map(line => line
-      .replace(/\(\s*\)/g, "")
-      .replace(/\[\s*\]/g, "")
-      .replace(/【\s*】/g, "")
-      .replace(/\s*[•|]\s*(?=(?:—|➔|➜|━━|:|\*|$))/g, " ")
-      .replace(/(?:—|•|\|)\s*(?=$)/g, "")
-      .replace(/[ \t]{2,}/g, " ")
-      .trimEnd()
-    )
+    .map(line => {
+      let out = line
+        .replace(/\(\s*\)/g, "")
+        .replace(/\[\s*\]/g, "")
+        .replace(/【\s*】/g, "");
+      // Collapse redundant double/nested parentheses like "((หาร4) 🖐)" or "(บัญชีส่วนตัว (ใช้คนเดียว))"
+      out = out.replace(/\(\(([^()]+)\)\)/g, "($1)");
+      out = out.replace(/\(([^()]*?)\(([^()]+)\)([^()]*?)\)/g, (_, pre, inner, post) => {
+        const parts = [pre.trim(), inner.trim(), post.trim()].filter(Boolean);
+        return parts.length > 0 ? `(${parts.join(" · ")})` : "";
+      });
+      out = out.replace(/\*([^*\n]*)\*/g, (_, inner) => {
+        const trimmed = inner.trim();
+        return trimmed ? `*${trimmed}*` : "";
+      });
+      return out
+        .replace(/\s*[•|]\s*(?=(?:—|➔|➜|━━|:|\*|$))/g, " ")
+        .replace(/^(\s*[▸🔹🔸✦🔥💎👑📌▪️•]+)\s*[•|—-]+\s*/, "$1 ")
+        .replace(/(?:—|•|\|)\s*(?=$)/g, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .trimEnd();
+    })
     .join("\n")
     .trim();
 }
@@ -23077,33 +23276,161 @@ function getStudioPackageLineTemplateConfig(appId = null, templateMapOverride = 
   const globalKey = `${STUDIO_PKG_LINE_KEY_PREFIX}::global`;
   const raw = (appKey && map[appKey]) ? map[appKey] : (map[globalKey] || null);
   if (!raw) return null;
-  if (typeof raw === "string" && raw.trim()) return { template: raw.trim(), presetId: "" };
-  if (typeof raw === "object" && typeof raw.template === "string" && raw.template.trim()) return raw;
+  if (typeof raw === "string" && raw.trim()) return normalizeStudioPkgLineConfig(raw);
+  if (typeof raw === "object" && typeof raw.template === "string" && raw.template.trim()) return normalizeStudioPkgLineConfig(raw);
   return null;
 }
 
-function renderStudioPackageLine(appObj, pkgObj, templateStr = null) {
-  const tpl = (templateStr && String(templateStr).trim()) || STUDIO_PKG_LINE_PRESETS[0].template;
+function renderStudioPackageLine(appObj, pkgObj, templateStr = null, renderOpts = {}) {
+  const tplRaw = (templateStr && String(templateStr).trim()) || STUDIO_PKG_LINE_PRESETS[0].template;
   const resolvedName = resolvePackageNameTokens((pkgObj && pkgObj.name) || "", appObj, pkgObj);
+  const baseVars = buildStudioPackageVars(appObj, pkgObj, resolvedName);
+  const omitDuration = Boolean(renderOpts && renderOpts.omitDuration);
+
+  let effectiveTpl = tplRaw;
   const vars = {
-    ...buildStudioPackageVars(appObj, pkgObj, resolvedName),
-    package_name: resolvedName
+    ...baseVars,
+    package_name: (omitDuration && baseVars.package_base) ? baseVars.package_base : resolvedName
   };
-  const out = tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ""));
-  return cleanupResolvedPkgText(out);
+
+  if (omitDuration) {
+    // Strip redundant {{duration}} / {{days}} วัน tokens inside per-day groups while keeping fallback safe
+    effectiveTpl = effectiveTpl
+      .replace(/\{\{duration\}\}/g, "")
+      .replace(/\{\{days\}\}\s*(?:วัน|days?|d\b)/gi, "")
+      .replace(/\{\{days\}\}/g, "");
+    vars.duration = "";
+    vars.days = "";
+  }
+
+  let out = effectiveTpl.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ""));
+  out = cleanupResolvedPkgText(out);
+  if (renderOpts && renderOpts.indent) {
+    out = out.split("\n").map(l => `  ${l}`).join("\n");
+  }
+  return out;
+}
+
+function renderStudioGroupHeader(headerTemplate, meta) {
+  const tpl = (headerTemplate && String(headerTemplate).trim()) || STUDIO_PKG_GROUP_HEADER_PRESETS[0].template;
+  const vars = {
+    group_icon: meta.group_icon || "📆",
+    group_label: meta.group_label || "",
+    duration: meta.duration || meta.group_label || "",
+    days: meta.days != null ? String(meta.days) : "",
+    app_short: meta.app_short || "",
+    app_name: meta.app_name || "",
+    count: String(meta.count || 0),
+    min_price: Number(meta.min_price || 0).toLocaleString()
+  };
+  return cleanupResolvedPkgText(
+    tpl.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ""))
+  );
+}
+
+function renderStudioPackagesListWithConfig(activePkgsList, appObj, cfgInput = null, opts = {}) {
+  if (!Array.isArray(activePkgsList) || activePkgsList.length === 0) return "";
+  const cfg = normalizeStudioPkgLineConfig(cfgInput);
+  const isSmartMode = Boolean(opts.isSmartMode);
+  const stockMap = opts.stockMap || {};
+  const lineSuffixFn = typeof opts.lineSuffixFn === "function" ? opts.lineSuffixFn : null;
+  const shortAppName = getStudioShortAppName(appObj);
+  const fullAppName = cleanAppDisplayName((appObj && (appObj.display_name || appObj.name)) || "Premium");
+
+  const renderItemLine = (pkg, omitDuration = false, indent = false) => {
+    const baseLine = renderStudioPackageLine(appObj, pkg, cfg.template, { omitDuration, indent });
+    const hasStock = isSmartMode ? ((stockMap[pkg.id] || 0) > 0) : true;
+    let line = hasStock ? baseLine : `${indent ? "  " : ""}🔴 [ปกติหมดชั่วคราว] ${baseLine.trimStart()}`;
+    if (lineSuffixFn) {
+      const extra = lineSuffixFn(pkg);
+      if (extra) line += "\n" + extra;
+    }
+    return line;
+  };
+
+  // Mode 1: Flat list (no group headers), still cleanly sorted by chosen sortMode + typeOrder!
+  if (cfg.groupMode === "none") {
+    const sorted = sortStudioPackages(activePkgsList, cfg, appObj);
+    return sorted.map(p => renderItemLine(p, false, false)).filter(Boolean).join("\n");
+  }
+
+  const divider = STUDIO_PKG_GROUP_DIVIDER_MAP[cfg.groupDivider] !== undefined
+    ? STUDIO_PKG_GROUP_DIVIDER_MAP[cfg.groupDivider]
+    : "\n\n";
+
+  // Mode 2: Group by duration (days) -> sort day groups asc/desc -> sort packages inside each group by typeOrder & price!
+  if (cfg.groupMode === "by_days") {
+    const buckets = new Map();
+    activePkgsList.forEach(pkg => {
+      const resolvedName = resolvePackageNameTokens((pkg && pkg.name) || "", appObj, pkg);
+      const d = getStudioPackageDaysNum(pkg, resolvedName);
+      if (!buckets.has(d)) buckets.set(d, []);
+      buckets.get(d).push(pkg);
+    });
+
+    const sortedDays = Array.from(buckets.keys()).sort((a, b) => cfg.groupOrder === "desc" ? (b - a) : (a - b));
+    const blocks = sortedDays.map(d => {
+      const groupPkgs = sortStudioPackages(buckets.get(d), cfg, appObj);
+      const durLabel = formatStudioDurationLabel(d);
+      const minPrice = groupPkgs.reduce((m, p) => Math.min(m, Number(p.price || 0)), Infinity);
+      const header = renderStudioGroupHeader(cfg.groupHeaderTemplate, {
+        group_icon: d >= 365 ? "🗓️" : (d >= 90 ? "📅" : "📆"),
+        group_label: durLabel,
+        duration: durLabel,
+        days: d,
+        app_short: shortAppName,
+        app_name: fullAppName,
+        count: groupPkgs.length,
+        min_price: isFinite(minPrice) ? minPrice : 0
+      });
+      const lines = groupPkgs.map(p => renderItemLine(p, Boolean(cfg.hideRedundantDuration), Boolean(cfg.indentGroupItems))).filter(Boolean);
+      return [header, ...lines].filter(Boolean).join("\n");
+    }).filter(Boolean);
+
+    return blocks.join(divider);
+  }
+
+  // Mode 3: Group by package type (following user's custom typeOrder!) -> sort within each type by days & price
+  if (cfg.groupMode === "by_type") {
+    const buckets = new Map();
+    activePkgsList.forEach(pkg => {
+      const resolvedName = resolvePackageNameTokens((pkg && pkg.name) || "", appObj, pkg);
+      const tKey = detectStudioPackageTypeKey(resolvedName, pkg);
+      if (!buckets.has(tKey)) buckets.set(tKey, []);
+      buckets.get(tKey).push(pkg);
+    });
+
+    const presentTypes = cfg.typeOrder.filter(k => buckets.has(k));
+    const blocks = presentTypes.map(tKey => {
+      const innerCfg = { ...cfg, sortMode: cfg.sortMode === "price_desc" ? "price_desc" : (cfg.sortMode === "price_asc" ? "price_asc" : "days_then_price") };
+      const groupPkgs = sortStudioPackages(buckets.get(tKey), innerCfg, appObj);
+      const tMeta = getStudioPackageTypeMeta(tKey);
+      const minPrice = groupPkgs.reduce((m, p) => Math.min(m, Number(p.price || 0)), Infinity);
+      const header = renderStudioGroupHeader(cfg.groupHeaderTemplate, {
+        group_icon: tMeta.icon,
+        group_label: tMeta.groupTitle,
+        duration: tMeta.groupTitle,
+        days: "",
+        app_short: shortAppName,
+        app_name: fullAppName,
+        count: groupPkgs.length,
+        min_price: isFinite(minPrice) ? minPrice : 0
+      });
+      const lines = groupPkgs.map(p => renderItemLine(p, false, Boolean(cfg.indentGroupItems))).filter(Boolean);
+      return [header, ...lines].filter(Boolean).join("\n");
+    }).filter(Boolean);
+
+    return blocks.join(divider);
+  }
+
+  return "";
 }
 
 function renderStudioPackagesListIfCustomized(activePkgsList, appObj, opts = {}) {
   if (!Array.isArray(activePkgsList) || activePkgsList.length === 0) return null;
   const cfg = getStudioPackageLineTemplateConfig(appObj ? appObj.id : null, opts.templateMapOverride || null);
   if (!cfg || !cfg.template) return null;
-  const isSmartMode = Boolean(opts.isSmartMode);
-  const stockMap = opts.stockMap || {};
-  return activePkgsList.map(pkg => {
-    const line = renderStudioPackageLine(appObj, pkg, cfg.template);
-    const hasStock = isSmartMode ? ((stockMap[pkg.id] || 0) > 0) : true;
-    return hasStock ? line : `🔴 [ปกติหมดชั่วคราว] ${line}`;
-  }).filter(Boolean).join("\n");
+  return renderStudioPackagesListWithConfig(activePkgsList, appObj, cfg, opts);
 }
 
 const SCRIPT_STUDIO_TAB_GROUPS = [
@@ -23554,18 +23881,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     if (!workingPkgLineDrafts[key]) {
       const globalKey = getTemplateKey("packages_manager", "global");
       const raw = savedTemplates[key] || workingPkgLineDrafts[globalKey] || savedTemplates[globalKey] || null;
-      if (raw && typeof raw === "object" && typeof raw.template === "string" && raw.template.trim()) {
-        workingPkgLineDrafts[key] = { template: raw.template, presetId: raw.presetId || "" };
-      } else if (typeof raw === "string" && raw.trim()) {
-        workingPkgLineDrafts[key] = { template: raw.trim(), presetId: "" };
-      } else {
-        workingPkgLineDrafts[key] = { template: STUDIO_PKG_LINE_PRESETS[0].template, presetId: STUDIO_PKG_LINE_PRESETS[0].id };
-      }
+      workingPkgLineDrafts[key] = normalizeStudioPkgLineConfig(raw);
     }
     return workingPkgLineDrafts[key];
   };
 
-  const getEffectivePreviewPkgLineTemplate = (appObj) => {
+  const getEffectivePreviewPkgLineConfig = (appObj) => {
     const appId = appObj ? String(appObj.id) : null;
     const appKey = appId ? `${STUDIO_PKG_LINE_KEY_PREFIX}::${appId}` : null;
     const globalKey = `${STUDIO_PKG_LINE_KEY_PREFIX}::global`;
@@ -23573,13 +23894,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       || workingPkgLineDrafts[globalKey]
       || savedTemplates[globalKey]
       || null;
-    if (candidate && typeof candidate === "object" && typeof candidate.template === "string" && candidate.template.trim()) {
-      return candidate.template;
-    }
-    if (typeof candidate === "string" && candidate.trim()) {
-      return candidate.trim();
-    }
-    return STUDIO_PKG_LINE_PRESETS[0].template;
+    return normalizeStudioPkgLineConfig(candidate);
+  };
+
+  const getEffectivePreviewPkgLineTemplate = (appObj) => {
+    return getEffectivePreviewPkgLineConfig(appObj).template;
   };
 
   const getActiveBlocks = () => {
@@ -24168,14 +24487,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   const buildPackagesListText = (appObj) => {
     if (!appObj) return "▸ แพ็กเกจ 30 วัน — *99 บาท*\n▸ แพ็กเกจ 90 วัน — *279 บาท*";
-    const allAppPkgs = getEditorPackagesForApp(appObj)
-      .slice()
-      .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    const allAppPkgs = getEditorPackagesForApp(appObj);
     const appPkgs = allAppPkgs.filter(p => !isPackageSaleDisabled(p));
     if (allAppPkgs.length === 0) return "• (ยังไม่มีแพ็กเกจสำหรับแอปนี้ — เพิ่มได้ในหน้าจัดการแพ็กเกจ)";
     if (appPkgs.length === 0) return "• (ปิดการขายแพ็กเกจทั้งหมดของแอปนี้อยู่ชั่วคราว)";
-    const activeTpl = getEffectivePreviewPkgLineTemplate(appObj);
-    return appPkgs.map(p => renderStudioPackageLine(appObj, p, activeTpl)).filter(Boolean).join("\n");
+    const activeCfg = getEffectivePreviewPkgLineConfig(appObj);
+    return renderStudioPackagesListWithConfig(appPkgs, appObj, activeCfg);
   };
 
   const getPreviewVariables = () => {
@@ -24474,9 +24791,13 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const appPkgs = getEditorPackagesForApp(appObj);
     const appDisplayLabel = appObj.display_name || appObj.name || "แอป";
     const appTheme = getAppTheme(appDisplayLabel, appObj.name || "");
-    const activeTplStr = getEffectivePreviewPkgLineTemplate(appObj);
+    const activePkgCfg = getEffectivePreviewPkgLineConfig(appObj);
+    const activeTplStr = activePkgCfg.template;
     const matchedPreset = STUDIO_PKG_LINE_PRESETS.find(pr => pr.template === activeTplStr) || null;
-    const activeStyleLabel = matchedPreset ? `${matchedPreset.icon} ${matchedPreset.name}` : "🎨 ปรับแต่งเอง";
+    const groupModeMiniBadge = activePkgCfg.groupMode === "by_days"
+      ? " • 📆 แยกตามวัน"
+      : (activePkgCfg.groupMode === "by_type" ? " • 🏷️ แยกตามประเภท" : "");
+    const activeStyleLabel = `${matchedPreset ? `${matchedPreset.icon} ${matchedPreset.name}` : "🎨 ปรับแต่งเอง"}${groupModeMiniBadge}`;
 
     const computeSaleSummaryHtml = () => {
       const savedOnly = appPkgs.filter(p => !p._isDraft);
@@ -24548,10 +24869,40 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const pendingBatchPkgs = appPkgs.filter(p => p._isDraft || dirtyPkgRowIds.has(String(p.id)));
     const pendingBatchCount = pendingBatchPkgs.length;
 
+    const buildLiveGroupedPreviewHtml = (cfg) => {
+      const activeList = appPkgs.filter(p => !isPackageSaleDisabled(p));
+      const listToShow = activeList.length > 0 ? activeList : [samplePkgForGallery];
+      const renderedBlock = renderStudioPackagesListWithConfig(listToShow, appObj, cfg);
+      if (!renderedBlock) return `<div class="studio-pkgtpl-preview-line">(ยังไม่มีแพ็กเกจ)</div>`;
+      const normCfg = normalizeStudioPkgLineConfig(cfg);
+      const isGrouped = normCfg.groupMode !== "none";
+      const lines = renderedBlock.split("\n");
+      return lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return `<div class="studio-pkgtpl-preview-spacer"></div>`;
+        if (/^[─·━═\- ]{5,}$/.test(trimmed)) {
+          return `<div class="studio-pkgtpl-preview-divider">${escapeHtml(trimmed)}</div>`;
+        }
+        const prevTrim = idx > 0 ? lines[idx - 1].trim() : "";
+        const isGroupHead = isGrouped && (idx === 0 || !prevTrim || /^[─·━═\- ]{5,}$/.test(prevTrim));
+        return `<div class="studio-pkgtpl-preview-line${isGroupHead ? " is-group-head" : ""}">${escapeHtml(line)}</div>`;
+      }).join("");
+    };
+
     const renderTemplateSubTabHtml = () => {
-      const previewLinesHtml = (appPkgs.filter(p => !isPackageSaleDisabled(p)).slice(0, 6)).map(p =>
-        `<div class="studio-pkgtpl-preview-line">${escapeHtml(renderStudioPackageLine(appObj, p, pkgTplDraft.template))}</div>`
-      ).join("") || `<div class="studio-pkgtpl-preview-line">${escapeHtml(renderStudioPackageLine(appObj, samplePkgForGallery, pkgTplDraft.template))}</div>`;
+      const cfg = normalizeStudioPkgLineConfig(pkgTplDraft);
+      const previewLinesHtml = buildLiveGroupedPreviewHtml(cfg);
+      const openAppPkgs = appPkgs.filter(p => !isPackageSaleDisabled(p));
+      const typeCountMap = {};
+      openAppPkgs.forEach(p => {
+        const resolvedN = resolvePackageNameTokens((p && p.name) || "", appObj, p);
+        const tk = detectStudioPackageTypeKey(resolvedN, p);
+        typeCountMap[tk] = (typeCountMap[tk] || 0) + 1;
+      });
+      const sampleGroupMeta = cfg.groupMode === "by_type"
+        ? { group_icon: "🛡️", group_label: "แบบหาร (จอไม่ชน)", duration: "แบบหาร (จอไม่ชน)", days: "", app_short: getStudioShortAppName(appObj), app_name: cleanAppDisplayName(appDisplayLabel), count: 2, min_price: Number(samplePkgForGallery.price || 45) }
+        : { group_icon: "📆", group_label: "30 วัน", duration: "30 วัน", days: 30, app_short: getStudioShortAppName(appObj), app_name: cleanAppDisplayName(appDisplayLabel), count: Math.max(1, openAppPkgs.length), min_price: Number(samplePkgForGallery.price || 25) };
+      const showTypePriorityPanel = cfg.groupMode === "by_type" || cfg.sortMode === "type_then_price" || cfg.sortMode === "days_then_type";
 
       return `
         <div class="studio-pkgtpl-studio">
@@ -24589,7 +24940,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
               `).join("")}
             </div>
 
-            <textarea id="studio-pkgtpl-textarea" class="studio-pkgtpl-textarea" rows="2" spellcheck="false" placeholder="เช่น ▸ {{app_short}} {{duration}} ({{package_base}}) — *{{price}} บาท*">${escapeHtml(pkgTplDraft.template || "")}</textarea>
+            <textarea id="studio-pkgtpl-textarea" class="studio-pkgtpl-textarea" rows="2" spellcheck="false" placeholder="เช่น ▸ {{app_short}} {{duration}} ({{package_base}}) — *{{price}} บาท*">${escapeHtml(cfg.template || "")}</textarea>
 
             <div class="studio-pkgtpl-live-box">
               <div class="studio-pkgtpl-live-head">
@@ -24597,20 +24948,158 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                   <span class="studio-chip-app-logo">${getAppLogoHtml(appDisplayLabel, "xs", appTheme)}</span>
                   <span>👁️ ผลลัพธ์จริงบน ${escapeHtml(cleanAppDisplayName(appDisplayLabel))}</span>
                 </span>
-                <span style="font-size:10px; color:#64748b;">ซิงค์ทั้งเว็บ & ส่วนขยาย Chrome</span>
+                <div style="display:inline-flex; align-items:center; gap:6px;">
+                  <span style="font-size:10px; color:#64748b;">ซิงค์ทั้งเว็บ & ส่วนขยาย</span>
+                  <button type="button" id="studio-pkgtpl-copy-preview" class="studio-pkgtpl-mini-copy-btn" title="คัดลอกชุดรายการแพ็กเกจนี้ไปทดสอบ">📋 คัดลอก</button>
+                </div>
               </div>
               <div id="studio-pkgtpl-live-lines" class="studio-pkgtpl-live-lines">${previewLinesHtml}</div>
             </div>
           </div>
 
+          <!-- Grouping & Day-Section Layout Card -->
+          <div class="studio-pkgtpl-config-card">
+            <div class="studio-pkgtpl-card-head">
+              <div class="studio-pkgtpl-card-title">📂 การจัดกลุ่มแพ็กเกจในสคริปต์ (แยกตามจำนวนวัน / ประเภท)</div>
+              <span class="studio-pkgtpl-card-hint">จัดหมวดหมู่ให้อ่านง่าย ปิดการขายไวขึ้น</span>
+            </div>
+
+            <div class="studio-pkgtpl-seg-group" role="radiogroup" aria-label="รูปแบบการจัดกลุ่มแพ็กเกจ">
+              <button type="button" class="studio-pkgtpl-seg-btn ${cfg.groupMode === "none" ? "active" : ""}" data-pkgtpl-groupmode="none">
+                <span>📋</span><span>รายการเดียว</span>
+              </button>
+              <button type="button" class="studio-pkgtpl-seg-btn ${cfg.groupMode === "by_days" ? "active" : ""}" data-pkgtpl-groupmode="by_days">
+                <span>📆</span><span>แยกตามจำนวนวัน</span>
+              </button>
+              <button type="button" class="studio-pkgtpl-seg-btn ${cfg.groupMode === "by_type" ? "active" : ""}" data-pkgtpl-groupmode="by_type">
+                <span>🏷️</span><span>แยกตามประเภท</span>
+              </button>
+            </div>
+
+            ${cfg.groupMode !== "none" ? `
+              <div class="studio-pkgtpl-subpanel">
+                <div class="studio-pkgtpl-sublabel">✨ เลือกสไตล์หัวข้อกลุ่ม (${STUDIO_PKG_GROUP_HEADER_PRESETS.length} แบบ — ปรับแต่งเองได้)</div>
+                <div class="studio-pkgtpl-grphead-grid">
+                  ${STUDIO_PKG_GROUP_HEADER_PRESETS.map(gp => {
+                    const isAct = cfg.groupHeaderTemplate.trim() === gp.template.trim();
+                    const sampleHead = renderStudioGroupHeader(gp.template, sampleGroupMeta);
+                    return `
+                      <button type="button" class="studio-pkgtpl-grphead-card ${isAct ? "active" : ""}" data-pkgtpl-grphead-preset="${escapeHtml(gp.id)}">
+                        <div class="studio-pkgtpl-grphead-top">
+                          <span>${gp.icon} ${escapeHtml(gp.name)}</span>
+                          <span class="studio-pkgtpl-preset-badge ${isAct ? "is-active" : ""}">${isAct ? "✓ ใช้อยู่" : escapeHtml(gp.badge)}</span>
+                        </div>
+                        <div class="studio-pkgtpl-grphead-sample">${escapeHtml(sampleHead)}</div>
+                      </button>
+                    `;
+                  }).join("")}
+                </div>
+
+                <div class="studio-pkgtpl-grphead-editor">
+                  <div class="studio-pkgtpl-chips-row">
+                    ${STUDIO_PKG_GROUP_HEADER_VARS.map(v => `
+                      <button type="button" class="studio-var-chip studio-var-chip-xs" style="--chip-border:${v.border}; --chip-bg:${v.bg}; --chip-color:${v.color};" data-pkgtpl-grphead-insert="${escapeHtml(v.token)}">${v.label}</button>
+                    `).join("")}
+                  </div>
+                  <input type="text" id="studio-pkgtpl-grphead-input" class="studio-pkgtpl-grphead-input" value="${escapeHtml(cfg.groupHeaderTemplate)}" placeholder="เช่น {{group_icon}} *แพ็กเกจ {{group_label}}*" autocomplete="off">
+                </div>
+
+                <div class="studio-pkgtpl-options-grid">
+                  ${cfg.groupMode === "by_days" ? `
+                    <div class="studio-pkgtpl-opt-group">
+                      <span class="studio-pkgtpl-opt-lbl">ลำดับกลุ่มวัน:</span>
+                      <div class="studio-pkgtpl-mini-pills">
+                        <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupOrder === "asc" ? "active" : ""}" data-pkgtpl-grporder="asc">⬆️ น้อย ➔ มาก</button>
+                        <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupOrder === "desc" ? "active" : ""}" data-pkgtpl-grporder="desc">⬇️ มาก ➔ น้อย</button>
+                      </div>
+                    </div>
+                  ` : ""}
+
+                  <div class="studio-pkgtpl-opt-group">
+                    <span class="studio-pkgtpl-opt-lbl">เส้นคั่นระหว่างกลุ่ม:</span>
+                    <div class="studio-pkgtpl-mini-pills">
+                      <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupDivider === "blank" ? "active" : ""}" data-pkgtpl-grpdiv="blank">เว้นบรรทัด</button>
+                      <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupDivider === "line" ? "active" : ""}" data-pkgtpl-grpdiv="line">เส้นคั่น ───</button>
+                      <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupDivider === "dots" ? "active" : ""}" data-pkgtpl-grpdiv="dots">จุด ···</button>
+                      <button type="button" class="studio-pkgtpl-mini-pill ${cfg.groupDivider === "none" ? "active" : ""}" data-pkgtpl-grpdiv="none">ชิดกัน</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="studio-pkgtpl-toggles-row">
+                  ${cfg.groupMode === "by_days" ? `
+                    <label class="studio-pkgtpl-toggle-chip ${cfg.hideRedundantDuration ? "is-on" : ""}">
+                      <input type="checkbox" id="studio-pkgtpl-hide-dup-dur" ${cfg.hideRedundantDuration ? "checked" : ""}>
+                      <span>✂️ ซ่อนจำนวนวันซ้ำในบรรทัด</span>
+                    </label>
+                  ` : ""}
+                  <label class="studio-pkgtpl-toggle-chip ${cfg.indentGroupItems ? "is-on" : ""}">
+                    <input type="checkbox" id="studio-pkgtpl-indent-items" ${cfg.indentGroupItems ? "checked" : ""}>
+                    <span>↪️ เยื้องบรรทัดแพ็กเกจใต้หัวข้อ</span>
+                  </label>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- Sorting & Custom Type Priority Card -->
+          <div class="studio-pkgtpl-config-card">
+            <div class="studio-pkgtpl-card-head">
+              <div class="studio-pkgtpl-card-title">🔀 การจัดเรียงลำดับประเภท & ราคาแพ็กเกจ</div>
+              <span class="studio-pkgtpl-card-hint">กำหนดลำดับการแสดงผลในทุกสคริปต์</span>
+            </div>
+
+            <div class="studio-pkgtpl-mini-pills is-sort-pills">
+              <button type="button" class="studio-pkgtpl-mini-pill ${cfg.sortMode === "type_then_price" ? "active" : ""}" data-pkgtpl-sortmode="type_then_price">🏷️ เรียงตามลำดับประเภท</button>
+              ${cfg.groupMode === "none" ? `<button type="button" class="studio-pkgtpl-mini-pill ${cfg.sortMode === "days_then_type" ? "active" : ""}" data-pkgtpl-sortmode="days_then_type">📅 วัน ➔ ประเภท</button>` : ""}
+              <button type="button" class="studio-pkgtpl-mini-pill ${cfg.sortMode === "price_asc" ? "active" : ""}" data-pkgtpl-sortmode="price_asc">💰 ราคาถูก ➔ แพง</button>
+              <button type="button" class="studio-pkgtpl-mini-pill ${cfg.sortMode === "price_desc" ? "active" : ""}" data-pkgtpl-sortmode="price_desc">💎 ราคาแพง ➔ ถูก</button>
+            </div>
+
+            ${showTypePriorityPanel ? `
+              <div class="studio-pkgtpl-subpanel">
+                <div class="studio-pkgtpl-type-presets-bar">
+                  <span class="studio-pkgtpl-opt-lbl">สูตรลำดับด่วน:</span>
+                  <div class="studio-pkgtpl-mini-pills">
+                    ${STUDIO_PKG_TYPE_ORDER_PRESETS.map(tp => {
+                      const isMatch = JSON.stringify(cfg.typeOrder) === JSON.stringify(tp.order);
+                      return `<button type="button" class="studio-pkgtpl-mini-pill ${isMatch ? "active" : ""}" data-pkgtpl-type-preset="${escapeHtml(tp.id)}">${escapeHtml(tp.label)}</button>`;
+                    }).join("")}
+                  </div>
+                  <button type="button" id="studio-pkgtpl-price-tiebreak" class="studio-pkgtpl-tiebreak-btn" title="สลับการเรียงราคาภายในประเภทเดียวกัน">
+                    ${cfg.priceOrder === "asc" ? "💵 ในประเภท: ถูก ➔ แพง" : "💎 ในประเภท: แพง ➔ ถูก"}
+                  </button>
+                </div>
+
+                <div class="studio-pkgtpl-type-order-list" id="studio-pkgtpl-type-order-list">
+                  ${cfg.typeOrder.map((tKey, idx) => {
+                    const meta = getStudioPackageTypeMeta(tKey);
+                    const cnt = typeCountMap[tKey] || 0;
+                    return `
+                      <div class="studio-pkgtpl-type-row ${cnt > 0 ? "has-pkgs" : ""}" data-type-key="${escapeHtml(tKey)}">
+                        <span class="studio-pkgtpl-type-rank">#${idx + 1}</span>
+                        <span class="studio-pkgtpl-type-name">${meta.icon} ${escapeHtml(meta.label)}</span>
+                        <span class="studio-pkgtpl-type-count ${cnt > 0 ? "is-hit" : ""}">${cnt > 0 ? `${cnt} แพ็กในแอปนี้` : "—"}</span>
+                        <div class="studio-pkgtpl-type-move-btns">
+                          <button type="button" class="studio-pkgtpl-move-btn" data-type-move="up" data-type-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="เลื่อนขึ้น">▲</button>
+                          <button type="button" class="studio-pkgtpl-move-btn" data-type-move="down" data-type-idx="${idx}" ${idx === cfg.typeOrder.length - 1 ? "disabled" : ""} title="เลื่อนลง">▼</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
+          </div>
+
           <!-- 10-Style Curated Preset Gallery -->
           <div class="studio-pkgtpl-gallery-head">
-            <span class="studio-pkgtpl-gallery-title">✨ แกลเลอรีเทมเพลตมืออาชีพ (${STUDIO_PKG_LINE_PRESETS.length} สไตล์ — แตะเลือกใช้ได้ทันที)</span>
+            <span class="studio-pkgtpl-gallery-title">✨ แกลเลอรีเทมเพลตบรรทัดมืออาชีพ (${STUDIO_PKG_LINE_PRESETS.length} สไตล์ — แตะเลือกใช้ได้ทันที)</span>
             <span class="studio-pkgtpl-gallery-sub">ใช้เหมือนกันได้ทุกแอป</span>
           </div>
           <div class="studio-pkgtpl-preset-grid">
             ${STUDIO_PKG_LINE_PRESETS.map(preset => {
-              const isAct = (pkgTplDraft.template || "").trim() === preset.template.trim();
+              const isAct = (cfg.template || "").trim() === preset.template.trim();
               const renderedSample = renderStudioPackageLine(appObj, samplePkgForGallery, preset.template);
               return `
                 <button type="button" class="studio-pkgtpl-preset-card ${isAct ? "active" : ""}" data-pkgtpl-preset="${escapeHtml(preset.id)}">
@@ -24775,6 +25264,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                         <span class="studio-pkg-metric-lbl">จอ</span>
                       </label>
                       <span class="studio-pkg-ppd-pill" title="ราคาเฉลี่ยต่อวัน">~${ppdStr}฿/วัน</span>
+                      ${(() => {
+                        const resolvedForType = hasTokens ? resolvedNamePreview : (pkg.name || "");
+                        const tMeta = getStudioPackageTypeMeta(detectStudioPackageTypeKey(resolvedForType, pkg));
+                        return `<span class="studio-pkg-type-pill is-${tMeta.key}" title="ประเภทสำหรับจัดกลุ่มและเรียงลำดับ: ${escapeHtml(tMeta.label)}">${tMeta.icon} ${escapeHtml(tMeta.shortLabel)}</span>`;
+                      })()}
                     </div>
 
                     <div class="studio-pkg-row-actions">
@@ -24858,20 +25352,25 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
       const tplTextarea = pkgsContainerEl.querySelector("#studio-pkgtpl-textarea");
       const liveLinesBox = pkgsContainerEl.querySelector("#studio-pkgtpl-live-lines");
-      const syncPkgTplLive = (nextTemplate, matchedId = "") => {
+      const grpHeadInput = pkgsContainerEl.querySelector("#studio-pkgtpl-grphead-input");
+
+      const updatePkgCfgDraft = (patch, fullRerender = false) => {
         const key = getTemplateKey("packages_manager", effPkgScope);
-        workingPkgLineDrafts[key] = { template: nextTemplate, presetId: matchedId };
+        const current = normalizeStudioPkgLineConfig(workingPkgLineDrafts[key] || pkgTplDraft);
+        const nextCfg = normalizeStudioPkgLineConfig({ ...current, ...patch });
+        workingPkgLineDrafts[key] = nextCfg;
         markActiveDirty("packages_manager", effPkgScope);
+        if (fullRerender) {
+          renderPackagesEditor();
+          renderPreview();
+          return nextCfg;
+        }
         if (liveLinesBox) {
-          const activeList = appPkgs.filter(p => !isPackageSaleDisabled(p)).slice(0, 6);
-          const listToShow = activeList.length > 0 ? activeList : [samplePkgForGallery];
-          liveLinesBox.innerHTML = listToShow.map(p =>
-            `<div class="studio-pkgtpl-preview-line">${escapeHtml(renderStudioPackageLine(appObj, p, nextTemplate))}</div>`
-          ).join("");
+          liveLinesBox.innerHTML = buildLiveGroupedPreviewHtml(nextCfg);
         }
         pkgsContainerEl.querySelectorAll("[data-pkgtpl-preset]").forEach(card => {
           const pr = STUDIO_PKG_LINE_PRESETS.find(x => x.id === card.dataset.pkgtplPreset);
-          const isMatch = Boolean(pr && pr.template.trim() === nextTemplate.trim());
+          const isMatch = Boolean(pr && pr.template.trim() === nextCfg.template.trim());
           card.classList.toggle("active", isMatch);
           const bdg = card.querySelector(".studio-pkgtpl-preset-badge");
           if (bdg && pr) {
@@ -24879,14 +25378,25 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             bdg.textContent = isMatch ? "✓ ใช้งานอยู่" : pr.badge;
           }
         });
+        pkgsContainerEl.querySelectorAll("[data-pkgtpl-grphead-preset]").forEach(card => {
+          const gp = STUDIO_PKG_GROUP_HEADER_PRESETS.find(x => x.id === card.dataset.pkgtplGrpheadPreset);
+          const isMatch = Boolean(gp && gp.template.trim() === nextCfg.groupHeaderTemplate.trim());
+          card.classList.toggle("active", isMatch);
+          const bdg = card.querySelector(".studio-pkgtpl-preset-badge");
+          if (bdg && gp) {
+            bdg.classList.toggle("is-active", isMatch);
+            bdg.textContent = isMatch ? "✓ ใช้อยู่" : gp.badge;
+          }
+        });
         renderPreview();
+        return nextCfg;
       };
 
       if (tplTextarea) {
         tplTextarea.addEventListener("input", () => {
           const val = tplTextarea.value;
           const m = STUDIO_PKG_LINE_PRESETS.find(x => x.template.trim() === val.trim());
-          syncPkgTplLive(val, m ? m.id : "");
+          updatePkgCfgDraft({ template: val, presetId: m ? m.id : "" }, false);
         });
       }
 
@@ -24897,13 +25407,128 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         });
       });
 
+      pkgsContainerEl.querySelector("#studio-pkgtpl-copy-preview")?.addEventListener("click", async () => {
+        haptic();
+        const activeList = appPkgs.filter(p => !isPackageSaleDisabled(p));
+        const listToShow = activeList.length > 0 ? activeList : [samplePkgForGallery];
+        const txt = renderStudioPackagesListWithConfig(listToShow, appObj, getActivePkgLineDraft(effPkgScope));
+        if (!txt) return;
+        try {
+          await navigator.clipboard.writeText(txt);
+          showToast("📋 คัดลอกชุดรายการแพ็กเกจแล้ว!");
+        } catch (_) {
+          showToast("⚠️ คัดลอกไม่สำเร็จ กรุณาลองใหม่");
+        }
+      });
+
+      // Grouping Mode Switch
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-groupmode]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          const mode = btn.dataset.pkgtplGroupmode || "none";
+          const cur = getActivePkgLineDraft(effPkgScope);
+          const nextSort = (mode !== "none" && cur.sortMode === "days_then_type") ? "type_then_price" : cur.sortMode;
+          updatePkgCfgDraft({ groupMode: mode, sortMode: nextSort }, true);
+        });
+      });
+
+      // Group Header Presets & Custom Input
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-grphead-preset]").forEach(card => {
+        card.addEventListener("click", () => {
+          haptic();
+          const gp = STUDIO_PKG_GROUP_HEADER_PRESETS.find(x => x.id === card.dataset.pkgtplGrpheadPreset);
+          if (!gp) return;
+          if (grpHeadInput) grpHeadInput.value = gp.template;
+          updatePkgCfgDraft({ groupHeaderTemplate: gp.template, groupHeaderPreset: gp.id }, false);
+        });
+      });
+
+      if (grpHeadInput) {
+        grpHeadInput.addEventListener("input", () => {
+          const val = grpHeadInput.value;
+          const m = STUDIO_PKG_GROUP_HEADER_PRESETS.find(x => x.template.trim() === val.trim());
+          updatePkgCfgDraft({ groupHeaderTemplate: val, groupHeaderPreset: m ? m.id : "" }, false);
+        });
+      }
+
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-grphead-insert]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          if (grpHeadInput) insertAtInputCursor(grpHeadInput, btn.dataset.pkgtplGrpheadInsert || "");
+        });
+      });
+
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-grporder]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          updatePkgCfgDraft({ groupOrder: btn.dataset.pkgtplGrporder || "asc" }, true);
+        });
+      });
+
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-grpdiv]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          updatePkgCfgDraft({ groupDivider: btn.dataset.pkgtplGrpdiv || "blank" }, true);
+        });
+      });
+
+      pkgsContainerEl.querySelector("#studio-pkgtpl-hide-dup-dur")?.addEventListener("change", (e) => {
+        haptic();
+        updatePkgCfgDraft({ hideRedundantDuration: Boolean(e.target.checked) }, true);
+      });
+
+      pkgsContainerEl.querySelector("#studio-pkgtpl-indent-items")?.addEventListener("change", (e) => {
+        haptic();
+        updatePkgCfgDraft({ indentGroupItems: Boolean(e.target.checked) }, true);
+      });
+
+      // Sort Mode & Custom Type Priority Reordering
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-sortmode]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          updatePkgCfgDraft({ sortMode: btn.dataset.pkgtplSortmode || "type_then_price" }, true);
+        });
+      });
+
+      pkgsContainerEl.querySelectorAll("[data-pkgtpl-type-preset]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          const tp = STUDIO_PKG_TYPE_ORDER_PRESETS.find(x => x.id === btn.dataset.pkgtplTypePreset);
+          if (!tp) return;
+          updatePkgCfgDraft({ typeOrder: tp.order.slice() }, true);
+          showToast(`🔀 เปลี่ยนลำดับประเภทเป็น "${tp.label}" แล้ว`);
+        });
+      });
+
+      pkgsContainerEl.querySelector("#studio-pkgtpl-price-tiebreak")?.addEventListener("click", () => {
+        haptic();
+        const cur = getActivePkgLineDraft(effPkgScope);
+        updatePkgCfgDraft({ priceOrder: cur.priceOrder === "asc" ? "desc" : "asc" }, true);
+      });
+
+      pkgsContainerEl.querySelectorAll("[data-type-move]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          haptic();
+          const dir = btn.dataset.typeMove;
+          const idx = parseInt(btn.dataset.typeIdx || "-1", 10);
+          const cur = normalizeStudioPkgLineConfig(getActivePkgLineDraft(effPkgScope));
+          const arr = cur.typeOrder.slice();
+          const targetIdx = dir === "up" ? idx - 1 : idx + 1;
+          if (idx < 0 || targetIdx < 0 || targetIdx >= arr.length) return;
+          const tmp = arr[idx];
+          arr[idx] = arr[targetIdx];
+          arr[targetIdx] = tmp;
+          updatePkgCfgDraft({ typeOrder: arr }, true);
+        });
+      });
+
       pkgsContainerEl.querySelectorAll("[data-pkgtpl-preset]").forEach(card => {
         card.addEventListener("click", () => {
           haptic();
           const pr = STUDIO_PKG_LINE_PRESETS.find(x => x.id === card.dataset.pkgtplPreset);
           if (!pr) return;
           if (tplTextarea) tplTextarea.value = pr.template;
-          syncPkgTplLive(pr.template, pr.id);
+          updatePkgCfgDraft({ template: pr.template, presetId: pr.id }, false);
           showToast(`✨ เลือกสไตล์ "${pr.name}" แล้ว — กด 💾 บันทึกเทมเพลตเพื่อซิงค์ลง D1`);
         });
       });
