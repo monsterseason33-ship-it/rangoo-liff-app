@@ -67,6 +67,8 @@ let bindingAppFilter = "all"; // "all" | canonical app key (e.g. "netflix", "dis
 let bindingDateTarget = "master"; // "master" | "customer"
 let bindingDateMode = "none"; // "none" | "exact" | "today" | "tomorrow" | "3days" | "7days"
 let bindingDateExactKey = ""; // "YYYY-MM-DD" in local timezone when bindingDateMode === "exact"
+let bindingDateFallbackScope = "all_greater"; // "all_greater" | "nearest_only"
+let lastBindingDateFallbackMeta = null;
 let bindingSortMode = "default"; // "default" | "cust-exp-asc" | "master-exp-asc" | "newest" | "oldest"
 let bindingDateBarExpanded = false;
 let lastRenderedFilteredBindings = [];
@@ -7863,9 +7865,81 @@ function formatDateKeyThaiShort(dateKey) {
   return formatDateThaiShort(new Date(parts[0], parts[1] - 1, parts[2]));
 }
 
+function getBindingDateTargetKey(b) {
+  if (!b) return "";
+  return bindingDateTarget === "master" ? (b._masterExpiryKey || "") : (b._custExpiryKey || "");
+}
+
+function getBindingDateFilterThresholdKey(now = new Date()) {
+  if (bindingDateMode === "none") return "";
+  if (bindingDateMode === "exact") return bindingDateExactKey || "";
+  if (bindingDateMode === "today") return toLocalDateKey(now);
+  if (bindingDateMode === "tomorrow") {
+    const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    return toLocalDateKey(tm);
+  }
+  if (bindingDateMode === "3days" || bindingDateMode === "7days") {
+    const span = bindingDateMode === "3days" ? 3 : 7;
+    const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + span);
+    return toLocalDateKey(endDate);
+  }
+  return "";
+}
+
+function diffDateKeysInDays(laterKey, earlierKey) {
+  if (!laterKey || !earlierKey) return 0;
+  const p1 = String(earlierKey).split("-").map(Number);
+  const p2 = String(laterKey).split("-").map(Number);
+  if (p1.length !== 3 || p2.length !== 3) return 0;
+  const utc1 = Date.UTC(p1[0], p1[1] - 1, p1[2]);
+  const utc2 = Date.UTC(p2[0], p2[1] - 1, p2[2]);
+  return Math.round((utc2 - utc1) / 86400000);
+}
+
+function findNearestGreaterDateFallback(baseBindings, now = new Date()) {
+  if (bindingDateMode === "none" || !Array.isArray(baseBindings) || baseBindings.length === 0) {
+    return null;
+  }
+  const thresholdKey = getBindingDateFilterThresholdKey(now);
+  if (!thresholdKey) return null;
+
+  const greaterItems = [];
+  let nearestDateKey = "";
+  const distinctDates = new Set();
+
+  baseBindings.forEach(b => {
+    const key = getBindingDateTargetKey(b);
+    if (!key || key <= thresholdKey) return;
+    greaterItems.push(b);
+    distinctDates.add(key);
+    if (!nearestDateKey || key < nearestDateKey) {
+      nearestDateKey = key;
+    }
+  });
+
+  if (greaterItems.length === 0 || !nearestDateKey) {
+    return null;
+  }
+
+  const nearestItems = greaterItems.filter(b => getBindingDateTargetKey(b) === nearestDateKey);
+  const nearestDiffDays = Math.max(1, diffDateKeysInDays(nearestDateKey, thresholdKey));
+
+  return {
+    active: true,
+    thresholdDateKey: thresholdKey,
+    nearestDateKey,
+    nearestDiffDays,
+    nearestCount: nearestItems.length,
+    totalGreaterCount: greaterItems.length,
+    distinctDateCount: distinctDates.size,
+    greaterItems,
+    nearestItems
+  };
+}
+
 function doesBindingMatchDateFilter(b, now = new Date()) {
   if (bindingDateMode === "none") return true;
-  const key = bindingDateTarget === "master" ? b._masterExpiryKey : b._custExpiryKey;
+  const key = getBindingDateTargetKey(b);
   if (!key) return false;
 
   if (bindingDateMode === "exact") {
@@ -8053,6 +8127,8 @@ function resetAllBindingFilters() {
   bindingFilter = "all";
   bindingDateMode = "none";
   bindingDateExactKey = "";
+  bindingDateFallbackScope = "all_greater";
+  lastBindingDateFallbackMeta = null;
   bindingSortMode = "default";
   bindingSearchQuery = "";
   activeSearchCategory = "all";
@@ -8101,7 +8177,12 @@ function copyFilteredBindingsSummary() {
   }
   if (bindingDateMode !== "none") {
     const targetTxt = bindingDateTarget === "master" ? "หลักหมดอายุ" : "ลูกค้าหมดอายุ";
-    filterParts.push(`${targetTxt}: ${getBindingDateShortLabel()}`);
+    if (lastBindingDateFallbackMeta && lastBindingDateFallbackMeta.active) {
+      const scopeTxt = lastBindingDateFallbackMeta.scope === "nearest_only" ? "เฉพาะวันใกล้สุด" : "เรียงใกล้เคียงมากกว่า";
+      filterParts.push(`${targetTxt}: ${getBindingDateShortLabel()} (ไม่พบตรงวัน → ${scopeTxt} เริ่ม ${formatDateKeyThaiShort(lastBindingDateFallbackMeta.nearestDateKey)} +${lastBindingDateFallbackMeta.nearestDiffDays} วัน)`);
+    } else {
+      filterParts.push(`${targetTxt}: ${getBindingDateShortLabel()}`);
+    }
   }
   if (bindingSearchQuery && bindingSearchQuery.trim()) {
     filterParts.push(`ค้นหา "${bindingSearchQuery.trim()}"`);
@@ -8183,6 +8264,7 @@ function copyFilteredBindingsSummary() {
 
 function setBindingDateTarget(target) {
   bindingDateTarget = target === "customer" ? "customer" : "master";
+  bindingDateFallbackScope = "all_greater";
   bindingsRenderLimit = 50;
   syncBindingDateFilterUI();
   renderBindingAppFilterChips();
@@ -8194,6 +8276,7 @@ function setBindingDateTarget(target) {
 function setBindingDateFilter(mode, exactKey = "") {
   bindingDateMode = mode || "none";
   bindingDateExactKey = mode === "exact" ? (exactKey || "") : "";
+  bindingDateFallbackScope = "all_greater";
   bindingsRenderLimit = 50;
   syncBindingDateFilterUI();
   renderBindingAppFilterChips();
@@ -8204,6 +8287,7 @@ function setBindingDateFilter(mode, exactKey = "") {
 
 function setBindingAppFilter(appKey) {
   bindingAppFilter = appKey || "all";
+  bindingDateFallbackScope = "all_greater";
   bindingsRenderLimit = 50;
   updateBindingMetrics();
   renderBindingAppFilterChips();
@@ -8285,6 +8369,7 @@ function renderBindingAppFilterChips() {
 
 function setBindingFilter(filterKey) {
   bindingFilter = filterKey;
+  bindingDateFallbackScope = "all_greater";
   bindingsRenderLimit = 50;
 
   // Sync interactive metric cards
@@ -9289,36 +9374,82 @@ function renderBindingsFeed() {
   const query = bindingSearchQuery.trim().toLowerCase();
   const bindingFacetCounts = { all: 0, id: 0, email: 0, password: 0, pin: 0, customer: 0, app: 0 };
 
-  const filtered = rawBindings.filter(b => {
+  const appAndStatusPool = rawBindings.filter(b => {
     // 0. App Filter
     if (bindingAppFilter !== "all" && b._appKey !== bindingAppFilter) {
       return false;
     }
-
     // 1. Status Filter (Enhanced Expiry Tracker)
     if (!doesBindingMatchStatusFilter(b, bindingFilter, now)) {
       return false;
     }
-
-    // 1.5 Expiry Date Filter (Master Account / Customer Expiry)
-    if (!doesBindingMatchDateFilter(b, now)) {
-      return false;
-    }
-
-    // 2. Categorized Query Search (supports ID จอ, อีเมล, รหัสผ่าน, PIN, ลูกค้า, แอป/อื่นๆ)
-    if (!query) return true;
-    const flags = getBindingMatchFlags(b, query);
-    if (flags.any) {
-      bindingFacetCounts.all++;
-      if (flags.id) bindingFacetCounts.id++;
-      if (flags.email) bindingFacetCounts.email++;
-      if (flags.password) bindingFacetCounts.password++;
-      if (flags.pin) bindingFacetCounts.pin++;
-      if (flags.customer) bindingFacetCounts.customer++;
-      if (flags.app) bindingFacetCounts.app++;
-    }
-    return Boolean(flags[activeSearchCategory]);
+    return true;
   });
+
+  const applyQueryWithFacets = (pool, recordFacets = true) => {
+    if (!query) return pool.slice();
+    const out = [];
+    pool.forEach(b => {
+      const flags = getBindingMatchFlags(b, query);
+      if (flags.any && recordFacets) {
+        bindingFacetCounts.all++;
+        if (flags.id) bindingFacetCounts.id++;
+        if (flags.email) bindingFacetCounts.email++;
+        if (flags.password) bindingFacetCounts.password++;
+        if (flags.pin) bindingFacetCounts.pin++;
+        if (flags.customer) bindingFacetCounts.customer++;
+        if (flags.app) bindingFacetCounts.app++;
+      }
+      if (flags[activeSearchCategory]) {
+        out.push(b);
+      }
+    });
+    return out;
+  };
+
+  // 1.5 Expiry Date Filter (Exact/Preset first; if 0 matches, fallback to nearest greater expiry dates!)
+  const exactDatePool = bindingDateMode === "none"
+    ? appAndStatusPool
+    : appAndStatusPool.filter(b => doesBindingMatchDateFilter(b, now));
+
+  let filtered = applyQueryWithFacets(exactDatePool, true);
+  let fallbackMeta = null;
+
+  if (bindingDateMode !== "none" && filtered.length === 0) {
+    // Check candidates without date filter (still honoring app, status & search query)
+    const queryMatchedAnyDate = query
+      ? appAndStatusPool.filter(b => Boolean(getBindingMatchFlags(b, query)[activeSearchCategory]))
+      : appAndStatusPool;
+    const fb = findNearestGreaterDateFallback(queryMatchedAnyDate, now);
+    if (fb && fb.active) {
+      const scope = (bindingDateFallbackScope === "nearest_only" && fb.distinctDateCount > 1)
+        ? "nearest_only"
+        : "all_greater";
+      filtered = scope === "nearest_only" ? fb.nearestItems.slice() : fb.greaterItems.slice();
+      fallbackMeta = {
+        active: true,
+        thresholdDateKey: fb.thresholdDateKey,
+        nearestDateKey: fb.nearestDateKey,
+        nearestDiffDays: fb.nearestDiffDays,
+        nearestCount: fb.nearestCount,
+        totalGreaterCount: fb.totalGreaterCount,
+        distinctDateCount: fb.distinctDateCount,
+        scope
+      };
+      if (query) {
+        // Refresh search facet counts against the active fallback date pool
+        Object.keys(bindingFacetCounts).forEach(k => { bindingFacetCounts[k] = 0; });
+        const fallbackAllDatePool = appAndStatusPool.filter(b => {
+          const k = getBindingDateTargetKey(b);
+          return Boolean(k) && k > fb.thresholdDateKey && (scope !== "nearest_only" || k === fb.nearestDateKey);
+        });
+        applyQueryWithFacets(fallbackAllDatePool, true);
+      }
+    }
+  }
+
+  const isNearestFallback = Boolean(fallbackMeta && fallbackMeta.active);
+  lastBindingDateFallbackMeta = fallbackMeta;
 
   if (currentView === "bindings") {
     renderSearchFacetsBar(query, bindingFacetCounts);
@@ -9336,9 +9467,15 @@ function renderBindingsFeed() {
   if (dateResultPill) {
     if (bindingDateMode !== "none") {
       dateResultPill.style.display = "inline-flex";
-      dateResultPill.textContent = `พบ ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก`;
+      dateResultPill.classList.toggle("is-nearest-fallback", isNearestFallback);
+      if (isNearestFallback) {
+        dateResultPill.textContent = `ใกล้เคียง >${getBindingDateShortLabel()}: เริ่ม ${formatDateKeyThaiShort(fallbackMeta.nearestDateKey)} (+${fallbackMeta.nearestDiffDays} วัน) • ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก`;
+      } else {
+        dateResultPill.textContent = `พบ ${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก`;
+      }
     } else {
       dateResultPill.style.display = "none";
+      dateResultPill.classList.remove("is-nearest-fallback");
       dateResultPill.textContent = "";
     }
   }
@@ -9375,7 +9512,7 @@ function renderBindingsFeed() {
     return b.created_at ? (new Date(b.created_at).getTime() || 0) : 0;
   };
 
-  // Sort logic: Honor explicit user sort mode first, else automatic smart priority
+  // Sort logic: Honor explicit user sort mode first; in nearest-greater fallback default to closest greater date ascending!
   if (bindingSortMode === "cust-exp-asc") {
     filtered.sort((a, b) => {
       const diff = getCustExpSortMs(a) - getCustExpSortMs(b);
@@ -9396,6 +9533,25 @@ function renderBindingsFeed() {
     filtered.sort((a, b) => getCreatedSortMs(b) - getCreatedSortMs(a));
   } else if (bindingSortMode === "oldest") {
     filtered.sort((a, b) => getCreatedSortMs(a) - getCreatedSortMs(b));
+  } else if (isNearestFallback) {
+    filtered.sort((a, b) => {
+      const kA = getBindingDateTargetKey(a) || "9999-99-99";
+      const kB = getBindingDateTargetKey(b) || "9999-99-99";
+      if (kA !== kB) return kA.localeCompare(kB);
+      const primaryDiff = bindingDateTarget === "master"
+        ? (getMasterExpSortMs(a) - getMasterExpSortMs(b))
+        : (getCustExpSortMs(a) - getCustExpSortMs(b));
+      if (primaryDiff !== 0) return primaryDiff;
+      if (query) {
+        const scoreDiff = getBindingSearchRelevance(b) - getBindingSearchRelevance(a);
+        if (scoreDiff !== 0) return scoreDiff;
+      }
+      const secondaryDiff = bindingDateTarget === "master"
+        ? (getCustExpSortMs(a) - getCustExpSortMs(b))
+        : (getMasterExpSortMs(a) - getMasterExpSortMs(b));
+      if (secondaryDiff !== 0) return secondaryDiff;
+      return getCreatedSortMs(b) - getCreatedSortMs(a);
+    });
   } else if (query && filtered.length > 1) {
     filtered.sort((a, b) => {
       const scoreDiff = getBindingSearchRelevance(b) - getBindingSearchRelevance(a);
@@ -9432,6 +9588,7 @@ function renderBindingsFeed() {
   const summaryStrip = document.getElementById("binding-active-summary-strip");
   const summaryText = document.getElementById("binding-active-summary-text");
   if (summaryStrip && summaryText) {
+    summaryStrip.classList.toggle("is-nearest-fallback", isNearestFallback);
     if (hasAnyActiveBindingFilter()) {
       const tags = [];
       if (bindingAppFilter !== "all") tags.push(getCanonicalAppDisplayLabel(bindingAppFilter));
@@ -9441,7 +9598,11 @@ function renderBindingsFeed() {
       }
       if (query) tags.push(`"${bindingSearchQuery.trim()}"`);
       const filterDesc = tags.length > 0 ? `${tags.join(" · ")} — ` : "";
-      summaryText.textContent = `🎯 ${filterDesc}พบ ${filtered.length.toLocaleString()} สิทธิ์ (${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก)`;
+      if (isNearestFallback) {
+        summaryText.textContent = `📌 ${filterDesc}ไม่พบตรงวัน → แสดงใกล้เคียงมากกว่า เริ่ม ${formatDateKeyThaiShort(fallbackMeta.nearestDateKey)} (+${fallbackMeta.nearestDiffDays} วัน) • พบ ${filtered.length.toLocaleString()} สิทธิ์ (${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก)`;
+      } else {
+        summaryText.textContent = `🎯 ${filterDesc}พบ ${filtered.length.toLocaleString()} สิทธิ์ (${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก)`;
+      }
       summaryStrip.style.display = "flex";
     } else {
       summaryStrip.style.display = "none";
@@ -9450,14 +9611,14 @@ function renderBindingsFeed() {
   }
   updateResetAllBindingFiltersUI();
 
-  // 1-Click Batch Unlink Banner Management
+  // 1-Click Batch Unlink Banner Management (disabled in nearest-date fallback mode to prevent accidental unlinking of future dates)
   const batchBanner = document.getElementById("batch-unlink-expired-banner");
   const batchTitle = document.getElementById("batch-unlink-title");
   const batchCount = document.getElementById("batch-unlink-count");
   const batchIcon = document.getElementById("batch-unlink-icon");
   const batchBtn = document.getElementById("btn-batch-unlink-expired");
 
-  const isBatchEligible = (bindingFilter === "expired" || bindingFilter === "cust-expired-master-active") && filtered.length > 0;
+  const isBatchEligible = !isNearestFallback && (bindingFilter === "expired" || bindingFilter === "cust-expired-master-active") && filtered.length > 0;
 
   if (batchBanner) {
     if (isBatchEligible) {
@@ -9487,7 +9648,7 @@ function renderBindingsFeed() {
         <div class="empty-icon">🔍</div>
         <div class="empty-title">ไม่พบข้อมูลการผูกสิทธิ์${activeAppLbl ? ` ของ ${escapeHtml(activeAppLbl)}` : ''}${activeDateLbl ? ` (${escapeHtml(activeDateLbl)})` : ''}</div>
         <div style="font-size: 11px; color: var(--text-dim); margin-top: 6px;">
-          ลองเปลี่ยนตัวกรองด้านบน หรือค้นหาด้วยชื่อลูกค้า, ID จอ เช่น #153, อีเมล หรือวันที่ เช่น 5 ธ.ค.
+          ${bindingDateMode !== "none" ? "ไม่พบทั้งรายการที่ตรงวันและรายการที่มีวันหมดอายุมากกว่าวันที่เลือก — " : ""}ลองเปลี่ยนตัวกรองด้านบน หรือค้นหาด้วยชื่อลูกค้า, ID จอ เช่น #153, อีเมล หรือวันที่ เช่น 5 ธ.ค.
         </div>
         <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px;">
           ${bindingDateMode !== "none" ? `<button type="button" id="btn-empty-reset-bind-date" class="prem-btn prem-btn-secondary" style="width: auto; padding: 6px 14px; font-size: 11.5px;">📅 ล้างตัวกรองวันที่</button>` : ''}
@@ -9532,7 +9693,112 @@ function renderBindingsFeed() {
 
   const fragment = document.createDocumentFragment();
 
+  // Nearest-Greater Expiry Date Fallback Hero Banner & Per-Date Group Stats
+  const fallbackDateStatsMap = new Map();
+  const showFallbackDateDividers = Boolean(
+    isNearestFallback &&
+    (bindingSortMode === "default" ||
+      (bindingDateTarget === "master" && bindingSortMode === "master-exp-asc") ||
+      (bindingDateTarget === "customer" && bindingSortMode === "cust-exp-asc"))
+  );
+
+  if (isNearestFallback && fallbackMeta) {
+    filtered.forEach(b => {
+      const dk = getBindingDateTargetKey(b) || "";
+      if (!dk) return;
+      if (!fallbackDateStatsMap.has(dk)) {
+        fallbackDateStatsMap.set(dk, { count: 0, masters: new Set() });
+      }
+      const st = fallbackDateStatsMap.get(dk);
+      st.count++;
+      const mk = b._masterEmailKey || (b.account_id ? `acc_${b.account_id}` : `b_${b.id}`);
+      if (mk) st.masters.add(mk);
+    });
+
+    const targetLblFull = bindingDateTarget === "master" ? "บัญชีหลักหมดอายุ" : "ลูกค้าหมดอายุ";
+    const selectedDateDisplay = bindingDateMode === "exact"
+      ? formatDateKeyThaiShort(fallbackMeta.thresholdDateKey)
+      : `${getBindingDateShortLabel()} (${formatDateKeyThaiShort(fallbackMeta.thresholdDateKey)})`;
+    const nearestDateDisplay = formatDateKeyThaiShort(fallbackMeta.nearestDateKey);
+
+    const fbBanner = document.createElement("div");
+    fbBanner.id = "binding-nearest-date-fallback-banner";
+    fbBanner.className = "binding-nearest-fallback-banner";
+    fbBanner.innerHTML = `
+      <div class="bnf-head">
+        <div class="bnf-icon" aria-hidden="true">📅</div>
+        <div class="bnf-text">
+          <div class="bnf-title">ไม่พบ${escapeHtml(targetLblFull)}ตรงวันที่ ${escapeHtml(selectedDateDisplay)} — แสดงวันหมดอายุที่ใกล้เคียงมากกว่าแทน</div>
+          <div class="bnf-sub">
+            <span class="bnf-nearest-pill">✨ ใกล้สุด: ${escapeHtml(nearestDateDisplay)} (+${fallbackMeta.nearestDiffDays} วัน • ${fallbackMeta.nearestCount.toLocaleString()} สิทธิ์)</span>
+            <span class="bnf-total-note">เรียงจากวันหมดอายุใกล้เคียงที่สุดขึ้นก่อน (${filtered.length.toLocaleString()} สิทธิ์ • ${uniqueMastersSet.size.toLocaleString()} บัญชีหลัก)</span>
+          </div>
+        </div>
+      </div>
+      <div class="bnf-actions">
+        ${fallbackMeta.distinctDateCount > 1 ? `
+          <button type="button" class="bnf-scope-btn ${fallbackMeta.scope === 'all_greater' ? 'active' : ''}" data-fb-scope="all_greater">
+            <span>📅 เรียงใกล้เคียงทั้งหมด</span>
+            <span class="bnf-cnt">${fallbackMeta.totalGreaterCount.toLocaleString()}</span>
+          </button>
+          <button type="button" class="bnf-scope-btn ${fallbackMeta.scope === 'nearest_only' ? 'active' : ''}" data-fb-scope="nearest_only">
+            <span>🎯 เฉพาะวันใกล้สุด (${escapeHtml(nearestDateDisplay)})</span>
+            <span class="bnf-cnt">${fallbackMeta.nearestCount.toLocaleString()}</span>
+          </button>
+        ` : ''}
+        <button type="button" class="bnf-jump-btn" id="btn-fallback-jump-nearest" title="ตั้งตัวกรองวันที่เป็น ${escapeHtml(nearestDateDisplay)} โดยตรง">
+          <span>⏭️ เลือกวันที่ ${escapeHtml(nearestDateDisplay)}</span>
+        </button>
+      </div>
+    `;
+
+    fbBanner.querySelectorAll(".bnf-scope-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const nextScope = btn.dataset.fbScope;
+        if (!nextScope || nextScope === bindingDateFallbackScope) return;
+        haptic();
+        bindingDateFallbackScope = nextScope;
+        bindingsRenderLimit = 50;
+        renderBindingsFeed();
+      });
+    });
+
+    const jumpNearestBtn = fbBanner.querySelector("#btn-fallback-jump-nearest");
+    if (jumpNearestBtn) {
+      jumpNearestBtn.addEventListener("click", () => {
+        haptic();
+        setBindingDateFilter("exact", fallbackMeta.nearestDateKey);
+      });
+    }
+
+    fragment.appendChild(fbBanner);
+  }
+
+  let lastFallbackDateDividerKey = "";
+
   groups.forEach(g => {
+    if (showFallbackDateDividers && fallbackMeta && g.items.length > 0) {
+      const grpDateKey = getBindingDateTargetKey(g.items[0]);
+      if (grpDateKey && grpDateKey !== lastFallbackDateDividerKey) {
+        lastFallbackDateDividerKey = grpDateKey;
+        const dDiff = Math.max(1, diffDateKeysInDays(grpDateKey, fallbackMeta.thresholdDateKey));
+        const dStat = fallbackDateStatsMap.get(grpDateKey);
+        const isClosestDate = grpDateKey === fallbackMeta.nearestDateKey;
+        const targetShortLbl = bindingDateTarget === "master" ? "หลักหมด" : "ลูกค้าหมด";
+        const divider = document.createElement("div");
+        divider.className = `binding-fallback-date-divider ${isClosestDate ? 'is-closest' : ''}`;
+        divider.innerHTML = `
+          <div class="bfdd-left">
+            ${isClosestDate ? `<span class="bfdd-closest-tag">✨ ใกล้เคียงที่สุด</span>` : `<span class="bfdd-cal-ico">📅</span>`}
+            <span class="bfdd-date-text">${escapeHtml(targetShortLbl)} ${escapeHtml(formatDateKeyThaiShort(grpDateKey))}</span>
+            <span class="bfdd-diff-pill">+${dDiff} วัน</span>
+          </div>
+          ${dStat ? `<span class="bfdd-count">${dStat.count.toLocaleString()} สิทธิ์ • ${dStat.masters.size.toLocaleString()} บัญชีหลัก</span>` : ''}
+        `;
+        fragment.appendChild(divider);
+      }
+    }
+
     if (g.items.length > 1) {
       // 👥 Multiple customers sharing the exact same profile in this feed view
       const firstB = g.items[0];
@@ -12772,16 +13038,23 @@ function getRenewalReminderScript(b) {
     }
   }
 
-  // Check if user customized Renewal script in Script Studio
+  // Check if user customized Expired / Renewal script in Script Studio
   const renewalAppObj = (rawApps || []).find(a =>
     (linkedAcc && a.id === linkedAcc.app_id) ||
     (a.name || "").toLowerCase() === (b.app_name || "").toLowerCase() ||
     (a.display_name || "").toLowerCase() === (b.app_name || "").toLowerCase()
   );
-  const studioRenewal = renderStudioTemplateIfCustomized("renewal", renewalAppObj ? renewalAppObj.id : (linkedAcc ? linkedAcc.app_id : null), {
+  const renewalPkgObj = (rawPackages || []).find(p =>
+    (linkedAcc && linkedAcc.package_id && String(p.id) === String(linkedAcc.package_id)) ||
+    (b.package_name && p.name === b.package_name)
+  ) || null;
+  const isAlreadyExpiredBind = Boolean(expDate && ((expDate.getTime() - now.getTime()) < 0));
+  const renewalStudioVars = {
     app_name: (b.app_name || "").toUpperCase(),
     package_name: b.package_name || "แพ็กเกจพรีเมียม",
-    package_id: (linkedAcc && linkedAcc.package_id) || "",
+    package_id: (linkedAcc && linkedAcc.package_id) || (renewalPkgObj ? renewalPkgObj.id : ""),
+    price: String((renewalPkgObj && renewalPkgObj.price != null) ? renewalPkgObj.price : (b.price_paid != null ? b.price_paid : "")),
+    days: String((renewalPkgObj && renewalPkgObj.days) || b.days || ""),
     display_id: (details.displayId || "-").toString().replace(/^#/, ""),
     customer_name: b.customer_name || "ลูกค้า",
     email: details.email || "-",
@@ -12791,7 +13064,11 @@ function getRenewalReminderScript(b) {
     device: details.deviceType || "มือถือ / PC",
     expiry_date: `${expStr} (${timeContext})`,
     otp_link: (linkedAcc && linkedAcc.cookie_data) || ""
-  });
+  };
+  const renewalAppId = renewalAppObj ? renewalAppObj.id : (linkedAcc ? linkedAcc.app_id : null);
+  const studioRenewal = isAlreadyExpiredBind
+    ? (renderStudioTemplateIfCustomized("expired", renewalAppId, renewalStudioVars) || renderStudioTemplateIfCustomized("renewal", renewalAppId, renewalStudioVars))
+    : renderStudioTemplateIfCustomized("renewal", renewalAppId, renewalStudioVars);
   if (studioRenewal) return studioRenewal;
 
   let text = `สวัสดีครับคุณ ${b.customer_name || 'ลูกค้า'} 🙏✨\n\n`;
@@ -20882,6 +21159,7 @@ function isDefaultAllSharedCompatApp(appOrName) {
   const clean = raw.toLowerCase().trim();
   if (!clean) return false;
   if (clean.includes("netflix")) return true;
+  if (clean.includes("disney") || clean.includes("hotstar") || clean.includes("ดิสนีย์") || clean.includes("ดิสนี")) return true;
   if (/\bhbo\b/i.test(clean) || /hbo\s*(go|max)/i.test(clean)) return true;
   const stripped = clean.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, "").trim();
   if (/^max$/i.test(stripped)) return true;
@@ -22441,6 +22719,8 @@ function isStudioBlockVisible(block, appId, pkgCtx = null) {
   return isStudioBlockVisibleForPackage(block, pkgCtx);
 }
 
+const STUDIO_NO_PKG_CONDITION_TABS = new Set(["sales", "billing_multi", "renewal_note", "expiry_explain"]);
+
 function resolveStudioBlockContent(rawContent, vars, appObj = null) {
   const showProfile = appObj ? (appObj.show_profile !== false && appObj.show_profile !== 0 && appObj.show_profile !== "0") : true;
   const showPin = appObj ? (appObj.show_pin !== false && appObj.show_pin !== 0 && appObj.show_pin !== "0") : true;
@@ -22450,12 +22730,16 @@ function resolveStudioBlockContent(rawContent, vars, appObj = null) {
     if (!showProfile && line.includes("{{profile}}")) return false;
     if (!showPin && line.includes("{{pin}}")) return false;
     if (line.includes("{{otp_link}}") && (!vars || !String(vars.otp_link || "").trim())) return false;
+    if (line.includes("{{renewal_notice}}") && (!vars || !String(vars.renewal_notice || "").trim())) return false;
+    if (line.includes("{{old_pin}}") && (!vars || !String(vars.old_pin || "").trim())) return false;
+    if (line.includes("{{password}}") && vars && vars.password === "") return false;
     return true;
   });
 
   return keptLines
     .map(line => line.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars && vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : "")))
     .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -22473,7 +22757,7 @@ function renderStudioTemplateIfCustomized(tabKey, appId, vars) {
   if (!blocks) return null;
 
   const appObj = appId ? (rawApps || []).find(a => String(a.id) === String(appId)) : null;
-  const pkgCtx = tabKey === "sales" ? null : {
+  const pkgCtx = STUDIO_NO_PKG_CONDITION_TABS.has(tabKey) ? null : {
     id: (vars && vars.package_id) ? String(vars.package_id) : "",
     name: (vars && vars.package_name) ? String(vars.package_name) : ""
   };
@@ -22487,26 +22771,147 @@ function renderStudioTemplateIfCustomized(tabKey, appId, vars) {
     .trim();
 }
 
+const SCRIPT_STUDIO_TAB_GROUPS = [
+  { key: "sales_billing", label: "ขาย & บิล" },
+  { key: "deliver_claim", label: "ส่งมอบ & เคลม" },
+  { key: "expiry_lifecycle", label: "แจ้งเตือนอายุ" },
+  { key: "account_updates", label: "ข้อมูล & แจ้งอัปเดต" }
+];
+
 const SCRIPT_STUDIO_TABS = [
-  { key: "delivery", icon: "📦", label: "ส่งมอบบัญชี" },
-  { key: "claim", icon: "🔄", label: "เคลมจอ" },
-  { key: "sales", icon: "📢", label: "เสนอขาย" },
-  { key: "renewal", icon: "⏰", label: "แจ้งเตือนต่ออายุ" }
+  {
+    key: "sales",
+    group: "sales_billing",
+    icon: "📢",
+    label: "เสนอขาย",
+    usageHint: "ปุ่มส่งสคริปต์เสนอขาย & พรีวิวแพ็กเกจในส่วนขยายและเว็บ",
+    recommendedVars: ["{{app_name}}", "{{packages_list}}", "{{package_name}}", "{{price}}", "{{days}}"]
+  },
+  {
+    key: "billing",
+    group: "sales_billing",
+    icon: "💰",
+    label: "แจ้งบิล (เดี่ยว)",
+    usageHint: "ปุ่มส่งบิลเดี่ยวจาก Sidebar และ Popover ใบเสนอราคาในแชท",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{price}}", "{{days}}", "{{customer_name}}", "{{renewal_notice}}", "{{payment_channels}}"]
+  },
+  {
+    key: "billing_multi",
+    group: "sales_billing",
+    icon: "🛍️",
+    label: "แจ้งบิลรวม",
+    globalOnly: true,
+    usageHint: "ปุ่มส่งบิลรวมหลายแอปพร้อมกันในแชทส่วนขยาย",
+    recommendedVars: ["{{items_count}}", "{{items_list}}", "{{total_price}}", "{{customer_name}}", "{{renewal_notice}}", "{{payment_channels}}"]
+  },
+  {
+    key: "renewal_note",
+    group: "sales_billing",
+    icon: "🔁",
+    label: "หมายเหตุต่ออายุ",
+    usageHint: "ข้อความแนบอัตโนมัติในบิลเดี่ยว/บิลรวม เมื่อลูกค้าทักต่ออายุ",
+    recommendedVars: ["{{app_name}}", "{{customer_name}}"]
+  },
+  {
+    key: "delivery",
+    group: "deliver_claim",
+    icon: "📦",
+    label: "ส่งมอบบัญชี",
+    usageHint: "ส่งมอบข้อมูลบัญชีหลังผูกสิทธิ์ทั้งในส่วนขยายและเว็บสต็อก",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{password}}", "{{profile}}", "{{pin}}", "{{device}}", "{{expiry_date}}", "{{otp_link}}", "{{price}}", "{{days}}"]
+  },
+  {
+    key: "claim",
+    group: "deliver_claim",
+    icon: "🔄",
+    label: "เคลมจอ",
+    usageHint: "สลับบัญชีเคลมประกัน / โอนย้ายจอทั้งในส่วนขยายและเว็บ",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{password}}", "{{profile}}", "{{pin}}", "{{device}}", "{{expiry_date}}", "{{otp_link}}"]
+  },
+  {
+    key: "renewal",
+    group: "expiry_lifecycle",
+    icon: "⏰",
+    label: "เตือนต่ออายุ",
+    usageHint: "ทักเตือนลูกค้าใกล้หมดอายุ / ชวนต่ออายุในส่วนขยายและเว็บ",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{profile}}", "{{expiry_date}}", "{{price}}", "{{days}}"]
+  },
+  {
+    key: "expired",
+    group: "expiry_lifecycle",
+    icon: "🚫",
+    label: "แจ้งหมดอายุ",
+    usageHint: "แจ้งสิทธิ์หมดอายุแล้ว (รวมถึงหลังล้างโปรไฟล์อัตโนมัติ)",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{profile}}", "{{expiry_date}}", "{{price}}", "{{days}}"]
+  },
+  {
+    key: "pin_notice",
+    group: "account_updates",
+    icon: "🔐",
+    label: "แจ้งเปลี่ยน PIN",
+    usageHint: "แจ้งตั้ง/แก้ PIN, แจ้ง PIN ผู้ใช้งานร่วมหลังล้างโปรไฟล์ และ Audit HUD",
+    recommendedVars: ["{{app_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{profile}}", "{{pin}}", "{{old_pin}}", "{{pin_status}}"]
+  },
+  {
+    key: "expiry_notice",
+    group: "account_updates",
+    icon: "📅",
+    label: "แจ้งวันหมดอายุ",
+    usageHint: "ปุ่มแจ้งยืนยัน / แก้ไขวันหมดอายุล่าสุดในแถบตรวจบอลลูน",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{profile}}", "{{expiry_date}}"]
+  },
+  {
+    key: "expiry_explain",
+    group: "account_updates",
+    icon: "💡",
+    label: "อธิบายนับวัน",
+    usageHint: "ปุ่มส่งคำอธิบายการนับวันหมดอายุใน Sidebar และ Popover ดูแลลูกค้า",
+    recommendedVars: ["{{app_name}}", "{{start_date}}", "{{end_date}}", "{{expiry_date}}", "{{next_day}}", "{{days}}", "{{breakdown_list}}"]
+  },
+  {
+    key: "password_update",
+    group: "account_updates",
+    icon: "🔑",
+    label: "แจ้งรหัสผ่านใหม่",
+    usageHint: "ปุ่มแจ้งอัปเดตรหัสผ่านใหม่ / โหมด OTP จากแถบตรวจบอลลูน",
+    recommendedVars: ["{{app_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{password}}", "{{profile}}", "{{pin}}", "{{expiry_date}}"]
+  },
+  {
+    key: "account_update",
+    group: "account_updates",
+    icon: "📋",
+    label: "อัปเดตข้อมูลบัญชี",
+    usageHint: "ปุ่มส่งข้อมูลบัญชีล่าสุดทั้งหมดให้ลูกค้าจากแถบตรวจบอลลูน",
+    recommendedVars: ["{{app_name}}", "{{package_name}}", "{{display_id}}", "{{customer_name}}", "{{email}}", "{{password}}", "{{profile}}", "{{pin}}", "{{device}}", "{{expiry_date}}"]
+  }
 ];
 
 const SCRIPT_STUDIO_VARIABLES = [
   { token: "{{app_name}}", icon: "🎬", short: "ชื่อแอป", label: "🎬 ชื่อแอป", bg: "rgba(168,85,247,0.22)", border: "rgba(192,132,252,0.55)", color: "#f3e8ff" },
   { token: "{{package_name}}", icon: "📦", short: "แพ็กเกจ", label: "📦 แพ็กเกจ", bg: "rgba(99,102,241,0.22)", border: "rgba(129,140,248,0.55)", color: "#e0e7ff" },
+  { token: "{{price}}", icon: "💵", short: "ราคา", label: "💵 ราคา", bg: "rgba(16,185,129,0.22)", border: "rgba(52,211,153,0.55)", color: "#a7f3d0" },
+  { token: "{{days}}", icon: "📆", short: "จำนวนวัน", label: "📆 จำนวนวัน", bg: "rgba(56,189,248,0.2)", border: "rgba(125,211,252,0.55)", color: "#e0f2fe" },
   { token: "{{display_id}}", icon: "🆔", short: "ID จอ", label: "🆔 ID จอ", bg: "rgba(245,158,11,0.2)", border: "rgba(251,191,36,0.55)", color: "#fef3c7" },
   { token: "{{customer_name}}", icon: "🙋", short: "ชื่อลูกค้า", label: "🙋 ชื่อลูกค้า", bg: "rgba(16,185,129,0.2)", border: "rgba(52,211,153,0.55)", color: "#d1fae5" },
   { token: "{{email}}", icon: "✉️", short: "อีเมล", label: "✉️ อีเมล", bg: "rgba(14,165,233,0.2)", border: "rgba(56,189,248,0.55)", color: "#e0f2fe" },
   { token: "{{password}}", icon: "🔑", short: "รหัสผ่าน", label: "🔑 รหัสผ่าน", bg: "rgba(6,182,212,0.2)", border: "rgba(34,211,238,0.55)", color: "#cffafe" },
   { token: "{{profile}}", icon: "👤", short: "โปรไฟล์", label: "👤 โปรไฟล์", bg: "rgba(20,184,166,0.2)", border: "rgba(45,212,191,0.55)", color: "#ccfbf1" },
-  { token: "{{pin}}", icon: "🔢", short: "PIN", label: "🔢 PIN", bg: "rgba(249,115,22,0.2)", border: "rgba(251,146,60,0.55)", color: "#ffedd5" },
+  { token: "{{pin}}", icon: "🔢", short: "PIN ใหม่", label: "🔢 PIN", bg: "rgba(249,115,22,0.2)", border: "rgba(251,146,60,0.55)", color: "#ffedd5" },
+  { token: "{{old_pin}}", icon: "🔓", short: "PIN เดิม", label: "🔓 PIN เดิม", bg: "rgba(234,179,8,0.2)", border: "rgba(250,204,21,0.5)", color: "#fef9c3" },
+  { token: "{{pin_status}}", icon: "🛡️", short: "สถานะ PIN", label: "🛡️ สถานะ PIN", bg: "rgba(249,115,22,0.18)", border: "rgba(251,146,60,0.48)", color: "#fed7aa" },
   { token: "{{device}}", icon: "📱", short: "อุปกรณ์", label: "📱 อุปกรณ์", bg: "rgba(59,130,246,0.2)", border: "rgba(96,165,250,0.55)", color: "#dbeafe" },
   { token: "{{expiry_date}}", icon: "📅", short: "วันหมดอายุ", label: "📅 วันหมดอายุ", bg: "rgba(244,63,94,0.2)", border: "rgba(251,113,133,0.55)", color: "#ffe4e6" },
   { token: "{{otp_link}}", icon: "🌐", short: "ลิงก์ OTP", label: "🌐 ลิงก์ OTP", bg: "rgba(56,189,248,0.2)", border: "rgba(125,211,252,0.55)", color: "#e0f2fe" },
   { token: "{{packages_list}}", icon: "💰", short: "รายการแพ็กเกจ", label: "💰 รายการแพ็กเกจ", bg: "rgba(16,185,129,0.24)", border: "rgba(52,211,153,0.65)", color: "#a7f3d0" },
+  { token: "{{items_count}}", icon: "🔢", short: "จำนวนแอป", label: "🔢 จำนวนแอป", bg: "rgba(139,92,246,0.22)", border: "rgba(167,139,250,0.55)", color: "#ede9fe" },
+  { token: "{{items_list}}", icon: "🛍️", short: "รายการสั่งซื้อ", label: "🛍️ รายการสั่งซื้อ", bg: "rgba(99,102,241,0.24)", border: "rgba(129,140,248,0.6)", color: "#e0e7ff" },
+  { token: "{{total_price}}", icon: "💳", short: "ยอดชำระรวม", label: "💳 ยอดชำระรวม", bg: "rgba(16,185,129,0.26)", border: "rgba(52,211,153,0.65)", color: "#a7f3d0" },
+  { token: "{{renewal_notice}}", icon: "🔁", short: "หมายเหตุต่ออายุ", label: "🔁 หมายเหตุต่ออายุ", bg: "rgba(245,158,11,0.22)", border: "rgba(251,191,36,0.55)", color: "#fef3c7" },
+  { token: "{{payment_channels}}", icon: "🏦", short: "ช่องทางโอนเงิน", label: "🏦 ช่องทางโอนเงิน", bg: "rgba(14,165,233,0.24)", border: "rgba(56,189,248,0.6)", color: "#bae6fd" },
+  { token: "{{start_date}}", icon: "🟢", short: "วันเริ่มใช้", label: "🟢 วันเริ่มใช้", bg: "rgba(16,185,129,0.2)", border: "rgba(52,211,153,0.5)", color: "#d1fae5" },
+  { token: "{{end_date}}", icon: "🔴", short: "วันสิ้นสุด", label: "🔴 วันสิ้นสุด", bg: "rgba(244,63,94,0.2)", border: "rgba(251,113,133,0.5)", color: "#ffe4e6" },
+  { token: "{{next_day}}", icon: "⏭️", short: "วันตัดสิทธิ์", label: "⏭️ วันตัดสิทธิ์", bg: "rgba(249,115,22,0.2)", border: "rgba(251,146,60,0.5)", color: "#ffedd5" },
+  { token: "{{breakdown_list}}", icon: "📊", short: "รายละเอียดนับวัน", label: "📊 รายละเอียดนับวัน", bg: "rgba(59,130,246,0.2)", border: "rgba(96,165,250,0.55)", color: "#dbeafe" },
   { token: "━━━━━━━━━━━━━━━━━━━━━", icon: "━━", short: "เส้นคั่น", label: "━━ เส้นคั่น", isRawText: true }
 ];
 
@@ -22665,9 +23070,70 @@ function getDefaultStudioBlocks(tabKey) {
       { id: "blk_sales_foot", title: "ปิดการขาย & ช่องทางสั่งซื้อ", enabled: true, content: "✅ มีจอว่างพร้อมส่งมอบทันทีหลังโอน\n✅ แอดมินดูแลตลอดการใช้งาน\n📩 สนใจแพ็กเกจไหนแจ้งแอดมินได้เลยครับ 💖" }
     ];
   }
-  // renewal
+  if (tabKey === "billing") {
+    return [
+      { id: "blk_bill_head", title: "หัวข้อบิล & ยอดชำระ", enabled: true, content: "💰 *ยอดชำระสำหรับ {{app_name}}*\n━━━━━━━━━━━━━━━━━━━━━\n📦 แพ็กเกจ: {{package_name}}\n💵 ยอดรวม: *{{price}} บาท*" },
+      { id: "blk_bill_renew", title: "หมายเหตุต่ออายุ (แสดงอัตโนมัติเมื่อลูกค้าต่ออายุ)", enabled: true, content: "━━━━━━━━━━━━━━━━━━━━━\n{{renewal_notice}}" },
+      { id: "blk_bill_pay", title: "ช่องทางโอนเงิน / QR (ดึงอัตโนมัติจากตั้งค่าร้าน)", enabled: true, content: "━━━━━━━━━━━━━━━━━━━━━\n{{payment_channels}}" }
+    ];
+  }
+  if (tabKey === "billing_multi") {
+    return [
+      { id: "blk_mbill_head", title: "สรุปรายการสั่งซื้อรวม", enabled: true, content: "🛍️ *สรุปรายการสั่งซื้อร่วมกัน ({{items_count}} แอป)*\n━━━━━━━━━━━━━━━━━━━━━\n{{items_list}}\n━━━━━━━━━━━━━━━━━━━━━\n💰 *ยอดชำระรวมทั้งหมด: {{total_price}} บาท*" },
+      { id: "blk_mbill_renew", title: "หมายเหตุต่ออายุ (แสดงอัตโนมัติเมื่อลูกค้าต่ออายุ)", enabled: true, content: "━━━━━━━━━━━━━━━━━━━━━\n{{renewal_notice}}" },
+      { id: "blk_mbill_pay", title: "ช่องทางโอนเงิน / QR (ดึงอัตโนมัติจากตั้งค่าร้าน)", enabled: true, content: "━━━━━━━━━━━━━━━━━━━━━\n{{payment_channels}}" }
+    ];
+  }
+  if (tabKey === "renewal_note") {
+    return [
+      { id: "blk_rnote_body", title: "หมายเหตุการต่ออายุ (แนบในบิล)", enabled: true, content: "🔄 *หมายเหตุการต่ออายุ*\n• การต่ออายุจะเป็นการรับ *บัญชีใหม่* สำหรับเข้าใช้งาน (ไม่สามารถต่ออายุในบัญชีเดิมได้ครับ)\n• คุณลูกค้าสามารถ *ออกจากระบบ (Log out)* บัญชีเดิมรอไว้ได้เลยครับ หลังโอนแอดมินส่งบัญชีใหม่ให้ทันที ✨" }
+    ];
+  }
+  if (tabKey === "expired") {
+    return [
+      { id: "blk_exp_head", title: "หัวข้อแจ้งสิทธิ์หมดอายุแล้ว", enabled: true, content: "สวัสดีครับคุณ {{customer_name}} 🙏✨\n🚫 แจ้งเตือนสิทธิ์การใช้งาน *{{app_name}}* [#{{display_id}}] ครบกำหนดหมดอายุแล้วครับ\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_exp_info", title: "รายละเอียดบัญชีเดิม", enabled: true, content: "👤 โปรไฟล์/จอ: {{profile}}\n📧 บัญชี: {{email}}\n⏰ วันครบกำหนด: *{{expiry_date}}*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_exp_foot", title: "ชวนต่ออายุรอบใหม่", enabled: true, content: "หากคุณลูกค้าต้องการต่ออายุการใช้งานด้วยบัญชีใหม่ สามารถแจ้งแอดมินได้เลยนะครับ ขอบคุณครับ 💖" }
+    ];
+  }
+  if (tabKey === "pin_notice") {
+    return [
+      { id: "blk_pin_head", title: "หัวข้อแจ้งเปลี่ยน / ตั้งรหัส PIN", enabled: true, content: "สวัสดีครับคุณ {{customer_name}} 🙏✨\n🔐 *แจ้งเตือนการเปลี่ยนรหัส PIN เข้าใช้งานโปรไฟล์*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_pin_info", title: "รายละเอียดโปรไฟล์ & PIN ใหม่", enabled: true, content: "🎬 แอปพลิเคชัน: {{app_name}}\n🆔 ID จอ: #{{display_id}}\n📧 บัญชี: {{email}}\n👤 โปรไฟล์/จอของคุณ: {{profile}}\n🔑 รหัส PIN ใหม่: *{{pin}}*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_pin_foot", title: "คำแนะนำการใช้งาน", enabled: true, content: "💡 ครั้งถัดไปที่เข้าโปรไฟล์ สามารถกรอกรหัส PIN ใหม่ ({{pin}}) เข้าชมต่อได้เลยนะครับ\nหากติดปัญหาในการเข้าใช้งาน ทักแจ้งแอดมินได้ตลอดเลยครับ 💖" }
+    ];
+  }
+  if (tabKey === "expiry_notice") {
+    return [
+      { id: "blk_exn_head", title: "หัวข้อแจ้งยืนยัน / แก้ไขวันหมดอายุ", enabled: true, content: "📅 *แจ้งยืนยันวันหมดอายุสิทธิ์การใช้งาน*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_exn_info", title: "ข้อมูลวันหมดอายุล่าสุด", enabled: true, content: "🎬 แอปพลิเคชัน: {{app_name}}\n🆔 ID จอ: #{{display_id}}\n👤 โปรไฟล์/จอของคุณ: {{profile}}\n📅 วันหมดอายุล่าสุดในระบบ: *{{expiry_date}}*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_exn_foot", title: "ข้อความปิดท้าย", enabled: true, content: "แอดมินขอแจ้งยืนยันวันหมดอายุล่าสุดของคุณลูกค้าตามข้อมูลด้านบนนี้นะครับ 💖" }
+    ];
+  }
+  if (tabKey === "expiry_explain") {
+    return [
+      { id: "blk_exx_head", title: "หัวข้ออธิบายการคำนวณวันหมดอายุ", enabled: true, content: "💡 *อธิบายการคำนวณวันหมดอายุครับ*\n❓ ทำไมถึงหมดวันที่ {{end_date}} ล่ะ?" },
+      { id: "blk_exx_body", title: "ตารางนับวันรายเดือน (คำนวณอัตโนมัติ)", enabled: true, content: "👉 *เพราะเราเริ่มนับวันที่สมัคร ({{start_date}}) เป็นวันแรกของการใช้งานครับ:*\n{{breakdown_list}}\nรวมทั้งสิ้น: *{{days}} วันใช้งานพอดีครับ* ✨" },
+      { id: "blk_exx_foot", title: "สรุปเวลาตัดสิทธิ์", enabled: true, content: "⏰ สิทธิ์จะหมดลงในวันที่ {{expiry_date}} (ตอนเที่ยงคืนก่อนเริ่มเข้าสู่วันที่ {{next_day}}) เพื่อให้ลูกค้าได้รับสิทธิ์ครบถ้วนเต็มจำนวนวันตามจริงครับ 🙏" }
+    ];
+  }
+  if (tabKey === "password_update") {
+    return [
+      { id: "blk_pwu_head", title: "หัวข้อแจ้งอัปเดตรหัสผ่านใหม่", enabled: true, content: "🔄 *แจ้งอัปเดตรหัสผ่านเข้าใช้งานใหม่*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_pwu_info", title: "ข้อมูลล็อกอินใหม่", enabled: true, content: "🎬 แอปพลิเคชัน: {{app_name}}\n🆔 ID จอ: #{{display_id}}\n📧 อีเมล: {{email}}\n🔑 รหัสผ่านใหม่: *{{password}}*\n👤 โปรไฟล์/จอของคุณ: {{profile}}\n🔒 รหัส PIN: {{pin}}\n📅 หมดอายุ: {{expiry_date}}\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_pwu_foot", title: "ข้อความปิดท้าย", enabled: true, content: "คุณลูกค้าสามารถเข้าใช้งานด้วยข้อมูลด้านบนได้เลยนะครับ หากติดปัญหาแจ้งแอดมินได้ทันทีครับ 💖" }
+    ];
+  }
+  if (tabKey === "account_update") {
+    return [
+      { id: "blk_acu_head", title: "หัวข้อแจ้งอัปเดตข้อมูลบัญชีล่าสุด", enabled: true, content: "🔄 *แจ้งอัปเดตข้อมูลเข้าใช้งานล่าสุด*\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_acu_info", title: "รายละเอียดบัญชีล่าสุดครบชุด", enabled: true, content: "🎬 แอปพลิเคชัน: {{app_name}}\n🆔 ID จอ: #{{display_id}}\n📧 อีเมล: {{email}}\n🔑 รหัสผ่าน: {{password}}\n👤 โปรไฟล์/จอของคุณ: {{profile}}\n🔒 รหัส PIN: {{pin}}\n📅 หมดอายุ: {{expiry_date}}\n━━━━━━━━━━━━━━━━━━━━━" },
+      { id: "blk_acu_foot", title: "ข้อความปิดท้าย", enabled: true, content: "คุณลูกค้าสามารถใช้ข้อมูลล่าสุดด้านบนนี้เข้าใช้งานได้เลยนะครับ หากติดปัญหาทักแจ้งแอดมินได้ตลอดครับ 💖" }
+    ];
+  }
+  // renewal (default)
   return [
-    { id: "blk_ren_head", title: "ทักทายแจ้งเตือน", enabled: true, content: "สวัสดีครับคุณ {{customer_name}} 🙏✨\nแจ้งเตือนสิทธิ์การใช้งาน *{{app_name}}* [{{package_name}}]\n━━━━━━━━━━━━━━━━━━━━━" },
+    { id: "blk_ren_head", title: "ทักทายแจ้งเตือนใกล้หมดอายุ", enabled: true, content: "สวัสดีครับคุณ {{customer_name}} 🙏✨\nแจ้งเตือนสิทธิ์การใช้งาน *{{app_name}}* [{{package_name}}]\n━━━━━━━━━━━━━━━━━━━━━" },
     { id: "blk_ren_info", title: "รายละเอียดสิทธิ์เดิม", enabled: true, content: "👤 โปรไฟล์/จอ: {{profile}}\n📧 บัญชี: {{email}}\n🆔 ID จอ: #{{display_id}}\n⏰ วันครบกำหนด: *{{expiry_date}}*\n━━━━━━━━━━━━━━━━━━━━━" },
     { id: "blk_ren_foot", title: "ข้อความชวนต่ออายุ", enabled: true, content: "หากคุณลูกค้าต้องการต่ออายุการใช้งานต่อเนื่อง สามารถแจ้งแอดมินได้เลยนะครับ ขอบคุณครับ 💖" }
   ];
@@ -22677,7 +23143,10 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const existing = document.getElementById("boss-script-studio-modal");
   if (existing) existing.remove();
 
-  const allTemplates = loadAllStudioTemplates();
+  const savedTemplates = loadAllStudioTemplates();
+  const workingDrafts = {};
+  const dirtyKeys = new Set();
+
   let activeTab = SCRIPT_STUDIO_TABS.some(t => t.key === initialTab) ? initialTab : "delivery";
   let activeScopeAppId = initialAppId || (activeAppFilter !== "all" ? activeAppFilter : "global");
   let previewTestAppId = (activeScopeAppId !== "global") ? activeScopeAppId : ((rawApps && rawApps[0]) ? rawApps[0].id : "");
@@ -22688,77 +23157,101 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   let quickEditAppsOpen = false;
   let quickEditPkgOpen = false;
   let previewDataMode = "sample"; // "sample" | "real"
-  let mobilePane = "preview"; // "preview" (WYSIWYG default!) | "editor"
+  let mobilePane = "preview"; // "preview" | "editor"
   let focusedBlockId = null;
   let lastFocusedEditor = null;
   let lastSavedRange = null;
-  let studioDraftPackages = []; // Unsaved cloned rows inside Script Studio (saved to D1 on 💾)
+  let studioDraftPackages = [];
+  let showAllVarChips = false;
+  let packagesPanelExpanded = false;
+  let appPickerOpen = false;
+  let appPickerQuery = "";
 
+  const getTabMeta = (tabKey) => SCRIPT_STUDIO_TABS.find(t => t.key === tabKey) || SCRIPT_STUDIO_TABS[0];
+  const getEffectiveScopeId = (tab = activeTab) => (getTabMeta(tab).globalOnly ? "global" : (activeScopeAppId || "global"));
   const getTemplateKey = (tab, scopeId) => `${tab}::${scopeId || "global"}`;
 
-  const getActiveBlocks = () => {
-    const key = getTemplateKey(activeTab, activeScopeAppId);
-    if (!allTemplates[key]) {
-      const globalKey = getTemplateKey(activeTab, "global");
-      allTemplates[key] = JSON.parse(JSON.stringify(allTemplates[globalKey] || getDefaultStudioBlocks(activeTab)));
+  const isKeySaved = (tab, scopeId) => Array.isArray(savedTemplates[getTemplateKey(tab, scopeId)]);
+  const isKeyDirty = (tab, scopeId) => dirtyKeys.has(getTemplateKey(tab, scopeId));
+  const isKeyCustomized = (tab, scopeId) => isKeyDirty(tab, scopeId) || isKeySaved(tab, scopeId);
+  const isTabCustomizedAnywhere = (tab) => {
+    const prefix = `${tab}::`;
+    for (const k of dirtyKeys) {
+      if (k.startsWith(prefix)) return true;
     }
-    return allTemplates[key];
+    return Object.keys(savedTemplates).some(k => k.startsWith(prefix) && Array.isArray(savedTemplates[k]));
+  };
+
+  const getActiveBlocks = () => {
+    const scopeId = getEffectiveScopeId(activeTab);
+    const key = getTemplateKey(activeTab, scopeId);
+    if (!workingDrafts[key]) {
+      const globalKey = getTemplateKey(activeTab, "global");
+      const source = savedTemplates[key] || workingDrafts[globalKey] || savedTemplates[globalKey] || getDefaultStudioBlocks(activeTab);
+      workingDrafts[key] = JSON.parse(JSON.stringify(source));
+    }
+    return workingDrafts[key];
+  };
+
+  const markActiveDirty = () => {
+    const scopeId = getEffectiveScopeId(activeTab);
+    const key = getTemplateKey(activeTab, scopeId);
+    dirtyKeys.add(key);
+    renderScopePickerTrigger();
+    renderStudioSidebarNav();
+    renderEditorContextBanner();
+    updateSaveBtnState();
   };
 
   const overlay = document.createElement("div");
   overlay.id = "boss-script-studio-modal";
   overlay.className = "script-studio-overlay";
 
-  const appOptionsHtml = [`<option value="global">🌐 เทมเพลตกลาง (ทุกแอป)</option>`]
-    .concat((rawApps || []).map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.display_name || a.name)}</option>`))
-    .join("");
-
   overlay.innerHTML = `
     <div class="script-studio-shell">
       <div class="studio-header">
         <div class="studio-title-group">
           <div class="studio-logo-badge">🎨</div>
-          <div>
+          <div style="min-width: 0;">
             <div class="studio-title">Script Studio — ศูนย์พรีวิว & ปรับแต่งสคริปต์</div>
-            <div class="studio-subtitle">ปรับแต่งบล็อกสคริปต์ได้อิสระ • แทรกตัวแปร 1-Tap • แก้ชื่อและราคาแพ็กเกจลง D1 ทันที</div>
+            <div class="studio-subtitle">ปรับแต่งทุกสคริปต์บัญชี • ซิงค์ใช้งานจริงในส่วนขยายผ่าน D1 อัตโนมัติ</div>
           </div>
         </div>
-        <button type="button" id="studio-close-btn" class="studio-close-btn" title="ปิดหน้าต่าง">✕</button>
-      </div>
-
-      <div class="studio-toolbar">
-        <div class="studio-tabs" id="studio-tabs">
-          ${SCRIPT_STUDIO_TABS.map(t => `
-            <button type="button" class="studio-tab-btn ${t.key === activeTab ? 'active' : ''}" data-studio-tab="${t.key}">
-              <span>${t.icon}</span><span>${t.label}</span>
-            </button>
-          `).join("")}
-        </div>
-        <div class="studio-scope-controls">
-          <select id="studio-app-scope" class="studio-app-select" title="เลือกแอปสำหรับปรับแต่งและแก้ไขราคาแพ็กเกจ">
-            ${appOptionsHtml}
-          </select>
+        <div class="studio-header-right">
+          <div class="studio-app-picker-wrap" id="studio-app-picker-wrap">
+            <button type="button" id="studio-app-picker-trigger" class="studio-app-picker-trigger" aria-haspopup="listbox" aria-expanded="false"></button>
+            <div id="studio-app-picker-popover" class="studio-app-picker-popover" role="listbox" aria-label="เลือกแอปสำหรับปรับแต่งสคริปต์">
+              <div class="studio-app-picker-search-bar">
+                <span class="studio-app-picker-search-ico">🔍</span>
+                <input type="text" id="studio-app-picker-search" class="studio-app-picker-search-input" placeholder="ค้นหาชื่อแอป..." autocomplete="off">
+                <button type="button" id="studio-app-picker-search-clear" class="studio-app-picker-search-clear" style="display:none;" title="ล้างคำค้นหา">✕</button>
+              </div>
+              <div id="studio-app-picker-list" class="studio-app-picker-list"></div>
+            </div>
+          </div>
+          <button type="button" id="studio-close-btn" class="studio-close-btn" title="ปิดหน้าต่าง">✕</button>
         </div>
       </div>
 
       <div class="studio-mobile-view-switch" id="studio-mobile-switch">
         <button type="button" class="studio-mobile-switch-btn active" data-pane="preview">💬 พรีวิว & แตะแก้ทันที</button>
-        <button type="button" class="studio-mobile-switch-btn" data-pane="editor">✏️ จัดการทุกบล็อก & ราคา</button>
+        <button type="button" class="studio-mobile-switch-btn" data-pane="editor">✏️ จัดการบล็อก & ราคา</button>
       </div>
 
       <div class="studio-workspace" id="studio-workspace" data-mobile-pane="preview">
-        <!-- Left Pane: Modular Editor & Packages -->
+        <!-- Left Rail: Categorized Script Navigation -->
+        <aside class="studio-nav-rail" id="studio-nav-rail" aria-label="ประเภทสคริปต์"></aside>
+
+        <!-- Center Pane: Modular Editor & Packages -->
         <div class="studio-editor-pane" id="studio-editor-pane">
+          <div class="studio-context-banner" id="studio-context-banner"></div>
+
           <div class="studio-vars-box">
             <div class="studio-vars-title">
-              <span>⚡ ตัวแปรอัจฉริยะ (แตะเพื่อแทรกลงช่องที่กำลังแก้ไข)</span>
-              <span style="font-size: 10px; color: #94a3b8;">Smart Chips</span>
+              <span>⚡ ตัวแปรอัจฉริยะ <small style="color:#94a3b8; font-weight:600;">(แตะแทรกตรงเคอร์เซอร์)</small></span>
+              <button type="button" id="studio-vars-expand-btn" class="studio-vars-expand-btn"></button>
             </div>
-            <div class="studio-vars-chips" id="studio-vars-chips">
-              ${SCRIPT_STUDIO_VARIABLES.map(v => `
-                <button type="button" class="studio-var-chip" data-token="${escapeHtml(v.token)}">${v.label}</button>
-              `).join("")}
-            </div>
+            <div class="studio-vars-chips" id="studio-vars-chips"></div>
           </div>
 
           <div id="studio-packages-container"></div>
@@ -22772,30 +23265,29 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
         <!-- Right Pane: Live LINE Chat Preview -->
         <div class="studio-preview-pane">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
-            <span style="font-size: 12px; font-weight: 800; color: #34d399;">💬 พรีวิวแชท LINE (Real-time)</span>
-            <div style="display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
-              <select id="studio-preview-app-select" class="studio-app-select" style="padding: 3px 8px; font-size: 11px; max-width: 155px;" title="เลือกแอปเพื่อทดสอบดูบล็อกที่แสดงในแอปนั้น">
-                ${(rawApps || []).map(a => `<option value="${escapeHtml(a.id)}">👁️ ${escapeHtml(a.display_name || a.name)}</option>`).join("")}
-              </select>
-              <button type="button" class="studio-var-chip" id="studio-data-sample-btn" style="border-color: #34d399; color: #6ee7b7;">✨ ตัวอย่าง</button>
-              <button type="button" class="studio-var-chip" id="studio-data-real-btn">📦 จริง</button>
+          <div class="studio-preview-header-row">
+            <span class="studio-preview-title">💬 พรีวิวแชท LINE</span>
+            <div class="studio-data-mode-segmented">
+              <button type="button" class="studio-mode-seg-btn active" id="studio-data-sample-btn">✨ ตัวอย่าง</button>
+              <button type="button" class="studio-mode-seg-btn" id="studio-data-real-btn">📦 ข้อมูลจริง</button>
             </div>
           </div>
 
+          <div class="studio-preview-app-strip" id="studio-preview-app-strip" style="display:none;"></div>
+
           <div class="studio-preview-pkg-bar" id="studio-preview-pkg-bar">
-            <span class="studio-preview-pkg-label">📦 พรีวิวแพ็กเกจ:</span>
-            <select id="studio-preview-pkg-select" class="studio-app-select studio-preview-pkg-select" title="สลับแพ็กเกจเพื่อทดสอบเงื่อนไขสคริปต์แบบ Real-time (แบบหาร / บัญชีส่วนตัว / แพ็กเกจจริง)"></select>
+            <span class="studio-preview-pkg-label">📦 แพ็กเกจทดสอบ:</span>
+            <select id="studio-preview-pkg-select" class="studio-app-select studio-preview-pkg-select" title="สลับแพ็กเกจเพื่อทดสอบเงื่อนไขสคริปต์แบบ Real-time"></select>
             <span id="studio-preview-pkg-type-pill" class="studio-preview-pkg-type-pill"></span>
           </div>
 
           <div class="studio-line-phone">
             <div class="studio-line-topbar">
               <span>◀ ลูกค้า (LINE OA)</span>
-              <span id="studio-preview-app-badge" style="font-size: 10.5px; color: #38bdf8;">🌐 เทมเพลตกลาง</span>
+              <span id="studio-preview-app-badge" class="studio-preview-app-badge"></span>
             </div>
             <div class="studio-line-chat-bg" id="studio-line-chat-bg">
-              <div style="text-align: center; font-size: 10.5px; color: #94a3b8; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148,163,184,0.16); padding: 4px 10px; border-radius: 999px; align-self: center;">
+              <div class="studio-line-hint-pill">
                 💡 แตะที่ท่อนข้อความในกล่องสีเขียวเพื่อแก้ไขได้ทันที
               </div>
               <div class="studio-line-msg-row">
@@ -22815,7 +23307,10 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       <div class="studio-quick-edit-sheet" id="studio-quick-edit-sheet"></div>
 
       <div class="studio-footer">
-        <button type="button" id="studio-reset-btn" class="studio-footer-btn">↩️ คืนค่าเริ่มต้น</button>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <button type="button" id="studio-reset-btn" class="studio-footer-btn">↩️ คืนค่าเริ่มต้น</button>
+          <span class="studio-sync-note">☁️ ซิงค์อัตโนมัติกับส่วนขยาย Chrome ผ่าน D1</span>
+        </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" id="studio-copy-test-btn" class="studio-footer-btn success">📋 คัดลอกทดสอบ</button>
           <button type="button" id="studio-save-template-btn" class="studio-footer-btn primary">💾 บันทึกเทมเพลต</button>
@@ -22826,14 +23321,20 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   document.body.appendChild(overlay);
 
-  const scopeSelect = overlay.querySelector("#studio-app-scope");
-  if (scopeSelect) scopeSelect.value = activeScopeAppId;
-  const previewAppSelect = overlay.querySelector("#studio-preview-app-select");
-  if (previewAppSelect && previewTestAppId) previewAppSelect.value = previewTestAppId;
+  const navRailEl = overlay.querySelector("#studio-nav-rail");
+  const contextBannerEl = overlay.querySelector("#studio-context-banner");
+  const varsChipsEl = overlay.querySelector("#studio-vars-chips");
+  const varsExpandBtn = overlay.querySelector("#studio-vars-expand-btn");
+  const pickerWrapEl = overlay.querySelector("#studio-app-picker-wrap");
+  const pickerTriggerEl = overlay.querySelector("#studio-app-picker-trigger");
+  const pickerPopoverEl = overlay.querySelector("#studio-app-picker-popover");
+  const pickerSearchEl = overlay.querySelector("#studio-app-picker-search");
+  const pickerSearchClearEl = overlay.querySelector("#studio-app-picker-search-clear");
+  const pickerListEl = overlay.querySelector("#studio-app-picker-list");
+  const previewAppStripEl = overlay.querySelector("#studio-preview-app-strip");
   const previewPkgBar = overlay.querySelector("#studio-preview-pkg-bar");
   const previewPkgSelect = overlay.querySelector("#studio-preview-pkg-select");
   const previewPkgTypePill = overlay.querySelector("#studio-preview-pkg-type-pill");
-
   const blocksListEl = overlay.querySelector("#studio-blocks-list");
   const pkgsContainerEl = overlay.querySelector("#studio-packages-container");
   const bubbleEl = overlay.querySelector("#studio-line-bubble");
@@ -22842,6 +23343,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const previewAppBadge = overlay.querySelector("#studio-preview-app-badge");
   const previewTimeEl = overlay.querySelector("#studio-preview-time");
   const workspaceEl = overlay.querySelector("#studio-workspace");
+  const saveTemplateBtn = overlay.querySelector("#studio-save-template-btn");
 
   if (previewTimeEl) {
     const now = new Date();
@@ -22849,12 +23351,319 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   }
 
   const getSelectedAppObj = () => {
-    const targetId = activeScopeAppId !== "global" ? activeScopeAppId : previewTestAppId;
+    const effScope = getEffectiveScopeId(activeTab);
+    const targetId = effScope !== "global" ? effScope : previewTestAppId;
     if (targetId) {
       const found = (rawApps || []).find(a => String(a.id) === String(targetId));
       if (found) return found;
     }
     return (rawApps && rawApps[0]) || null;
+  };
+
+  const updateSaveBtnState = () => {
+    if (!saveTemplateBtn) return;
+    if (dirtyKeys.size > 0) {
+      saveTemplateBtn.innerHTML = `💾 บันทึกเทมเพลต <span class="studio-save-dirty-count">${dirtyKeys.size}</span>`;
+      saveTemplateBtn.classList.add("has-dirty");
+    } else {
+      saveTemplateBtn.textContent = "💾 บันทึกเทมเพลต";
+      saveTemplateBtn.classList.remove("has-dirty");
+    }
+  };
+
+  const closeAppPicker = () => {
+    appPickerOpen = false;
+    if (pickerPopoverEl) pickerPopoverEl.classList.remove("is-open");
+    if (pickerTriggerEl) pickerTriggerEl.setAttribute("aria-expanded", "false");
+  };
+
+  const renderScopePickerTrigger = () => {
+    if (!pickerTriggerEl) return;
+    const tabMeta = getTabMeta(activeTab);
+    const effScope = getEffectiveScopeId(activeTab);
+    const isGlobal = effScope === "global";
+
+    if (tabMeta.globalOnly) {
+      pickerTriggerEl.classList.add("is-locked-global");
+      pickerTriggerEl.style.removeProperty("--app-color");
+      pickerTriggerEl.style.removeProperty("--app-gradient");
+      pickerTriggerEl.style.removeProperty("--app-border");
+      const statusTxt = isKeyDirty(activeTab, "global")
+        ? "● แก้ไขยังไม่บันทึก"
+        : (isKeySaved(activeTab, "global") ? "✨ ปรับแต่งแล้ว" : "ใช้กับบิลรวมทุกแอป");
+      pickerTriggerEl.innerHTML = `
+        <span class="studio-picker-logo-box is-global">🛍️</span>
+        <span class="studio-picker-info">
+          <span class="studio-picker-name">เทมเพลตกลาง (บิลรวม)</span>
+          <span class="studio-picker-sub">${statusTxt}</span>
+        </span>
+      `;
+      return;
+    }
+
+    pickerTriggerEl.classList.remove("is-locked-global");
+    if (isGlobal) {
+      pickerTriggerEl.style.removeProperty("--app-color");
+      pickerTriggerEl.style.removeProperty("--app-gradient");
+      pickerTriggerEl.style.removeProperty("--app-border");
+      const statusTxt = isKeyDirty(activeTab, "global")
+        ? "● มีการแก้ไขยังไม่บันทึก"
+        : (isKeySaved(activeTab, "global") ? "✨ ปรับแต่งเทมเพลตกลางแล้ว" : "ใช้กับทุกแอป (ค่าเริ่มต้น)");
+      pickerTriggerEl.innerHTML = `
+        <span class="studio-picker-logo-box is-global">🌐</span>
+        <span class="studio-picker-info">
+          <span class="studio-picker-name">เทมเพลตกลาง (ทุกแอป)</span>
+          <span class="studio-picker-sub">${statusTxt}</span>
+        </span>
+        <span class="studio-picker-chevron">▾</span>
+      `;
+    } else {
+      const appObj = (rawApps || []).find(a => String(a.id) === String(effScope));
+      const label = appObj ? (appObj.display_name || appObj.name || "แอป") : "แอป";
+      const theme = getAppTheme(label, appObj?.name || "");
+      pickerTriggerEl.style.setProperty("--app-color", theme.color);
+      pickerTriggerEl.style.setProperty("--app-gradient", theme.gradient);
+      pickerTriggerEl.style.setProperty("--app-border", theme.border);
+      const statusTxt = isKeyDirty(activeTab, effScope)
+        ? "● แก้ไขเฉพาะแอป (ยังไม่บันทึก)"
+        : (isKeySaved(activeTab, effScope) ? "✨ กำหนดเองเฉพาะแอปนี้" : "🌐 สืบทอดจากเทมเพลตกลาง");
+      pickerTriggerEl.innerHTML = `
+        <span class="studio-picker-logo-box">${getAppLogoHtml(label, "sm", theme)}</span>
+        <span class="studio-picker-info">
+          <span class="studio-picker-name">${escapeHtml(cleanAppDisplayName(label))}</span>
+          <span class="studio-picker-sub">${statusTxt}</span>
+        </span>
+        <span class="studio-picker-chevron">▾</span>
+      `;
+    }
+  };
+
+  const renderAppPickerList = () => {
+    if (!pickerListEl) return;
+    const q = (appPickerQuery || "").trim().toLowerCase();
+    const effScope = getEffectiveScopeId(activeTab);
+    const globalSelected = effScope === "global";
+    const globalCustomized = isKeyCustomized(activeTab, "global");
+
+    const filteredApps = (rawApps || []).filter(app => {
+      if (!q) return true;
+      const n = (app.name || "").toLowerCase();
+      const d = (app.display_name || "").toLowerCase();
+      const t = getAppTheme(app.display_name || app.name || "", app.name || "");
+      return n.includes(q) || d.includes(q) || (t.tag || "").toLowerCase().includes(q);
+    });
+
+    const showGlobalCard = !q || "เทมเพลตกลาง ทุกแอป global all".includes(q);
+
+    pickerListEl.innerHTML = `
+      ${showGlobalCard ? `
+        <button type="button" class="studio-picker-global-card ${globalSelected ? 'selected' : ''}" data-pick-scope="global">
+          <span class="studio-picker-logo-box is-global">🌐</span>
+          <span class="studio-picker-card-body">
+            <span class="studio-picker-card-name">เทมเพลตกลาง (ทุกแอป)</span>
+            <span class="studio-picker-card-meta">ใช้เป็นแม่แบบหลักทุกแอปที่ไม่ได้แยกเฉพาะ</span>
+          </span>
+          ${globalCustomized ? `<span class="studio-picker-custom-badge">✨ ปรับแต่งแล้ว</span>` : ""}
+          ${globalSelected ? `<span class="studio-picker-check">✓</span>` : ""}
+        </button>
+      ` : ""}
+      <div class="studio-picker-grid-label">
+        <span>🎬 แยกปรับแต่งเฉพาะแอป</span>
+        <span>${filteredApps.length} แอป</span>
+      </div>
+      <div class="studio-picker-grid">
+        ${filteredApps.length === 0
+          ? `<div class="studio-picker-empty">ไม่พบแอปที่ตรงกับ "${escapeHtml(appPickerQuery)}"</div>`
+          : filteredApps.map(app => {
+              const label = app.display_name || app.name || "แอป";
+              const theme = getAppTheme(label, app.name || "");
+              const isSel = String(effScope) === String(app.id);
+              const isCust = isKeyCustomized(activeTab, app.id);
+              const pkgCnt = (rawPackages || []).filter(p => String(p.app_id) === String(app.id) && !isPackageSaleDisabled(p)).length;
+              return `
+                <button type="button"
+                  class="studio-picker-app-card ${isSel ? 'selected' : ''} ${isCust ? 'is-customized' : ''}"
+                  data-pick-scope="${escapeHtml(app.id)}"
+                  style="--app-color:${theme.color}; --app-gradient:${theme.gradient}; --app-border:${theme.border};">
+                  <span class="studio-picker-card-logo">${getAppLogoHtml(label, "md", theme)}</span>
+                  <span class="studio-picker-card-body">
+                    <span class="studio-picker-card-name">${escapeHtml(cleanAppDisplayName(label))}</span>
+                    <span class="studio-picker-card-meta">${isCust ? '<span class="studio-picker-cust-dot">●</span> ปรับแต่งแล้ว' : `${pkgCnt} แพ็กเกจ`}</span>
+                  </span>
+                  ${isSel ? `<span class="studio-picker-check">✓</span>` : ""}
+                </button>
+              `;
+            }).join("")}
+      </div>
+    `;
+
+    pickerListEl.querySelectorAll("[data-pick-scope]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        haptic();
+        const chosen = btn.dataset.pickScope || "global";
+        activeScopeAppId = chosen;
+        if (activeScopeAppId !== "global") {
+          previewTestAppId = activeScopeAppId;
+        }
+        if (!previewTestPkgValue.startsWith("__PRESET__:")) {
+          previewTestPkgValue = "";
+        }
+        focusedBlockId = null;
+        openAppsDrawerBlockId = null;
+        openPkgDrawerBlockId = null;
+        lastFocusedEditor = null;
+        lastSavedRange = null;
+        closeAppPicker();
+        renderAllStudio();
+      });
+    });
+  };
+
+  const renderStudioSidebarNav = () => {
+    if (!navRailEl) return;
+    const effScope = getEffectiveScopeId(activeTab);
+    navRailEl.innerHTML = SCRIPT_STUDIO_TAB_GROUPS.map(grp => {
+      const grpTabs = SCRIPT_STUDIO_TABS.filter(t => t.group === grp.key);
+      return `
+        <div class="studio-nav-group">
+          <div class="studio-nav-group-label">${escapeHtml(grp.label)}</div>
+          <div class="studio-nav-group-items">
+            ${grpTabs.map(t => {
+              const isActive = t.key === activeTab;
+              const tScope = t.globalOnly ? "global" : effScope;
+              const isDirty = isKeyDirty(t.key, tScope);
+              const isScopeSaved = isKeySaved(t.key, tScope);
+              const isAnySaved = isTabCustomizedAnywhere(t.key);
+              const dotHtml = isDirty
+                ? `<span class="studio-nav-dot is-dirty" title="มีการแก้ไขยังไม่บันทึก"></span>`
+                : (isScopeSaved
+                  ? `<span class="studio-nav-dot is-saved" title="ปรับแต่งแล้วในขอบเขตนี้"></span>`
+                  : (isAnySaved ? `<span class="studio-nav-dot is-other" title="มีการปรับแต่งไว้แล้ว"></span>` : ""));
+              return `
+                <button type="button" class="studio-nav-item ${isActive ? 'active' : ''}" data-studio-tab="${t.key}" title="${escapeHtml(t.usageHint || t.label)}">
+                  <span class="studio-nav-ico">${t.icon}</span>
+                  <span class="studio-nav-text">${escapeHtml(t.label)}</span>
+                  ${dotHtml}
+                </button>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    navRailEl.querySelectorAll(".studio-nav-item[data-studio-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        activeTab = btn.dataset.studioTab;
+        focusedBlockId = null;
+        openAppsDrawerBlockId = null;
+        openPkgDrawerBlockId = null;
+        lastFocusedEditor = null;
+        lastSavedRange = null;
+        showAllVarChips = false;
+        closeAppPicker();
+        renderAllStudio();
+      });
+    });
+  };
+
+  const renderEditorContextBanner = () => {
+    if (!contextBannerEl) return;
+    const tabMeta = getTabMeta(activeTab);
+    const effScope = getEffectiveScopeId(activeTab);
+    const isGlobal = effScope === "global";
+    const appObj = !isGlobal ? (rawApps || []).find(a => String(a.id) === String(effScope)) : null;
+    const scopeLabel = isGlobal
+      ? `🌐 เทมเพลตกลาง`
+      : `${getAppLogoHtml(appObj?.display_name || appObj?.name || "", "xs", getAppTheme(appObj?.display_name || appObj?.name || ""))} <span>${escapeHtml(cleanAppDisplayName(appObj?.display_name || appObj?.name || ""))}</span>`;
+    const statusBadge = isKeyDirty(activeTab, effScope)
+      ? `<span class="studio-ctx-badge is-dirty">● ยังไม่บันทึก</span>`
+      : (isKeySaved(activeTab, effScope)
+        ? `<span class="studio-ctx-badge is-saved">✨ ปรับแต่งแล้ว</span>`
+        : `<span class="studio-ctx-badge is-default">ค่าเริ่มต้นระบบ</span>`);
+    contextBannerEl.innerHTML = `
+      <div class="studio-ctx-main">
+        <div class="studio-ctx-title-row">
+          <span class="studio-ctx-title">${tabMeta.icon} ${escapeHtml(tabMeta.label)}</span>
+          <span class="studio-ctx-scope-pill">${scopeLabel}</span>
+          ${statusBadge}
+        </div>
+        <div class="studio-ctx-usage">⚡ ซิงค์ใช้งานจริงในส่วนขยาย: ${escapeHtml(tabMeta.usageHint || "")}</div>
+      </div>
+    `;
+  };
+
+  const renderSmartVariableChips = () => {
+    if (!varsChipsEl) return;
+    const tabMeta = getTabMeta(activeTab);
+    const recSet = new Set(tabMeta.recommendedVars || []);
+    const primaryVars = SCRIPT_STUDIO_VARIABLES.filter(v => v.isRawText || recSet.size === 0 || recSet.has(v.token));
+    const extraVars = SCRIPT_STUDIO_VARIABLES.filter(v => !v.isRawText && recSet.size > 0 && !recSet.has(v.token));
+    const shownVars = showAllVarChips ? [...primaryVars, ...extraVars] : primaryVars;
+
+    varsChipsEl.innerHTML = shownVars.map(v => {
+      const accentStyle = !v.isRawText && v.border ? `style="--chip-border:${v.border}; --chip-bg:${v.bg}; --chip-color:${v.color};"` : "";
+      const extraCls = (!v.isRawText && recSet.size > 0 && !recSet.has(v.token)) ? "is-extra-var" : "";
+      return `<button type="button" class="studio-var-chip ${extraCls}" ${accentStyle} data-token="${escapeHtml(v.token)}">${v.label}</button>`;
+    }).join("");
+
+    if (varsExpandBtn) {
+      if (extraVars.length > 0) {
+        varsExpandBtn.style.display = "inline-flex";
+        varsExpandBtn.textContent = showAllVarChips ? "▴ ซ่อนตัวแปรอื่น" : `+ ตัวแปรอื่น (${extraVars.length})`;
+      } else {
+        varsExpandBtn.style.display = "none";
+      }
+    }
+  };
+
+  const renderPreviewAppStrip = () => {
+    if (!previewAppStripEl) return;
+    const effScope = getEffectiveScopeId(activeTab);
+    const tabMeta = getTabMeta(activeTab);
+    if (effScope !== "global" || tabMeta.globalOnly || !Array.isArray(rawApps) || rawApps.length === 0) {
+      previewAppStripEl.style.display = "none";
+      return;
+    }
+    previewAppStripEl.style.display = "flex";
+    const activePreviewAppObj = getSelectedAppObj();
+    const activePreviewId = activePreviewAppObj ? String(activePreviewAppObj.id) : "";
+
+    previewAppStripEl.innerHTML = `
+      <span class="studio-preview-strip-label">👁️ ทดสอบแอป:</span>
+      <div class="studio-preview-strip-pills" id="studio-preview-strip-pills">
+        ${(rawApps || []).map(a => {
+          const label = a.display_name || a.name || "แอป";
+          const theme = getAppTheme(label, a.name || "");
+          const isAct = String(a.id) === activePreviewId;
+          return `
+            <button type="button" class="studio-preview-app-pill ${isAct ? 'active' : ''}" data-preview-app="${escapeHtml(a.id)}" style="--app-color:${theme.color}; --app-border:${theme.border};" title="ทดสอบดูพรีวิวบน ${escapeHtml(cleanAppDisplayName(label))}">
+              ${getAppLogoHtml(label, "xs", theme)}
+              <span>${escapeHtml(cleanAppDisplayName(label))}</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    const stripPills = previewAppStripEl.querySelector("#studio-preview-strip-pills");
+    if (stripPills) enableHorizontalDragScroll(stripPills);
+    previewAppStripEl.querySelectorAll("[data-preview-app]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        haptic();
+        previewTestAppId = btn.dataset.previewApp;
+        if (!previewTestPkgValue.startsWith("__PRESET__:")) {
+          previewTestPkgValue = "";
+        }
+        renderPreviewAppStrip();
+        syncPreviewPkgSelect();
+        renderPackagesEditor();
+        renderBlocksEditor();
+        renderPreview();
+      });
+    });
   };
 
   const getAppPackagesSorted = (appObj) => {
@@ -22865,7 +23674,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   };
 
   const getPreviewPackageContext = () => {
-    if (activeTab === "sales") return null;
+    if (STUDIO_NO_PKG_CONDITION_TABS.has(activeTab)) return null;
     if (previewTestPkgValue && previewTestPkgValue.startsWith("__PRESET__:")) {
       const preset = STUDIO_PREVIEW_PKG_PRESETS.find(p => p.value === previewTestPkgValue);
       if (preset) return { id: "", name: preset.name, isPreset: true };
@@ -22884,7 +23693,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   const syncPreviewPkgSelect = () => {
     if (!previewPkgBar || !previewPkgSelect) return;
-    if (activeTab === "sales") {
+    if (STUDIO_NO_PKG_CONDITION_TABS.has(activeTab)) {
       previewPkgBar.style.display = "none";
       return;
     }
@@ -22983,6 +23792,83 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       ? resolveDeliveryDeviceConfig(appObj, previewPkgObj).defaultDevice
       : "ทุกอุปกรณ์";
 
+    const previewPkgPrice = Number(previewPkgObj?.price || 0) || (appPkgs[0] ? Number(appPkgs[0].price || 0) : 99);
+    const previewDaysNum = Number(previewPkgObj?.days || 0) || (String(resolvedPkgName || "").match(/(\d+)\s*(?:วัน|day)/i) ? parseInt(String(resolvedPkgName).match(/(\d+)\s*(?:วัน|day)/i)[1], 10) : 30);
+
+    const samplePaymentChannels = [
+      "🏦 ช่องทางการชำระเงิน",
+      "ธนาคารกสิกรไทย (KBank)",
+      "เลขบัญชี: `123-4-56789-0`",
+      "👤 ชื่อบัญชี: บจก. พรีเมียม สต็อก (ตัวอย่าง)",
+      "━━━━━━━━━━━━━━━━━━━━━",
+      "โอนแล้วส่งสลิปแจ้งแอดมินได้เลยครับ ✨"
+    ].join("\n");
+
+    const sampleRenewalNote = (() => {
+      const noteKey = getTemplateKey("renewal_note", getEffectiveScopeId("renewal_note"));
+      const noteBlocks = workingDrafts[noteKey] || savedTemplates[noteKey] || savedTemplates["renewal_note::global"] || getDefaultStudioBlocks("renewal_note");
+      return noteBlocks
+        .filter(b => b && b.enabled !== false && (b.content || "").trim())
+        .map(b => resolveStudioBlockContent(b.content, { app_name: appName, customer_name: "คุณลูกค้า VIP" }, appObj))
+        .filter(Boolean)
+        .join("\n\n");
+    })();
+
+    const sampleMultiItemsList = [
+      `1. 📱 *Netflix UHD 4K*\n   📦 แพ็กเกจ: หาร 30 วัน (TV)\n   💵 ราคา: *159 บาท*`,
+      `2. 📱 *Viu Premium*\n   📦 แพ็กเกจ: 30 วัน (หาร 4)\n   💵 ราคา: *25 บาท*`
+    ].join("\n\n");
+
+    const computeSampleExplainVars = (daysCnt) => {
+      const thaiMonthsFull = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+      const thaiMonthsShort = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      const fmtShort = (dt) => `${dt.getDate()} ${thaiMonthsShort[dt.getMonth()]} ${dt.getFullYear() + 543}`;
+      const startDt = new Date();
+      startDt.setHours(0, 0, 0, 0);
+      const endDt = new Date(startDt);
+      endDt.setDate(endDt.getDate() + (daysCnt || 30) - 1);
+      endDt.setHours(23, 59, 0, 0);
+      const nextDt = new Date(endDt);
+      nextDt.setDate(nextDt.getDate() + 1);
+
+      let cur = new Date(startDt);
+      const lines = [];
+      let total = 0;
+      while (cur <= endDt) {
+        const y = cur.getFullYear();
+        const m = cur.getMonth();
+        const mEnd = new Date(y, m + 1, 0);
+        const sDay = (y === startDt.getFullYear() && m === startDt.getMonth()) ? startDt.getDate() : 1;
+        const eDay = (y === endDt.getFullYear() && m === endDt.getMonth()) ? endDt.getDate() : mEnd.getDate();
+        const dInM = eDay - sDay + 1;
+        total += dInM;
+        lines.push(`- เดือน${thaiMonthsFull[m]} (นับวันที่ ${sDay} ถึง ${eDay} ได้ทั้งหมด ${dInM} วัน)`);
+        cur = new Date(y, m + 1, 1);
+      }
+      return {
+        start_date: fmtShort(startDt),
+        end_date: fmtShort(endDt),
+        next_day: fmtShort(nextDt),
+        days: String(total),
+        breakdown_list: lines.join("\n")
+      };
+    };
+
+    const explainVars = computeSampleExplainVars(previewDaysNum);
+
+    const commonExtendedVars = {
+      price: String(previewPkgPrice),
+      days: String(previewDaysNum),
+      total_price: activeTab === "billing_multi" ? "184" : String(previewPkgPrice),
+      items_count: "2",
+      items_list: sampleMultiItemsList,
+      renewal_notice: sampleRenewalNote,
+      payment_channels: samplePaymentChannels,
+      old_pin: "4821",
+      pin_status: "เปลี่ยนรหัส PIN ใหม่",
+      ...explainVars
+    };
+
     if (previewDataMode === "real") {
       const sourceAccs = (allAccountsList && allAccountsList.length > 0) ? allAccountsList : (rawAccounts || []);
       const appAccs = sourceAccs.filter(a => !appObj || String(a.app_id) === String(appObj.id));
@@ -22990,18 +23876,18 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         || (resolvedPkgName ? appAccs.find(a => (a.package_name || "").trim().toLowerCase() === resolvedPkgName.trim().toLowerCase()) : null)
         || appAccs[0]
         || sourceAccs[0];
-      const previewPkgDays = Number(previewPkgObj?.days || 0) || (String(resolvedPkgName || "").match(/(\d+)\s*(?:วัน|day)/i) ? parseInt(String(resolvedPkgName).match(/(\d+)\s*(?:วัน|day)/i)[1], 10) : 30);
       const previewSampleExpDate = (() => {
         const d = new Date();
-        d.setDate(d.getDate() + (previewPkgDays || 30) - 1);
+        d.setDate(d.getDate() + (previewDaysNum || 30) - 1);
         d.setHours(23, 59, 0, 0);
         return d;
       })();
       if (matchedRealAcc) {
         const expStr = matchedRealAcc.expiry_date
-          ? formatCustomerDeliveryExpiryThai(new Date(matchedRealAcc.expiry_date), previewPkgDays, { includeBreakdown: activeTab === "delivery" })
-          : formatCustomerDeliveryExpiryThai(previewSampleExpDate, previewPkgDays, { includeBreakdown: activeTab === "delivery" });
+          ? formatCustomerDeliveryExpiryThai(new Date(matchedRealAcc.expiry_date), previewDaysNum, { includeBreakdown: activeTab === "delivery" })
+          : formatCustomerDeliveryExpiryThai(previewSampleExpDate, previewDaysNum, { includeBreakdown: activeTab === "delivery" });
         return {
+          ...commonExtendedVars,
           app_name: (matchedRealAcc.app_name || appName).toUpperCase(),
           package_name: resolvedPkgName,
           package_id: resolvedPkgId,
@@ -23019,15 +23905,15 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       }
     }
 
-    const fallbackSampleDays = Number(previewPkgObj?.days || 0) || (String(resolvedPkgName || "").match(/(\d+)\s*(?:วัน|day)/i) ? parseInt(String(resolvedPkgName).match(/(\d+)\s*(?:วัน|day)/i)[1], 10) : 30);
     const fallbackSampleDate = (() => {
       const d = new Date();
-      d.setDate(d.getDate() + (fallbackSampleDays || 30) - 1);
+      d.setDate(d.getDate() + (previewDaysNum || 30) - 1);
       d.setHours(23, 59, 0, 0);
       return d;
     })();
 
     return {
+      ...commonExtendedVars,
       app_name: appName.toUpperCase(),
       package_name: resolvedPkgName,
       package_id: resolvedPkgId,
@@ -23038,7 +23924,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       profile: "จอ 1",
       pin: "1111",
       device: previewDefaultDev,
-      expiry_date: formatCustomerDeliveryExpiryThai(fallbackSampleDate, fallbackSampleDays, { includeBreakdown: activeTab === "delivery" }),
+      expiry_date: formatCustomerDeliveryExpiryThai(fallbackSampleDate, previewDaysNum, { includeBreakdown: activeTab === "delivery" }),
       otp_link: "https://code.varinzxify.com/",
       packages_list: buildPackagesListText(appObj)
     };
@@ -23054,20 +23940,27 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const vars = getPreviewVariables();
     const appObj = getSelectedAppObj();
     const previewPkgCtx = getPreviewPackageContext();
+    const effScope = getEffectiveScopeId(activeTab);
     if (previewAppBadge) {
       const autoFlags = [];
       if (appObj) {
         if (appObj.show_profile === false || appObj.show_profile === 0 || appObj.show_profile === "0") autoFlags.push("ซ่อนโปรไฟล์");
         if (appObj.show_pin === false || appObj.show_pin === 0 || appObj.show_pin === "0") autoFlags.push("ซ่อน PIN");
       }
-      if (previewPkgCtx && activeTab !== "sales") {
+      if (previewPkgCtx && !STUDIO_NO_PKG_CONDITION_TABS.has(activeTab)) {
         const cls = classifyStudioPackage(previewPkgCtx.name);
         autoFlags.push(cls.isPrivate ? "👑 ส่วนตัว" : "👥 แบบหาร");
       }
       const autoNote = autoFlags.length > 0 ? ` • ${autoFlags.join("/")}` : "";
-      previewAppBadge.textContent = activeScopeAppId === "global"
-        ? `🌐 เทมเพลตกลาง (${appObj ? (appObj.display_name || appObj.name) : "ทั่วไป"}${autoNote})`
-        : `🎬 ${appObj ? (appObj.display_name || appObj.name) : ""}${autoNote}`;
+      if (getTabMeta(activeTab).globalOnly) {
+        previewAppBadge.innerHTML = `<span>🛍️ บิลรวมทุกแอป</span>`;
+      } else if (appObj) {
+        const lbl = appObj.display_name || appObj.name || "แอป";
+        const th = getAppTheme(lbl, appObj.name || "");
+        previewAppBadge.innerHTML = `${getAppLogoHtml(lbl, "xs", th)} <span>${escapeHtml(cleanAppDisplayName(lbl))}${escapeHtml(autoNote)}</span>`;
+      } else {
+        previewAppBadge.innerHTML = `<span>🌐 เทมเพลตกลาง${escapeHtml(autoNote)}</span>`;
+      }
     }
 
     const previewAppId = appObj ? appObj.id : null;
@@ -23112,6 +24005,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         gotoPkgsBtn.addEventListener("click", () => {
           haptic();
           closeQuickEditSheet();
+          packagesPanelExpanded = true;
+          renderPackagesEditor();
           mobilePane = "editor";
           workspaceEl.setAttribute("data-mobile-pane", "editor");
           overlay.querySelectorAll(".studio-mobile-switch-btn").forEach(b => b.classList.toggle("active", b.dataset.pane === "editor"));
@@ -23126,6 +24021,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           const blocksArr = getActiveBlocks();
           const newId = `blk_custom_${Date.now()}`;
           blocksArr.push({ id: newId, title: `ส่วนเพิ่มเติม #${blocksArr.length + 1}`, enabled: true, content: "" });
+          markActiveDirty();
           renderBlocksEditor();
           renderPreview();
           openQuickEditSheet(newId);
@@ -23172,38 +24068,48 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       `;
     };
 
+    const appDisplayLabel = appObj.display_name || appObj.name || "แอป";
+    const appTheme = getAppTheme(appDisplayLabel, appObj.name || "");
+
     pkgsContainerEl.innerHTML = `
-      <div class="studio-packages-section">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <div class="studio-packages-section ${packagesPanelExpanded ? "is-expanded" : "is-collapsed"}">
+        <div class="studio-packages-header-bar" id="studio-packages-toggle-bar">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
+            <span class="studio-pkg-app-logo">${getAppLogoHtml(appDisplayLabel, "xs", appTheme)}</span>
             <div style="font-size: 12px; font-weight: 800; color: #34d399;">
-              💰 จัดการชื่อ & ราคาแพ็กเกจ: ${escapeHtml(appObj.display_name || appObj.name)} (ซิงค์ D1)
+              จัดการแพ็กเกจ: ${escapeHtml(cleanAppDisplayName(appDisplayLabel))}
             </div>
             <span id="studio-pkg-sale-summary-slot">${computeSaleSummaryHtml()}</span>
           </div>
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <button type="button" id="studio-open-compat-btn" class="studio-pkg-compat-head-btn" title="🔗 ตั้งค่าแพ็กเกจที่ใช้ร่วมกันได้ & ราคาขั้นต่ำรอบโละของแอปนี้ (ซิงค์ D1)">
-              <span>🔗</span><span>แพ็กเกจร่วม</span>
-            </button>
-            <button type="button" id="studio-add-pkg-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 11px; font-weight: 700; cursor: pointer;">
-              ➕ เพิ่มแพ็กเกจใหม่
+            ${packagesPanelExpanded ? `
+              <button type="button" id="studio-open-compat-btn" class="studio-pkg-compat-head-btn" title="🔗 ตั้งค่าแพ็กเกจที่ใช้ร่วมกันได้ & ราคาขั้นต่ำรอบโละของแอปนี้ (ซิงค์ D1)">
+                <span>🔗</span><span>แพ็กเกจร่วม</span>
+              </button>
+              <button type="button" id="studio-add-pkg-btn" style="padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.16); color: #6ee7b7; font-size: 11px; font-weight: 700; cursor: pointer;">
+                ➕ เพิ่มแพ็กเกจ
+              </button>
+            ` : ""}
+            <button type="button" id="studio-pkg-collapse-btn" class="studio-pkg-collapse-btn">
+              ${packagesPanelExpanded ? "▴ พับเก็บ" : "▾ จัดการราคา / แพ็กเกจ"}
             </button>
           </div>
         </div>
+        ${packagesPanelExpanded ? `
         <div style="font-size: 10.5px; color: #94a3b8;">
           สลับสวิตช์ เปิด/ปิดขาย เพื่อซ่อนแพ็กเกจทันที (ซิงค์ D1 อัตโนมัติ) — แตะ 📋 เพื่อคัดลอกแถว หรือแก้ชื่อ / ราคา / วัน / จอ แล้วกด 💾 เพื่อบันทึก
         </div>
         ${appPkgs.length > 0 ? `
           <div class="studio-pkg-head-row">
             <span>ชื่อแพ็กเกจ</span>
-            <span>ราคา (฿)</span>
-            <span>วัน</span>
-            <span>จอ</span>
+            <span style="text-align: center;">ราคา (฿)</span>
+            <span style="text-align: center;">วัน</span>
+            <span style="text-align: center;">จอ</span>
             <span style="text-align: right;">เปิดขาย / จัดการ</span>
           </div>
         ` : ""}
         <div id="studio-pkg-rows" style="display: flex; flex-direction: column; gap: 6px;">
-          ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจใหม่" ได้เลย</div>` : appPkgs.map(pkg => {
+          ${appPkgs.length === 0 ? `<div style="font-size: 11.5px; color: #94a3b8; padding: 6px;">ยังไม่มีแพ็กเกจในแอปนี้ กด "➕ เพิ่มแพ็กเกจ" ได้เลย</div>` : appPkgs.map(pkg => {
             const isSaleOff = isPackageSaleDisabled(pkg);
             const isDraft = Boolean(pkg._isDraft);
             const compatInfo = !isDraft ? resolvePackageCompatibility(appObj, pkg) : null;
@@ -23218,9 +24124,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                 <input type="text" class="studio-pkg-input studio-pkg-name" value="${escapeHtml(pkg.name || "")}" placeholder="ชื่อแพ็กเกจ">
                 ${isDraft ? `<span class="studio-pkg-draft-badge" title="สำเนาใหม่ที่ยังไม่บันทึกลง D1 — แก้ไขแล้วกด 💾 เพื่อบันทึก">✨ สำเนาใหม่ • กด 💾 บันทึก</span>` : ""}
               </div>
-              <input type="number" class="studio-pkg-input studio-pkg-price" value="${Number(pkg.price || 0)}" placeholder="ราคา (฿)" min="0">
-              <input type="number" class="studio-pkg-input studio-pkg-days" value="${pkg.days || 30}" placeholder="วัน" min="1" title="จำนวนวัน">
-              <input type="number" class="studio-pkg-input studio-pkg-screens" value="${pkg.screens || 1}" placeholder="จอ" min="1" title="จำนวนจอ">
+              <input type="number" class="studio-pkg-input studio-pkg-num studio-pkg-price" value="${Number(pkg.price || 0)}" placeholder="ราคา" min="0">
+              <input type="number" class="studio-pkg-input studio-pkg-num studio-pkg-days" value="${pkg.days || 30}" placeholder="วัน" min="1" title="จำนวนวัน">
+              <input type="number" class="studio-pkg-input studio-pkg-num studio-pkg-screens" value="${pkg.screens || 1}" placeholder="จอ" min="1" title="จำนวนจอ">
               <div class="studio-pkg-row-actions">
                 <label class="studio-toggle-switch studio-pkg-sale-switch" title="${isSaleOff ? "ปิดการขายอยู่ — แตะเพื่อเปิดขาย" : "เปิดการขายอยู่ — แตะเพื่อปิดขาย"}">
                   <input type="checkbox" class="studio-pkg-sale-toggle" ${isSaleOff ? "" : "checked"}>
@@ -23236,8 +24142,29 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             `;
           }).join("")}
         </div>
+        ` : ""}
       </div>
     `;
+
+    const collapseBtn = pkgsContainerEl.querySelector("#studio-pkg-collapse-btn");
+    if (collapseBtn) {
+      collapseBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        haptic();
+        packagesPanelExpanded = !packagesPanelExpanded;
+        renderPackagesEditor();
+      });
+    }
+    const pkgToggleBar = pkgsContainerEl.querySelector("#studio-packages-toggle-bar");
+    if (pkgToggleBar && !packagesPanelExpanded) {
+      pkgToggleBar.style.cursor = "pointer";
+      pkgToggleBar.addEventListener("click", () => {
+        haptic();
+        packagesPanelExpanded = true;
+        renderPackagesEditor();
+      });
+    }
+    if (!packagesPanelExpanded) return;
 
     const d1Headers = {
       "apikey": currentShop.key,
@@ -23680,20 +24607,21 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       .replace(/\s*\((แบบหาร|บัญชีส่วนตัว|มีจอชน|จอไม่ชน|สำเนา)\)\s*$/g, "")
       .trim();
 
+    const showPkgForTab = !STUDIO_NO_PKG_CONDITION_TABS.has(activeTab);
     let toastDetail = "ปรับข้อความและเงื่อนไขได้เลย";
-    if (activeTab !== "sales" && srcMode === "shared") {
+    if (showPkgForTab && srcMode === "shared") {
       cloned.targetPkgMode = "private";
       cloned.title = `${baseTitle} (บัญชีส่วนตัว)`;
       toastDetail = "สลับเงื่อนไขเป็น 👑 บัญชีส่วนตัว ให้อัตโนมัติ";
-    } else if (activeTab !== "sales" && srcMode === "private") {
+    } else if (showPkgForTab && srcMode === "private") {
       cloned.targetPkgMode = "shared";
       cloned.title = `${baseTitle} (แบบหาร)`;
       toastDetail = "สลับเงื่อนไขเป็น 👥 แบบหาร ให้อัตโนมัติ";
-    } else if (activeTab !== "sales" && srcMode === "conflict") {
+    } else if (showPkgForTab && srcMode === "conflict") {
       cloned.targetPkgMode = "no_conflict";
       cloned.title = `${baseTitle} (จอไม่ชน)`;
       toastDetail = "สลับเงื่อนไขเป็น 🛡️ จอไม่ชน ให้อัตโนมัติ";
-    } else if (activeTab !== "sales" && srcMode === "no_conflict") {
+    } else if (showPkgForTab && srcMode === "no_conflict") {
       cloned.targetPkgMode = "conflict";
       cloned.title = `${baseTitle} (มีจอชน)`;
       toastDetail = "สลับเงื่อนไขเป็น ⚡ มีจอชน ให้อัตโนมัติ";
@@ -23702,15 +24630,16 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     }
 
     blocks.splice(idx + 1, 0, cloned);
+    markActiveDirty();
     focusedBlockId = cloned.id;
     openAppsDrawerBlockId = null;
-    openPkgDrawerBlockId = activeTab !== "sales" ? cloned.id : null;
+    openPkgDrawerBlockId = showPkgForTab ? cloned.id : null;
     renderBlocksEditor();
     renderPreview();
 
     if (openInSheet) {
       quickEditAppsOpen = false;
-      quickEditPkgOpen = activeTab !== "sales";
+      quickEditPkgOpen = showPkgForTab;
       openQuickEditSheet(cloned.id);
     } else {
       const clonedCard = blocksListEl.querySelector(`[data-block-id="${CSS.escape(cloned.id)}"]`);
@@ -23724,7 +24653,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const previewAppObj = getSelectedAppObj();
     const previewAppId = previewAppObj ? previewAppObj.id : null;
     const previewPkgCtx = getPreviewPackageContext();
-    const showPkgControls = activeTab !== "sales";
+    const showPkgControls = !STUDIO_NO_PKG_CONDITION_TABS.has(activeTab);
+    const hideAppsTargeting = Boolean(getTabMeta(activeTab).globalOnly);
 
     blocksListEl.innerHTML = blocks.map((blk, idx) => {
       const appSummary = formatBlockAppsSummary(blk);
@@ -23754,10 +24684,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         </div>
         <div class="studio-block-apps-bar">
           <div class="studio-block-filter-triggers">
+            ${hideAppsTargeting ? '' : `
             <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" title="คลิกเพื่อเลือกว่าบล็อกนี้จะแสดงหรือซ่อนในแอปอะไรบ้าง">
               <span>${escapeHtml(appSummary.text)}</span>
               <span style="opacity: 0.75;">${isDrawerOpen ? '▴' : '▾'}</span>
             </button>
+            `}
             ${showPkgControls ? `
               <button type="button" class="studio-block-pkg-trigger ${pkgSummary.variantClass}" title="คลิกเพื่อตั้งเงื่อนไขแสดงบล็อกนี้ตามประเภทแพ็กเกจ (แบบหาร / บัญชีส่วนตัว / เจาะจง)">
                 <span class="studio-pkg-trigger-text">${escapeHtml(pkgSummary.text)}</span>
@@ -23782,11 +24714,13 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             </button>
             ${(rawApps || []).map(a => {
               const isSel = selectedSet.has(String(a.id));
-              const theme = getAppTheme(a.display_name || a.name);
+              const lbl = a.display_name || a.name || "แอป";
+              const theme = getAppTheme(lbl, a.name || "");
               return `
                 <button type="button" class="studio-app-target-chip ${isSel ? 'selected' : ''} ${isSel && isExcludeMode ? 'is-exclude-mode' : ''}" data-target-app="${escapeHtml(a.id)}">
-                  <span>${isSel ? (isExcludeMode ? '✕' : '✓') : theme.icon}</span>
-                  <span>${escapeHtml(a.display_name || a.name)}</span>
+                  <span class="studio-chip-app-logo">${getAppLogoHtml(lbl, "xs", theme)}</span>
+                  <span>${escapeHtml(cleanAppDisplayName(lbl))}</span>
+                  ${isSel ? `<span class="studio-chip-check">${isExcludeMode ? '✕' : '✓'}</span>` : ''}
                 </button>
               `;
             }).join("")}
@@ -23836,16 +24770,19 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       const syncFromEditor = () => {
         blk.content = serializeRichEditorToTemplate(editorEl);
         if (statsEl) statsEl.textContent = computeBlockStatsText(blk.content);
+        markActiveDirty();
         renderPreview();
       };
 
       titleInput.addEventListener("input", () => {
         blk.title = titleInput.value;
+        markActiveDirty();
       });
 
       toggleInput.addEventListener("change", () => {
         blk.enabled = toggleInput.checked;
         card.classList.toggle("is-disabled", !blk.enabled);
+        markActiveDirty();
         renderPreview();
       });
 
@@ -23933,6 +24870,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           haptic();
           const nextMode = mBtn.dataset.cardPkgMode || "all";
           blk.targetPkgMode = nextMode === "all" ? undefined : nextMode;
+          markActiveDirty();
           renderBlocksEditor();
           renderPreview();
         });
@@ -23947,6 +24885,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           if (eIdx >= 0) list.splice(eIdx, 1);
           else list.push(pid);
           blk.targetPkgIds = list.length > 0 ? list : undefined;
+          markActiveDirty();
           renderBlocksEditor();
           renderPreview();
         });
@@ -23959,6 +24898,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           const summary = formatBlockPkgSummary(blk);
           const textSpan = card.querySelector(".studio-pkg-trigger-text");
           if (textSpan) textSpan.textContent = summary.text;
+          markActiveDirty();
           renderPreview();
         });
       }
@@ -23974,6 +24914,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         mBtn.addEventListener("click", () => {
           haptic();
           blk.targetAppsMode = mBtn.dataset.appsMode === "exclude" ? "exclude" : "include";
+          markActiveDirty();
           renderBlocksEditor();
           renderPreview();
         });
@@ -23995,6 +24936,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
             }
             blk.targetApps = list.length > 0 ? list : null;
           }
+          markActiveDirty();
           renderBlocksEditor();
           renderPreview();
         });
@@ -24019,6 +24961,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         }
         haptic();
         blocks.splice(idx, 1);
+        markActiveDirty();
         renderBlocksEditor();
         renderPreview();
       });
@@ -24069,6 +25012,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
     // 2. SWAP & RE-RENDER
     [blocks[fromIdx], blocks[toIdx]] = [blocks[toIdx], blocks[fromIdx]];
+    markActiveDirty();
     renderBlocksEditor();
     if (reopenSheet) {
       openQuickEditSheet(movedBlockId);
@@ -24137,10 +25081,16 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
     const appSummary = formatBlockAppsSummary(blk);
     const pkgSummary = formatBlockPkgSummary(blk);
-    const showPkgControls = activeTab !== "sales";
+    const showPkgControls = !STUDIO_NO_PKG_CONDITION_TABS.has(activeTab);
+    const hideAppsTargeting = Boolean(getTabMeta(activeTab).globalOnly);
     const selectedSet = new Set((Array.isArray(blk.targetApps) ? blk.targetApps : []).map(String));
     const isAllSelected = selectedSet.size === 0;
     const isExcludeMode = blk.targetAppsMode === "exclude";
+    const sheetRecSet = new Set(getTabMeta(activeTab).recommendedVars || []);
+    const orderedSheetVars = [
+      ...SCRIPT_STUDIO_VARIABLES.filter(v => v.isRawText || sheetRecSet.size === 0 || sheetRecSet.has(v.token)),
+      ...SCRIPT_STUDIO_VARIABLES.filter(v => !v.isRawText && sheetRecSet.size > 0 && !sheetRecSet.has(v.token))
+    ];
 
     quickEditSheetEl.innerHTML = `
       <div class="studio-sheet-handle"></div>
@@ -24161,10 +25111,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
       <div class="studio-block-apps-bar" style="margin-bottom: 2px;">
         <div class="studio-block-filter-triggers">
+          ${hideAppsTargeting ? '' : `
           <button type="button" class="studio-block-apps-trigger ${appSummary.isExcluded ? 'is-excluded' : (appSummary.isFiltered ? 'is-filtered' : '')}" id="studio-sheet-apps-trigger">
             <span>${escapeHtml(appSummary.text)}</span>
             <span style="opacity:0.75;">${quickEditAppsOpen ? '▴' : '▾'}</span>
           </button>
+          `}
           ${showPkgControls ? `
             <button type="button" class="studio-block-pkg-trigger ${pkgSummary.variantClass}" id="studio-sheet-pkg-trigger">
               <span class="studio-pkg-trigger-text">${escapeHtml(pkgSummary.text)}</span>
@@ -24184,11 +25136,13 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           </button>
           ${(rawApps || []).map(a => {
             const isSel = selectedSet.has(String(a.id));
-            const theme = getAppTheme(a.display_name || a.name);
+            const lbl = a.display_name || a.name || "แอป";
+            const theme = getAppTheme(lbl, a.name || "");
             return `
               <button type="button" class="studio-app-target-chip ${isSel ? 'selected' : ''} ${isSel && isExcludeMode ? 'is-exclude-mode' : ''}" data-sheet-app="${escapeHtml(a.id)}">
-                <span>${isSel ? (isExcludeMode ? '✕' : '✓') : theme.icon}</span>
-                <span>${escapeHtml(a.display_name || a.name)}</span>
+                <span class="studio-chip-app-logo">${getAppLogoHtml(lbl, "xs", theme)}</span>
+                <span>${escapeHtml(cleanAppDisplayName(lbl))}</span>
+                ${isSel ? `<span class="studio-chip-check">${isExcludeMode ? '✕' : '✓'}</span>` : ''}
               </button>
             `;
           }).join("")}
@@ -24201,9 +25155,10 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       ` : ''}
 
       <div class="studio-sheet-vars-scroll" id="studio-sheet-vars">
-        ${SCRIPT_STUDIO_VARIABLES.map(v => `
-          <button type="button" class="studio-var-chip" data-token="${escapeHtml(v.token)}">${v.label}</button>
-        `).join("")}
+        ${orderedSheetVars.map(v => {
+          const accentStyle = !v.isRawText && v.border ? `style="--chip-border:${v.border}; --chip-bg:${v.bg}; --chip-color:${v.color};"` : "";
+          return `<button type="button" class="studio-var-chip" ${accentStyle} data-token="${escapeHtml(v.token)}">${v.label}</button>`;
+        }).join("")}
       </div>
 
       <div class="studio-rich-editor-wrap" style="border-color: rgba(192,132,252,0.6);">
@@ -24248,6 +25203,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const syncSheet = () => {
       blk.content = serializeRichEditorToTemplate(sheetEditor);
       if (sheetStats) sheetStats.textContent = computeBlockStatsText(blk.content);
+      markActiveDirty();
       renderPreview();
       // Keep left editor pane in sync too (if visible on desktop)
       const mirrorEditor = blocksListEl.querySelector(`[data-block-id="${CSS.escape(blk.id)}"] .studio-rich-editor`);
@@ -24258,12 +25214,14 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
     quickEditSheetEl.querySelector("#studio-sheet-title").addEventListener("input", (e) => {
       blk.title = e.target.value;
+      markActiveDirty();
       const mirrorTitle = blocksListEl.querySelector(`[data-block-id="${CSS.escape(blk.id)}"] .studio-block-title-input`);
       if (mirrorTitle) mirrorTitle.value = blk.title;
     });
 
     quickEditSheetEl.querySelector("#studio-sheet-toggle").addEventListener("change", (e) => {
       blk.enabled = e.target.checked;
+      markActiveDirty();
       renderBlocksEditor();
       renderPreview();
     });
@@ -24297,16 +25255,20 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       }
       haptic();
       blocks.splice(idx, 1);
+      markActiveDirty();
       renderBlocksEditor();
       closeQuickEditSheet();
     });
 
-    quickEditSheetEl.querySelector("#studio-sheet-apps-trigger").addEventListener("click", () => {
-      haptic();
-      quickEditAppsOpen = !quickEditAppsOpen;
-      if (quickEditAppsOpen) quickEditPkgOpen = false;
-      openQuickEditSheet(blk.id);
-    });
+    const sheetAppsTrigger = quickEditSheetEl.querySelector("#studio-sheet-apps-trigger");
+    if (sheetAppsTrigger) {
+      sheetAppsTrigger.addEventListener("click", () => {
+        haptic();
+        quickEditAppsOpen = !quickEditAppsOpen;
+        if (quickEditAppsOpen) quickEditPkgOpen = false;
+        openQuickEditSheet(blk.id);
+      });
+    }
 
     const sheetPkgTrigger = quickEditSheetEl.querySelector("#studio-sheet-pkg-trigger");
     if (sheetPkgTrigger) {
@@ -24323,6 +25285,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         haptic();
         const nextMode = mBtn.dataset.sheetPkgMode || "all";
         blk.targetPkgMode = nextMode === "all" ? undefined : nextMode;
+        markActiveDirty();
         renderBlocksEditor();
         openQuickEditSheet(blk.id);
       });
@@ -24337,6 +25300,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         if (eIdx >= 0) list.splice(eIdx, 1);
         else list.push(pid);
         blk.targetPkgIds = list.length > 0 ? list : undefined;
+        markActiveDirty();
         renderBlocksEditor();
         openQuickEditSheet(blk.id);
       });
@@ -24346,6 +25310,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     if (sheetPkgKwInput) {
       sheetPkgKwInput.addEventListener("input", () => {
         blk.targetPkgKeywords = sheetPkgKwInput.value;
+        markActiveDirty();
         const summary = formatBlockPkgSummary(blk);
         const textSpan = quickEditSheetEl.querySelector("#studio-sheet-pkg-trigger .studio-pkg-trigger-text");
         if (textSpan) textSpan.textContent = summary.text;
@@ -24358,6 +25323,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
       mBtn.addEventListener("click", () => {
         haptic();
         blk.targetAppsMode = mBtn.dataset.sheetAppsMode === "exclude" ? "exclude" : "include";
+        markActiveDirty();
         renderBlocksEditor();
         openQuickEditSheet(blk.id);
       });
@@ -24376,6 +25342,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           else list.push(tId);
           blk.targetApps = list.length > 0 ? list : null;
         }
+        markActiveDirty();
         renderBlocksEditor();
         openQuickEditSheet(blk.id);
       });
@@ -24446,62 +25413,84 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
 
   const renderAllStudio = () => {
     closeQuickEditSheet();
+    renderScopePickerTrigger();
+    renderStudioSidebarNav();
+    renderEditorContextBanner();
+    renderSmartVariableChips();
+    renderPreviewAppStrip();
     syncPreviewPkgSelect();
     renderPackagesEditor();
     renderBlocksEditor();
     renderPreview();
+    updateSaveBtnState();
   };
 
-  // Tab Switch + Desktop Drag Scroll
-  const studioTabsEl = overlay.querySelector("#studio-tabs");
-  if (studioTabsEl) enableHorizontalDragScroll(studioTabsEl);
-  overlay.querySelectorAll(".studio-tab-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
+  // Visual App Picker Popover Controls (Real App Logos)
+  if (pickerTriggerEl && pickerPopoverEl) {
+    pickerTriggerEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (getTabMeta(activeTab).globalOnly) return;
       haptic();
-      activeTab = btn.dataset.studioTab;
-      focusedBlockId = null;
-      openAppsDrawerBlockId = null;
-      openPkgDrawerBlockId = null;
-      lastFocusedEditor = null;
-      lastSavedRange = null;
-      overlay.querySelectorAll(".studio-tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-      renderAllStudio();
-    });
-  });
-
-  // Scope App Switch
-  if (scopeSelect) {
-    scopeSelect.addEventListener("change", () => {
-      haptic();
-      activeScopeAppId = scopeSelect.value || "global";
-      if (activeScopeAppId !== "global") {
-        previewTestAppId = activeScopeAppId;
-        if (previewAppSelect) previewAppSelect.value = previewTestAppId;
+      appPickerOpen = !appPickerOpen;
+      pickerPopoverEl.classList.toggle("is-open", appPickerOpen);
+      pickerTriggerEl.setAttribute("aria-expanded", appPickerOpen ? "true" : "false");
+      if (appPickerOpen) {
+        appPickerQuery = "";
+        if (pickerSearchEl) pickerSearchEl.value = "";
+        if (pickerSearchClearEl) pickerSearchClearEl.style.display = "none";
+        renderAppPickerList();
+        if (pickerSearchEl) setTimeout(() => pickerSearchEl.focus(), 40);
       }
-      if (!previewTestPkgValue.startsWith("__PRESET__:")) {
-        previewTestPkgValue = "";
-      }
-      focusedBlockId = null;
-      openAppsDrawerBlockId = null;
-      openPkgDrawerBlockId = null;
-      lastFocusedEditor = null;
-      lastSavedRange = null;
-      renderAllStudio();
     });
   }
 
-  // Preview Test App Switch (lets you test conditional per-block apps live!)
-  if (previewAppSelect) {
-    previewAppSelect.addEventListener("change", () => {
-      haptic();
-      previewTestAppId = previewAppSelect.value;
-      if (!previewTestPkgValue.startsWith("__PRESET__:")) {
-        previewTestPkgValue = "";
+  if (pickerSearchEl) {
+    pickerSearchEl.addEventListener("input", () => {
+      appPickerQuery = pickerSearchEl.value || "";
+      if (pickerSearchClearEl) pickerSearchClearEl.style.display = appPickerQuery ? "inline-flex" : "none";
+      renderAppPickerList();
+    });
+    pickerSearchEl.addEventListener("click", (e) => e.stopPropagation());
+  }
+
+  if (pickerSearchClearEl) {
+    pickerSearchClearEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      appPickerQuery = "";
+      if (pickerSearchEl) {
+        pickerSearchEl.value = "";
+        pickerSearchEl.focus();
       }
-      syncPreviewPkgSelect();
-      renderPackagesEditor();
-      renderBlocksEditor();
-      renderPreview();
+      pickerSearchClearEl.style.display = "none";
+      renderAppPickerList();
+    });
+  }
+
+  overlay.addEventListener("click", (e) => {
+    if (appPickerOpen && pickerWrapEl && !pickerWrapEl.contains(e.target)) {
+      closeAppPicker();
+    }
+  });
+
+  const handleStudioKeydown = (e) => {
+    if (e.key === "Escape") {
+      if (appPickerOpen) {
+        closeAppPicker();
+      } else if (quickEditBlockId) {
+        closeQuickEditSheet();
+      } else {
+        closeStudio();
+      }
+    }
+  };
+  document.addEventListener("keydown", handleStudioKeydown);
+
+  // Smart Variable Chips expand/collapse toggle
+  if (varsExpandBtn) {
+    varsExpandBtn.addEventListener("click", () => {
+      haptic();
+      showAllVarChips = !showAllVarChips;
+      renderSmartVariableChips();
     });
   }
 
@@ -24544,6 +25533,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const blocks = getActiveBlocks();
     const newId = `blk_custom_${Date.now()}`;
     blocks.push({ id: newId, title: `ส่วนเพิ่มเติม #${blocks.length + 1}`, enabled: true, content: "" });
+    markActiveDirty();
     focusedBlockId = newId;
     renderBlocksEditor();
     renderPreview();
@@ -24558,10 +25548,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   const sampleBtn = overlay.querySelector("#studio-data-sample-btn");
   const realBtn = overlay.querySelector("#studio-data-real-btn");
   const updateDataModeBtns = () => {
-    sampleBtn.style.borderColor = previewDataMode === "sample" ? "#34d399" : "rgba(56,189,248,0.28)";
-    sampleBtn.style.color = previewDataMode === "sample" ? "#6ee7b7" : "#bae6fd";
-    realBtn.style.borderColor = previewDataMode === "real" ? "#34d399" : "rgba(56,189,248,0.28)";
-    realBtn.style.color = previewDataMode === "real" ? "#6ee7b7" : "#bae6fd";
+    if (sampleBtn) sampleBtn.classList.toggle("active", previewDataMode === "sample");
+    if (realBtn) realBtn.classList.toggle("active", previewDataMode === "real");
   };
   sampleBtn.addEventListener("click", () => {
     haptic();
@@ -24580,9 +25568,12 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   overlay.querySelector("#studio-reset-btn").addEventListener("click", async () => {
     if (!confirm("↩️ ต้องการคืนค่าบล็อกสคริปต์ของแท็บนี้กลับเป็นค่าเริ่มต้นใช่หรือไม่?")) return;
     haptic();
-    const key = getTemplateKey(activeTab, activeScopeAppId);
-    delete allTemplates[key];
-    await saveScriptStudioTemplatesToD1(allTemplates);
+    const effScope = getEffectiveScopeId(activeTab);
+    const key = getTemplateKey(activeTab, effScope);
+    delete savedTemplates[key];
+    delete workingDrafts[key];
+    dirtyKeys.delete(key);
+    await saveScriptStudioTemplatesToD1(savedTemplates);
     renderAllStudio();
     showToast("↩️ คืนค่าเทมเพลตเริ่มต้นและซิงค์ D1 เรียบร้อย!");
   });
@@ -24599,30 +25590,55 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     showToast("📋 คัดลอกสคริปต์พรีวิวเรียบร้อยแล้ว! ลองวางใน LINE ได้เลย ✨");
   });
 
-  // Save Template (Local + Cloud Sync to Cloudflare D1)
-  overlay.querySelector("#studio-save-template-btn").addEventListener("click", async (e) => {
+  // Save Template (commits ONLY edited/active keys into D1 without polluting untouched tabs!)
+  saveTemplateBtn.addEventListener("click", async (e) => {
     haptic();
     const saveBtn = e.currentTarget;
-    const origText = saveBtn.textContent;
     saveBtn.disabled = true;
     saveBtn.textContent = "⏳ กำลังซิงค์ขึ้น D1...";
-    const synced = await saveScriptStudioTemplatesToD1(allTemplates);
-    saveBtn.disabled = false;
-    saveBtn.textContent = origText;
+
+    const keysToCommit = new Set(dirtyKeys);
+    if (keysToCommit.size === 0) {
+      const effScope = getEffectiveScopeId(activeTab);
+      keysToCommit.add(getTemplateKey(activeTab, effScope));
+      getActiveBlocks();
+    }
+    keysToCommit.forEach(k => {
+      if (Array.isArray(workingDrafts[k])) {
+        savedTemplates[k] = JSON.parse(JSON.stringify(workingDrafts[k]));
+      }
+    });
+
+    const synced = await saveScriptStudioTemplatesToD1(savedTemplates);
     if (synced) {
-      showToast("☁️ บันทึก & ซิงค์เทมเพลตขึ้น Cloudflare D1 เรียบร้อย! ใช้งานจริงได้ทันที ✨");
+      dirtyKeys.clear();
+    }
+    saveBtn.disabled = false;
+    renderScopePickerTrigger();
+    renderStudioSidebarNav();
+    renderEditorContextBanner();
+    updateSaveBtnState();
+
+    if (synced) {
+      showToast("☁️ บันทึก & ซิงค์เทมเพลตขึ้น Cloudflare D1 เรียบร้อย! ส่วนขยายใช้งานจริงได้ทันที ✨");
     } else {
       showToast("💾 บันทึกเทมเพลตในเครื่องเรียบร้อย (ซิงค์ D1 ไม่สำเร็จ ลองใหม่อีกครั้ง)");
     }
   });
 
   // Close Modal
-  const closeStudio = () => overlay.remove();
+  const closeStudio = () => {
+    document.removeEventListener("keydown", handleStudioKeydown);
+    overlay.remove();
+  };
   overlay.querySelector("#studio-close-btn").addEventListener("click", closeStudio);
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) closeStudio();
   });
 
+  if (navRailEl && typeof enableHorizontalDragScroll === "function") {
+    enableHorizontalDragScroll(navRailEl);
+  }
   renderAllStudio();
 }
 
