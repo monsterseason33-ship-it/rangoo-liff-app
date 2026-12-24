@@ -731,11 +731,17 @@ function initUIEventListeners() {
         return;
       }
 
-      // 1.1 Edit single screen in stock account
-      const screenEditBtn = e.target.closest(".btn-screen-edit");
+      // 1.1 Edit single screen in stock account (pencil icon OR clickable status tag)
+      const screenEditBtn = e.target.closest(".btn-screen-edit, .btn-screen-status-quick");
       if (screenEditBtn) {
         e.stopPropagation();
-        openEditStockAccountModal(screenEditBtn.dataset.groupKey, screenEditBtn.dataset.emailKey, screenEditBtn.dataset.accountId);
+        const isStatusShortcut = screenEditBtn.classList.contains("btn-screen-status-quick");
+        openEditStockAccountModal(
+          screenEditBtn.dataset.groupKey,
+          screenEditBtn.dataset.emailKey,
+          screenEditBtn.dataset.accountId,
+          { focusStatus: isStatusShortcut }
+        );
         return;
       }
 
@@ -2997,11 +3003,11 @@ function renderStockFeed() {
                 const sExpMs = s.expiry_date ? new Date(s.expiry_date).getTime() : NaN;
                 const isExpiredAvailScreen = s.status === "available" && Number.isFinite(sExpMs) && (sExpMs - now.getTime()) <= (24 * 60 * 60 * 1000);
                 const nonSellableTagHtml = isBrokenScreen
-                  ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้ติดสถานะมีปัญหา">⚠️ มีปัญหา</button>`
+                  ? `<button type="button" class="btn-screen-broken-tag btn-screen-status-quick" data-account-id="${s.id}" data-group-key="${escapeHtml(groupKey)}" data-email-key="${escapeHtml(emailKey)}" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: pointer;" title="จอนี้ติดสถานะมีปัญหา — แตะเพื่อเปลี่ยนสถานะจอ">⚠️ มีปัญหา</button>`
                   : isUsedScreen
-                    ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.4); color: #fde047; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้ถูกใช้งานแล้ว">🟡 ใช้แล้ว</button>`
+                    ? `<button type="button" class="btn-screen-broken-tag btn-screen-status-quick" data-account-id="${s.id}" data-group-key="${escapeHtml(groupKey)}" data-email-key="${escapeHtml(emailKey)}" style="background: rgba(234, 179, 8, 0.14); border: 1px solid rgba(234, 179, 8, 0.4); color: #fde047; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: pointer;" title="จอนี้ถูกใช้งานแล้ว — แตะเพื่อแก้ไข / เปลี่ยนสถานะจอ">🟡 ใช้แล้ว</button>`
                     : isPendingVerifyScreen
-                      ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(139, 92, 246, 0.16); border: 1px solid rgba(167, 139, 250, 0.45); color: #c4b5fd; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="จอนี้รอตรวจสอบในคิว">⏳ รอเช็ก</button>`
+                      ? `<button type="button" class="btn-screen-broken-tag btn-screen-status-quick" data-account-id="${s.id}" data-group-key="${escapeHtml(groupKey)}" data-email-key="${escapeHtml(emailKey)}" style="background: rgba(139, 92, 246, 0.16); border: 1px solid rgba(167, 139, 250, 0.45); color: #c4b5fd; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: pointer;" title="จอนี้รอตรวจสอบในคิว — แตะเพื่อเปลี่ยนสถานะจอ">⏳ รอเช็ก</button>`
                       : isExpiredAvailScreen
                         ? `<button type="button" class="btn-screen-broken-tag" style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(248, 113, 113, 0.45); color: #fca5a5; font-size: 11px; padding: 4px 8px; border-radius: 6px; cursor: default;" title="บัญชีนี้หมดอายุแล้วหรือเหลือน้อยกว่า 24 ชม.">⏰ หมดอายุ</button>`
                         : isAccountBroken
@@ -10349,6 +10355,19 @@ function initTroubleshootingModalListeners() {
     });
   }
 
+  const editStatusSelect = document.getElementById("edit-creds-status");
+  if (editStatusSelect) {
+    editStatusSelect.addEventListener("change", () => {
+      if (editCredsContext.mode !== "stock" || !editCredsContext.selectedScreenId) return;
+      saveCurrentScreenInputsToMemory();
+      const screenObj = editCredsContext.screens.find(s => s.id === editCredsContext.selectedScreenId);
+      if (screenObj) {
+        updateEditCredsStatusHint(screenObj, editStatusSelect.value);
+        renderScreenSelectOptions(editCredsContext.screens, editCredsContext.selectedScreenId);
+      }
+    });
+  }
+
   // Cancel buttons inside sheets
   document.querySelectorAll(".modal-cancel-btn").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -11641,9 +11660,9 @@ async function executeConfirmSwap() {
   try {
     // 1. Update old account status according to selected mode ("broken" vs "available")
     if (b.account_id) {
+      const oldAcc = allAccountsList.find(a => a.id === b.account_id);
+      const unbindRes = determineAccountStatusAfterUnbind(oldAcc, [b.id]);
       if (swapOldScreenStatus === "available") {
-        const oldAcc = allAccountsList.find(a => a.id === b.account_id);
-        const unbindRes = determineAccountStatusAfterUnbind(oldAcc, [b.id]);
         const restorePkg = (unbindRes.status === "available" && oldAcc) ? resolveMasterPackageIdForAccount(oldAcc) : null;
         const oldPatch = {
           status: unbindRes.status,
@@ -11655,7 +11674,13 @@ async function executeConfirmSwap() {
         }
         await patchDatabase("accounts", b.account_id, oldPatch);
       } else {
-        await patchDatabase("accounts", b.account_id, { status: "broken" });
+        // Also sync customer_id & sold_at with remaining active bindings so moved customers
+        // never remain as stale ghost customer_id if this broken account is later restored!
+        await patchDatabase("accounts", b.account_id, {
+          status: "broken",
+          customer_id: unbindRes.customer_id,
+          sold_at: unbindRes.sold_at
+        });
       }
     }
 
@@ -12333,6 +12358,74 @@ let editCredsContext = {
   screenEdits: {} // screenId -> { pinCode, profileName, deviceType }
 };
 
+function getActiveBindingsForAccountId(accountId) {
+  if (!accountId || !Array.isArray(rawBindings)) return [];
+  return rawBindings.filter(b => b && !b.reverted && !b._isReverted && b.account_id === accountId);
+}
+
+function getEditScreenStatusIcon(statusVal) {
+  const st = String(statusVal || "available").trim().toLowerCase();
+  if (st === "used") return "🟡";
+  if (st === "broken") return "🔴";
+  if (st === "pending_verify") return "⏳";
+  return "🟢";
+}
+
+function updateEditCredsStatusHint(screenObj, selectedStatus) {
+  const badgeEl = document.getElementById("edit-creds-status-bind-badge");
+  const hintEl = document.getElementById("edit-creds-status-hint");
+  if (!screenObj) {
+    if (badgeEl) badgeEl.textContent = "";
+    if (hintEl) {
+      hintEl.style.display = "none";
+      hintEl.textContent = "";
+    }
+    return;
+  }
+
+  const activeBinds = getActiveBindingsForAccountId(screenObj.id);
+  const staleCustId = activeBinds.length === 0 && screenObj.customer_id ? String(screenObj.customer_id).trim() : "";
+  const chosenStatus = String(selectedStatus || screenObj.status || "available").trim().toLowerCase();
+
+  if (badgeEl) {
+    badgeEl.className = "edit-creds-status-bind-badge";
+    if (activeBinds.length > 0) {
+      badgeEl.classList.add("is-bound");
+      badgeEl.textContent = `👥 ผูกสิทธิ์จริง ${activeBinds.length} ท่าน`;
+    } else if (staleCustId) {
+      badgeEl.classList.add("is-stale");
+      const shortCust = staleCustId.length > 14 ? `${staleCustId.slice(0, 14)}…` : staleCustId;
+      badgeEl.textContent = `⚠️ customer_id ตกค้าง (${shortCust})`;
+      badgeEl.title = `ไม่มีสิทธิ์ผูกจริงในระบบแล้ว แต่ยังมี customer_id เดิมตกค้าง: ${staleCustId}`;
+    } else {
+      badgeEl.classList.add("is-clean");
+      badgeEl.textContent = "✨ ไม่มีสิทธิ์ลูกค้าผูกอยู่";
+    }
+  }
+
+  if (hintEl) {
+    hintEl.className = "edit-creds-status-hint";
+    if (chosenStatus === "available" && activeBinds.length > 0) {
+      const custNames = activeBinds.map(b => b.customer_name || "ลูกค้า").slice(0, 3).join(", ");
+      const extra = activeBinds.length > 3 ? ` +${activeBinds.length - 3}` : "";
+      hintEl.classList.add("is-warn");
+      hintEl.innerHTML = `⚠️ <strong>คำเตือน:</strong> จอนี้ยังมีลูกค้าผูกสิทธิ์จริงอยู่ (${escapeHtml(custNames + extra)}) — แนะนำใช้ปุ่ม <em>ปลดลิ้งก์/เคลมจอ</em> ในแท็บจัดการสิทธิ์แทน`;
+      hintEl.style.display = "block";
+    } else if (chosenStatus === "available" && staleCustId) {
+      hintEl.classList.add("is-good");
+      hintEl.innerHTML = `🧹 <strong>ไม่พบสิทธิ์ผูกจริงแล้ว:</strong> เมื่อกดบันทึก ระบบจะปรับเป็น <strong>"ว่าง"</strong> และล้างข้อมูล <code>customer_id</code> ตกค้างให้อัตโนมัติ`;
+      hintEl.style.display = "block";
+    } else if (chosenStatus === "available" && String(screenObj.status || "").toLowerCase() !== "available") {
+      hintEl.classList.add("is-good");
+      hintEl.innerHTML = `✅ เมื่อกดบันทึก จอนี้จะกลับเป็นสถานะ <strong>"ว่าง (พร้อมขาย)"</strong> ในคลังทันที`;
+      hintEl.style.display = "block";
+    } else {
+      hintEl.style.display = "none";
+      hintEl.innerHTML = "";
+    }
+  }
+}
+
 function saveCurrentScreenInputsToMemory() {
   if (editCredsContext.mode !== "stock" || !editCredsContext.selectedScreenId) return;
   const sId = editCredsContext.selectedScreenId;
@@ -12346,6 +12439,9 @@ function saveCurrentScreenInputsToMemory() {
   
   const devSelect = document.getElementById("edit-creds-device");
   if (devSelect) editCredsContext.screenEdits[sId].deviceType = devSelect.value;
+
+  const statusSelect = document.getElementById("edit-creds-status");
+  if (statusSelect) editCredsContext.screenEdits[sId].status = statusSelect.value;
 }
 
 function populateScreenFields(screenObj) {
@@ -12380,6 +12476,15 @@ function populateScreenFields(screenObj) {
       deviceSelect.value = "mobile";
     }
   }
+
+  const statusSelect = document.getElementById("edit-creds-status");
+  if (statusSelect) {
+    const rawSt = edits.status !== undefined ? edits.status : (screenObj.status || "available");
+    const allowed = new Set(["available", "used", "broken", "pending_verify"]);
+    const normSt = allowed.has(String(rawSt).toLowerCase()) ? String(rawSt).toLowerCase() : "available";
+    statusSelect.value = normSt;
+    updateEditCredsStatusHint(screenObj, normSt);
+  }
 }
 
 function renderScreenSelectOptions(screens, activeScreenId) {
@@ -12393,12 +12498,13 @@ function renderScreenSelectOptions(screens, activeScreenId) {
       : (editCredsContext.randomizedPinsMap[s.id] !== undefined ? editCredsContext.randomizedPinsMap[s.id] : s.pin_code);
     const pinStr = pin ? `PIN: ${pin}` : "ไม่มี PIN";
     const idStr = s.display_id ? `#${s.display_id}` : "";
-    return `<option value="${s.id}" ${s.id === activeScreenId ? 'selected' : ''}>${escapeHtml(pName)} ${escapeHtml(idStr)} (${escapeHtml(pinStr)})</option>`;
+    const statusIcon = getEditScreenStatusIcon(edits.status !== undefined ? edits.status : s.status);
+    return `<option value="${s.id}" ${s.id === activeScreenId ? 'selected' : ''}>${statusIcon} ${escapeHtml(pName)} ${escapeHtml(idStr)} (${escapeHtml(pinStr)})</option>`;
   }).join("");
 }
 
 // 5.1 Open for Stock Account & Screens
-function openEditStockAccountModal(groupKey, emailKey, targetAccountId = null) {
+function openEditStockAccountModal(groupKey, emailKey, targetAccountId = null, options = {}) {
   haptic();
   const group = getStockGroupByKey(groupKey, emailKey);
   if (!group) return;
@@ -12450,6 +12556,9 @@ function openEditStockAccountModal(groupKey, emailKey, targetAccountId = null) {
     renderScreenSelectOptions(screens, selectedScreen.id);
   }
 
+  const statusGroup = document.getElementById("edit-creds-status-group");
+  if (statusGroup) statusGroup.style.display = "block";
+
   const expiryGroup = document.getElementById("edit-creds-expiry-group");
   if (expiryGroup) {
     expiryGroup.style.display = "block";
@@ -12497,6 +12606,23 @@ function openEditStockAccountModal(groupKey, emailKey, targetAccountId = null) {
 
   const modal = document.getElementById("modal-edit-credentials");
   if (modal) modal.style.display = "flex";
+
+  if (options && options.focusStatus) {
+    const statusSel = document.getElementById("edit-creds-status");
+    const statusGroupEl = document.getElementById("edit-creds-status-group");
+    if (statusGroupEl) {
+      setTimeout(() => {
+        statusGroupEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (statusSel) {
+          statusSel.focus();
+          statusSel.classList.remove("edit-status-focus-flash");
+          void statusSel.offsetWidth;
+          statusSel.classList.add("edit-status-focus-flash");
+          setTimeout(() => statusSel.classList.remove("edit-status-focus-flash"), 1400);
+        }
+      }, 90);
+    }
+  }
 }
 
 // 5.2 Open for Customer Binding
@@ -12537,6 +12663,8 @@ function openEditCredsModal(bindingId) {
   if (emailGroup) emailGroup.style.display = "none";
   const screenSelectGroup = document.getElementById("edit-creds-screen-select-group");
   if (screenSelectGroup) screenSelectGroup.style.display = "none";
+  const statusGroup = document.getElementById("edit-creds-status-group");
+  if (statusGroup) statusGroup.style.display = "none";
   const expiryGroup = document.getElementById("edit-creds-expiry-group");
   if (expiryGroup) expiryGroup.style.display = "none";
 
@@ -12603,6 +12731,32 @@ async function executeConfirmEditCreds() {
       const newOtp = (document.getElementById("edit-creds-otp")?.value || "").trim();
 
       const screens = editCredsContext.screens || [];
+
+      // Safety guard: warn before forcing a screen with real active customer bindings to "available"
+      const boundScreensToFree = screens.filter(s => {
+        const edits = editCredsContext.screenEdits[s.id] || {};
+        const desiredSt = edits.status !== undefined ? edits.status : s.status;
+        return desiredSt === "available" && s.status !== "available" && getActiveBindingsForAccountId(s.id).length > 0;
+      });
+      if (boundScreensToFree.length > 0) {
+        const summaryLines = boundScreensToFree.map(s => {
+          const binds = getActiveBindingsForAccountId(s.id);
+          const names = binds.map(b => b.customer_name || "ลูกค้า").join(", ");
+          return `• ${s.profile_name || "จอ"} ${s.display_id ? "#" + s.display_id : ""}: ผูกอยู่กับ ${names}`;
+        }).join("\n");
+        const okForce = confirm(
+          `⚠️ มี ${boundScreensToFree.length} จอที่ยังมีลูกค้าผูกสิทธิ์จริงในระบบ:\n${summaryLines}\n\nต้องการปรับสถานะเป็น "ว่าง (พร้อมขาย)" จริงหรือไม่?\n(สิทธิ์เดิมในแท็บจัดการสิทธิ์จะยังคงอยู่ ไม่ถูกลบ)`
+        );
+        if (!okForce) {
+          if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = "💾 บันทึกข้อมูลบัญชี & จอ";
+          }
+          return;
+        }
+      }
+
+      let clearedStaleCount = 0;
       for (const s of screens) {
         const payload = {};
         if (newEmail && newEmail !== s.email) payload.email = newEmail;
@@ -12626,11 +12780,27 @@ async function executeConfirmEditCreds() {
             : (edits.deviceType === "tv" ? "สมาร์ททีวี" : "มือถือ / PC");
         }
 
+        const activeBinds = getActiveBindingsForAccountId(s.id);
+        const targetStatus = edits.status !== undefined ? edits.status : s.status;
+        if (edits.status !== undefined && edits.status !== s.status) {
+          payload.status = edits.status;
+        }
+        // When returning a screen with 0 active bindings to "available", clear any leftover customer_id / sold_at
+        if (targetStatus === "available" && activeBinds.length === 0 && (s.customer_id || s.sold_at || payload.status === "available")) {
+          if (s.customer_id) clearedStaleCount++;
+          payload.customer_id = null;
+          payload.sold_at = null;
+        }
+
         await patchDatabase("accounts", s.id, payload);
       }
 
       closeEditCredsModal();
-      showToast(`💾 บันทึกข้อมูลบัญชี & ${screens.length} จอในคลังเรียบร้อยแล้ว!`);
+      showToast(
+        clearedStaleCount > 0
+          ? `💾 บันทึกข้อมูลบัญชี & คืนสถานะว่างพร้อมล้างลูกค้าตกค้าง (${clearedStaleCount} จอ) เรียบร้อย!`
+          : `💾 บันทึกข้อมูลบัญชี & ${screens.length} จอในคลังเรียบร้อยแล้ว!`
+      );
       await loadData(true);
       return;
     }
@@ -16096,14 +16266,201 @@ function parseSalesScriptConfig(salesScriptText) {
   };
 }
 
+function getWebappAccountRemainingDays(expiryDateStr) {
+  if (!expiryDateStr) return 0;
+  const raw = String(expiryDateStr).trim();
+  let dt = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split("-").map(Number);
+    dt = new Date(y, m - 1, d, 23, 59, 59);
+  } else {
+    dt = new Date(raw);
+  }
+  if (!dt || isNaN(dt.getTime())) return 0;
+  return (dt.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
+}
+
+function formatWebappClearanceExpiryDate(expiryDateStr) {
+  if (!expiryDateStr) return "";
+  const raw = String(expiryDateStr).trim();
+  const dt = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? (() => { const [y, m, d] = raw.split("-").map(Number); return new Date(y, m - 1, d, 23, 59, 59); })()
+    : new Date(raw);
+  if (!dt || isNaN(dt.getTime())) return "";
+  const thaiMonthsShort = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+  const dd = dt.getDate();
+  const monthName = thaiMonthsShort[dt.getMonth()];
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const min = String(dt.getMinutes()).padStart(2, "0");
+  return `หมด ${dd} ${monthName} ${hh}.${min} น.`;
+}
+
+function isWebappExpiringTonight(expiryDateStr) {
+  if (!expiryDateStr) return false;
+  const dt = new Date(expiryDateStr);
+  if (!dt || isNaN(dt.getTime())) return false;
+  const now = new Date();
+  if (dt.getDate() !== now.getDate() || dt.getMonth() !== now.getMonth() || dt.getFullYear() !== now.getFullYear()) return false;
+  const hh = dt.getHours();
+  const mm = dt.getMinutes();
+  return (hh === 23 && mm >= 50) || (hh === 0 && mm === 0);
+}
+
+function isWebappAccountPendingAdjust(acc, appObj, compatInfo = null) {
+  if (!acc) return false;
+  const isFlex = typeof isFlexibleStockAppObj === "function" ? isFlexibleStockAppObj(appObj) : false;
+  const appAllShared = compatInfo ? Boolean(compatInfo.isAppAllShared) : isFlex;
+  if (!acc.package_id) {
+    return !isFlex && !appAllShared;
+  }
+  const pkgObj = (rawPackages || []).find(p => String(p.id) === String(acc.package_id));
+  if (pkgObj && typeof SWAP_UNASSIGNED_PKG_NAME_RE !== "undefined" && SWAP_UNASSIGNED_PKG_NAME_RE.test(String(pkgObj.name || ""))) {
+    return true;
+  }
+  return false;
+}
+
+function isWebappAccountDateCompatible(acc, pkg) {
+  if (!acc || !acc.expiry_date) return false;
+  const rem = getWebappAccountRemainingDays(acc.expiry_date);
+  if (rem <= 0) return false;
+  const pkgDays = (Number(pkg?.days) > 0 ? Number(pkg.days) : getPackageDays(pkg?.name || "", pkg?.app_id)) || 30;
+  const ceilRem = Math.ceil(rem);
+  if (pkgDays >= 28) {
+    return ceilRem >= (pkgDays - 2);
+  }
+  return ceilRem >= pkgDays;
+}
+
+function getWebappPackageStockMap(app) {
+  const stockMap = {};
+  if (!app || !app.id) return stockMap;
+  const appPkgs = (rawPackages || []).filter(p => String(p.app_id) === String(app.id) && !isPackageSaleDisabled(p));
+  const isFlex = typeof isFlexibleStockAppObj === "function" ? isFlexibleStockAppObj(app) : false;
+
+  appPkgs.forEach(pkg => {
+    const compatInfo = typeof resolvePackageCompatibility === "function"
+      ? resolvePackageCompatibility(app, pkg)
+      : { isAllShared: isFlex, isAppAllShared: isFlex, pkgIds: [String(pkg.id)] };
+    const compatIds = compatInfo.pkgIds || [String(pkg.id)];
+    let count = 0;
+
+    (rawAccounts || []).forEach(acc => {
+      if (!acc || String(acc.app_id) !== String(app.id) || acc.status !== "available") return;
+      if (typeof isStockRowBrokenOrTainted === "function" && isStockRowBrokenOrTainted(acc)) return;
+
+      const isPending = isWebappAccountPendingAdjust(acc, app, compatInfo);
+      if (isPending) {
+        if (!acc.expiry_date || isWebappAccountDateCompatible(acc, pkg)) count++;
+        return;
+      }
+
+      const matchesPkg = (isFlex && (compatInfo.isAllShared || !acc.package_id)) ||
+        (compatInfo.isAllShared && Boolean(acc.package_id)) ||
+        compatIds.some(id => String(id) === String(acc.package_id));
+      if (!matchesPkg) return;
+      if (isWebappAccountDateCompatible(acc, pkg)) count++;
+    });
+
+    stockMap[pkg.id] = count;
+  });
+
+  return stockMap;
+}
+
+function getWebappClearanceAccountsForPackage(pkg, appObj = null) {
+  if (!pkg || !pkg.app_id) return [];
+  const app = appObj || (rawApps || []).find(a => String(a.id) === String(pkg.app_id));
+  if (!app) return [];
+  const isFlex = typeof isFlexibleStockAppObj === "function" ? isFlexibleStockAppObj(app) : false;
+  const compatInfo = typeof resolvePackageCompatibility === "function"
+    ? resolvePackageCompatibility(app, pkg)
+    : { isAllShared: isFlex, isAppAllShared: isFlex, pkgIds: [String(pkg.id)] };
+  const compatIds = compatInfo.pkgIds || [String(pkg.id)];
+
+  const allAppPkgs = (rawPackages || []).filter(p => String(p.app_id) === String(pkg.app_id) && !isPackageSaleDisabled(p));
+  const allDurations = [...new Set(allAppPkgs.map(p => (Number(p.days) > 0 ? Number(p.days) : getPackageDays(p.name, p.app_id))))]
+    .filter(d => d > 0)
+    .sort((a, b) => a - b);
+  const pkgDays = (Number(pkg.days) > 0 ? Number(pkg.days) : getPackageDays(pkg.name, pkg.app_id)) || 30;
+
+  return (rawAccounts || []).filter(acc => {
+    if (!acc || String(acc.app_id) !== String(pkg.app_id) || acc.status !== "available") return false;
+    if (typeof isStockRowBrokenOrTainted === "function" && isStockRowBrokenOrTainted(acc)) return false;
+    if (isWebappAccountPendingAdjust(acc, app, compatInfo)) return false;
+    const matchesPkg = (isFlex && (compatInfo.isAllShared || !acc.package_id)) ||
+      (compatInfo.isAllShared && Boolean(acc.package_id)) ||
+      compatIds.some(id => String(id) === String(acc.package_id));
+    if (!matchesPkg) return false;
+
+    const remDays = getWebappAccountRemainingDays(acc.expiry_date);
+    if (remDays <= 0) return false;
+    const ceilDays = Math.ceil(remDays);
+    if (ceilDays >= pkgDays) return false;
+
+    let targetTierDays = 30;
+    if (allDurations.length > 0) {
+      if (remDays >= allDurations[allDurations.length - 1]) return false;
+      for (let i = 0; i < allDurations.length; i++) {
+        if (remDays < allDurations[i]) {
+          targetTierDays = allDurations[i];
+          break;
+        }
+      }
+    } else if (remDays >= pkgDays) {
+      return false;
+    }
+
+    return pkgDays === targetTierDays;
+  });
+}
+
+function buildWebappClearanceLinesForPackage(pkg, appObj = null, indent = false) {
+  const clearanceAccs = getWebappClearanceAccountsForPackage(pkg, appObj);
+  if (clearanceAccs.length === 0) return "";
+  const pkgDays = (Number(pkg.days) > 0 ? Number(pkg.days) : getPackageDays(pkg.name, pkg.app_id)) || 30;
+  const groups = {};
+  clearanceAccs.forEach(acc => {
+    const d = Math.ceil(getWebappAccountRemainingDays(acc.expiry_date));
+    if (d > 0 && d < pkgDays) {
+      if (!groups[d]) groups[d] = [];
+      groups[d].push(acc);
+    }
+  });
+  const sortedDays = Object.keys(groups).map(Number).sort((a, b) => a - b);
+  if (sortedDays.length === 0) return "";
+
+  const cfgFloor = typeof getPackageFloorPrice === "function" ? getPackageFloorPrice(pkg.id) : null;
+  const floorPrice = (cfgFloor !== null && !isNaN(cfgFloor)) ? cfgFloor : 15;
+  const pad = indent ? "    " : "  ";
+
+  return sortedDays.map(d => {
+    const rawPrice = (d / pkgDays) * Number(pkg.price || 0);
+    let price = Math.round(rawPrice);
+    if (price < floorPrice) price = floorPrice;
+    const accsInGroup = groups[d] || [];
+    accsInGroup.sort((a, b) => new Date(a.expiry_date).getTime() - new Date(b.expiry_date).getTime());
+    const firstAcc = accsInGroup[0];
+    const expFormatted = firstAcc && firstAcc.expiry_date ? formatWebappClearanceExpiryDate(firstAcc.expiry_date) : "";
+    const expText = expFormatted ? ` (${expFormatted})` : "";
+    const isTonight = (d === 1 && firstAcc && firstAcc.expiry_date && isWebappExpiringTonight(firstAcc.expiry_date));
+    const dayLabel = isTonight ? "หมดเที่ยงคืนนี้" : `เหลือ ${d} วัน`;
+    return `${pad}↳ ⚡️ [โละเคลียร์สต็อก] ${dayLabel}${expText} เพียง ${price}.-`;
+  }).join("\n");
+}
+
 function formatGroupedPackagesList(activePkgsList, app, defaultEmoji, isSmartMode = false, stockMap = {}) {
   if (!activePkgsList || activePkgsList.length === 0) {
     return "";
   }
 
-  // If user configured a unified/per-app Package Line Template in Script Studio, render with it!
+  // If user configured a unified/per-app Package Line Template in Script Studio, render with it (including clearance sub-lines in smart mode!)
   if (typeof renderStudioPackagesListIfCustomized === "function") {
-    const customList = renderStudioPackagesListIfCustomized(activePkgsList, app, { isSmartMode, stockMap });
+    const customList = renderStudioPackagesListIfCustomized(activePkgsList, app, {
+      isSmartMode,
+      stockMap,
+      lineSuffixFn: (pkg, indent) => isSmartMode ? buildWebappClearanceLinesForPackage(pkg, app, indent) : ""
+    });
     if (customList) return customList;
   }
 
@@ -16165,7 +16522,12 @@ function formatGroupedPackagesList(activePkgsList, app, defaultEmoji, isSmartMod
           let subName = cleanPackageSubName(pkg._resolvedName || pkg.name, days);
           subName = cleanDeviceSubName(subName, devType);
           const statusPrefix = hasStock ? "" : "🔴 [ปกติหมดชั่วคราว] ";
-          lines.push(`  • ${statusPrefix}${subName} ➔ ${pkg.price}.-`);
+          let rowTxt = `  • ${statusPrefix}${subName} ➔ ${pkg.price}.-`;
+          if (isSmartMode) {
+            const clrTxt = buildWebappClearanceLinesForPackage(pkg, app, true);
+            if (clrTxt) rowTxt += "\n" + clrTxt;
+          }
+          lines.push(rowTxt);
         });
       });
     } else {
@@ -16173,7 +16535,12 @@ function formatGroupedPackagesList(activePkgsList, app, defaultEmoji, isSmartMod
         const hasStock = isSmartMode ? ((stockMap[pkg.id] || 0) > 0) : true;
         const subName = cleanPackageSubName(pkg._resolvedName || pkg.name, days);
         const statusPrefix = hasStock ? "" : "🔴 [ปกติหมดชั่วคราว] ";
-        lines.push(`• ${statusPrefix}${subName} ➔ ${pkg.price}.-`);
+        let rowTxt = `• ${statusPrefix}${subName} ➔ ${pkg.price}.-`;
+        if (isSmartMode) {
+          const clrTxt = buildWebappClearanceLinesForPackage(pkg, app, false);
+          if (clrTxt) rowTxt += "\n" + clrTxt;
+        }
+        lines.push(rowTxt);
       });
     }
 
@@ -16245,17 +16612,14 @@ function generateSalesScriptBasedOnStock(app) {
   const segments = parseSalesScriptConfig(app.sales_script);
   const emoji = segments.emoji || "🔹";
 
-  // Build stock map from rawAccounts (status === 'available' and NOT tainted by broken master account)
-  const stockMap = {};
-  rawAccounts.forEach(acc => {
-    if (acc.app_id === app.id && acc.status === "available" && !isStockRowBrokenOrTainted(acc)) {
-      if (acc.package_id) {
-        stockMap[acc.package_id] = (stockMap[acc.package_id] || 0) + 1;
-      }
-    }
+  // Build stock & clearance maps from rawAccounts (honoring broken-master exclusion, compatibilities & clearance tiers!)
+  const stockMap = getWebappPackageStockMap(app);
+  const clearanceMap = {};
+  appPkgs.forEach(pkg => {
+    clearanceMap[pkg.id] = getWebappClearanceAccountsForPackage(pkg, app).length;
   });
 
-  const inStockPkgs = appPkgs.filter(pkg => (stockMap[pkg.id] || 0) > 0);
+  const inStockPkgs = appPkgs.filter(pkg => (stockMap[pkg.id] || 0) > 0 || (clearanceMap[pkg.id] || 0) > 0);
   const allOutOfStock = appPkgs.length > 0 && inStockPkgs.length === 0;
 
   let packagesText = "";
@@ -16284,6 +16648,16 @@ function generateSalesScriptBasedOnStock(app) {
     });
     packagesText = formatGroupedPackagesList(activePkgsList, app, emoji, true, stockMap);
     activePkgsCount = activePkgsList.length;
+  }
+
+  // Honor customized Sales template in Script Studio (100% parity with Chrome Extension!)
+  if (typeof renderStudioTemplateIfCustomized === "function") {
+    const studioSales = renderStudioTemplateIfCustomized("sales", app.id, {
+      app_name: (app.display_name || app.name || "").toUpperCase(),
+      package_name: (activePkgsList[0] || appPkgs[0]) ? (activePkgsList[0] || appPkgs[0]).name : "แพ็กเกจพรีเมียม",
+      packages_list: packagesText
+    });
+    if (studioSales) return studioSales;
   }
 
   let evaluatedFooter = evaluateFooterTemplate(segments.footer, activePkgsCount);
@@ -18098,27 +18472,34 @@ function openResolveBrokenModal(email, appId) {
   const appName = appObj.display_name || appObj.name || firstAcc.app_name || "App";
 
   const boundCustomers = [];
+  const activeBoundScreenIds = new Set();
+  const staleCustomerRows = [];
+
   groupAccounts.forEach(acc => {
-    const binds = (rawBindings || []).filter(b => !b.reverted && b.account_id === acc.id);
-    binds.forEach(b => {
-      boundCustomers.push({
-        bindingId: b.id,
-        accountId: acc.id,
-        profileName: acc.profile_name || `จอ ${acc.display_id || ''}`,
-        customerName: b.customer_name,
-        chatUrl: b.chat_url
+    const binds = (rawBindings || []).filter(b => b && !b.reverted && !b._isReverted && b.account_id === acc.id);
+    if (binds.length > 0) {
+      activeBoundScreenIds.add(acc.id);
+      binds.forEach(b => {
+        boundCustomers.push({
+          bindingId: b.id,
+          accountId: acc.id,
+          profileName: acc.profile_name || `จอ ${acc.display_id || ''}`,
+          customerName: b.customer_name,
+          chatUrl: b.chat_url
+        });
       });
-    });
-    if (binds.length === 0 && acc.customer_id) {
-      boundCustomers.push({
-        bindingId: null,
+    } else if (acc.customer_id && String(acc.customer_id).trim() !== "") {
+      staleCustomerRows.push({
         accountId: acc.id,
+        displayId: acc.display_id || "",
         profileName: acc.profile_name || `จอ ${acc.display_id || ''}`,
-        customerName: acc.customer_id,
-        chatUrl: null
+        customerId: String(acc.customer_id).trim()
       });
     }
   });
+
+  const activeScreenCount = activeBoundScreenIds.size;
+  const cleanFreeScreenCount = Math.max(0, groupAccounts.length - activeScreenCount - staleCustomerRows.length);
 
   const overlay = document.createElement("div");
   overlay.id = "prem-resolve-broken-modal";
@@ -18134,6 +18515,28 @@ function openResolveBrokenModal(email, appId) {
         </div>
       `).join('')
     : '<div style="font-size: 10.5px; color: #94a3b8; font-style: italic; padding: 4px 0;">ไม่มีลูกค้าผูกสิทธิ์อยู่ในขณะนี้</div>';
+
+  const staleRowsBlockHtml = staleCustomerRows.length > 0
+    ? `
+      <div class="prem-res-stale-box">
+        <div class="prem-res-stale-head">
+          <span>⚠️ พบข้อมูลลูกค้าตกค้าง (${staleCustomerRows.length} จอ — ไม่มีสิทธิ์ผูกจริงแล้ว)</span>
+        </div>
+        <div class="prem-res-stale-chips">
+          ${staleCustomerRows.map(s => `
+            <span class="prem-res-stale-chip">
+              <span>${escapeHtml(s.profileName)}${s.displayId ? ` #${escapeHtml(String(s.displayId))}` : ""}</span>
+              <code>${escapeHtml(s.customerId)}</code>
+            </span>
+          `).join("")}
+        </div>
+        <label class="prem-res-stale-toggle">
+          <input type="checkbox" id="chk-clear-stale-customer-id" checked>
+          <span>🧹 ล้าง <code>customer_id</code> ตกค้าง และคืนจอเหล่านี้เป็น <strong>"ว่าง"</strong> พร้อมจำหน่าย</span>
+        </label>
+      </div>
+    `
+    : "";
 
   overlay.innerHTML = `
     <div class="prem-res-card">
@@ -18194,6 +18597,7 @@ function openResolveBrokenModal(email, appId) {
           <div style="display: flex; flex-wrap: wrap; gap: 4px; max-height: 80px; overflow-y: auto;">
             ${customersChipsHtml}
           </div>
+          ${staleRowsBlockHtml}
         </div>
       </div>
 
@@ -18301,11 +18705,11 @@ function openResolveBrokenModal(email, appId) {
         <div class="prem-res-checklist">
           <div class="prem-res-check-item purple">
             <span>✓</span>
-            <span>จอที่ผูกสิทธิ์ลูกค้า (${boundCustomers.length} จอ) ➔ คืนเป็นสถานะ <b>"ขายแล้ว"</b></span>
+            <span>จอที่ผูกสิทธิ์ลูกค้า (<span id="res-orig-used-cnt">${activeScreenCount}</span> จอ) ➔ คืนเป็นสถานะ <b>"ขายแล้ว"</b></span>
           </div>
           <div class="prem-res-check-item success">
             <span>✓</span>
-            <span>จอที่ไม่มีลูกค้า ➔ คืนเป็นสถานะ <b>"ว่าง"</b> พร้อมจำหน่าย</span>
+            <span>จอที่ไม่มีลูกค้า (<span id="res-orig-avail-cnt">${cleanFreeScreenCount + staleCustomerRows.length}</span> จอ) ➔ คืนเป็นสถานะ <b>"ว่าง"</b> พร้อมจำหน่าย</span>
           </div>
           <div class="prem-res-check-item cyan">
             <span>✓</span>
@@ -18442,21 +18846,54 @@ function openResolveBrokenModal(email, appId) {
     };
   }
 
+  const staleCheckbox = overlay.querySelector("#chk-clear-stale-customer-id");
+  const updateResolveOutcomeCounts = () => {
+    const clearStale = !staleCheckbox || staleCheckbox.checked;
+    const usedCnt = activeScreenCount + (clearStale ? 0 : staleCustomerRows.length);
+    const availCnt = cleanFreeScreenCount + (clearStale ? staleCustomerRows.length : 0);
+    const usedEl = overlay.querySelector("#res-orig-used-cnt");
+    const availEl = overlay.querySelector("#res-orig-avail-cnt");
+    if (usedEl) usedEl.textContent = String(usedCnt);
+    if (availEl) availEl.textContent = String(availCnt);
+  };
+  if (staleCheckbox) {
+    staleCheckbox.addEventListener("change", updateResolveOutcomeCounts);
+  }
+  updateResolveOutcomeCounts();
+
   // Confirm Original Credentials Mode
   const btnConfirmOrig = overlay.querySelector("#btn-confirm-orig-creds");
   if (btnConfirmOrig) {
     btnConfirmOrig.onclick = async () => {
       btnConfirmOrig.disabled = true;
       btnConfirmOrig.textContent = "⏳ กำลังดำเนินการ...";
+      const shouldClearStale = !staleCheckbox || staleCheckbox.checked;
+      let clearedCount = 0;
       try {
         for (const a of groupAccounts) {
-          const hasActiveBinding = (rawBindings || []).some(b => !b.reverted && b.account_id === a.id);
-          const hasCust = !!(a.customer_id && a.customer_id.trim() !== "");
-          const newStatus = (hasActiveBinding || hasCust) ? "used" : "available";
-          await patchDatabase("accounts", a.id, { status: newStatus });
+          const hasActiveBinding = (rawBindings || []).some(b => b && !b.reverted && !b._isReverted && b.account_id === a.id);
+          const hasStaleCust = !hasActiveBinding && !!(a.customer_id && String(a.customer_id).trim() !== "");
+          if (hasActiveBinding) {
+            await patchDatabase("accounts", a.id, { status: "used" });
+          } else if (hasStaleCust && shouldClearStale) {
+            clearedCount++;
+            await patchDatabase("accounts", a.id, {
+              status: "available",
+              customer_id: null,
+              sold_at: null
+            });
+          } else if (hasStaleCust && !shouldClearStale) {
+            await patchDatabase("accounts", a.id, { status: "used" });
+          } else {
+            await patchDatabase("accounts", a.id, { status: "available" });
+          }
         }
         closeModal();
-        showToast(`🟢 คืนสถานะบัญชี ${email} เป็นปกติเรียบร้อย!`);
+        showToast(
+          clearedCount > 0
+            ? `🟢 คืนสถานะบัญชี ${email} เป็นปกติ & ล้างลูกค้าตกค้าง ${clearedCount} จอเป็น "ว่าง" เรียบร้อย!`
+            : `🟢 คืนสถานะบัญชี ${email} เป็นปกติเรียบร้อย!`
+        );
         await loadData(true);
       } catch (err) {
         console.error("Resolve original error:", err);
@@ -18481,18 +18918,27 @@ function openResolveBrokenModal(email, appId) {
 
       btnConfirmNew.disabled = true;
       btnConfirmNew.textContent = "⏳ กำลังดำเนินการ...";
+      const shouldClearStale = !staleCheckbox || staleCheckbox.checked;
 
       try {
         for (const a of groupAccounts) {
-          const hasActiveBinding = (rawBindings || []).some(b => !b.reverted && b.account_id === a.id);
-          const hasCust = !!(a.customer_id && a.customer_id.trim() !== "");
-          const newStatus = (hasActiveBinding || hasCust) ? "used" : "available";
-          await patchDatabase("accounts", a.id, {
+          const hasActiveBinding = (rawBindings || []).some(b => b && !b.reverted && !b._isReverted && b.account_id === a.id);
+          const hasStaleCust = !hasActiveBinding && !!(a.customer_id && String(a.customer_id).trim() !== "");
+          const clearFields = hasStaleCust && shouldClearStale;
+          const newStatus = hasActiveBinding
+            ? "used"
+            : (hasStaleCust && !shouldClearStale ? "used" : "available");
+          const patchPayload = {
             email: newEmail,
             password: newPassword,
             pin_code: null,
             status: newStatus
-          });
+          };
+          if (clearFields) {
+            patchPayload.customer_id = null;
+            patchPayload.sold_at = null;
+          }
+          await patchDatabase("accounts", a.id, patchPayload);
         }
 
         closeModal();
@@ -23342,7 +23788,7 @@ function renderStudioPackagesListWithConfig(activePkgsList, appObj, cfgInput = n
     const hasStock = isSmartMode ? ((stockMap[pkg.id] || 0) > 0) : true;
     let line = hasStock ? baseLine : `${indent ? "  " : ""}🔴 [ปกติหมดชั่วคราว] ${baseLine.trimStart()}`;
     if (lineSuffixFn) {
-      const extra = lineSuffixFn(pkg);
+      const extra = lineSuffixFn(pkg, indent);
       if (extra) line += "\n" + extra;
     }
     return line;
@@ -23837,6 +24283,7 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
   let studioDraftPackages = [];
   let showAllVarChips = false;
   let pkgStudioSubTab = "templates"; // "templates" | "packages"
+  let pkgPreviewShowClearance = false;
   let pkgFormulaOpen = false;
   let pkgAddFormOpen = false;
   let openPkgVarCardId = null;
@@ -24485,6 +24932,26 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     return result;
   };
 
+  const buildPreviewClearanceSuffixFn = (appObj, sampleFirstPkgId = null) => {
+    if (!pkgPreviewShowClearance) return null;
+    return (pkg, indent) => {
+      const realLines = typeof buildWebappClearanceLinesForPackage === "function"
+        ? buildWebappClearanceLinesForPackage(pkg, appObj, indent)
+        : "";
+      if (realLines) return realLines;
+      if (sampleFirstPkgId && String(pkg.id) === String(sampleFirstPkgId)) {
+        const pkgDays = (Number(pkg.days) > 0 ? Number(pkg.days) : getPackageDays(pkg.name, pkg.app_id)) || 30;
+        const sampleDays = Math.max(1, Math.min(pkgDays - 1, Math.round(pkgDays * 0.5)));
+        const floorCfg = typeof getPackageFloorPrice === "function" ? getPackageFloorPrice(pkg.id) : null;
+        const floorVal = (floorCfg !== null && !isNaN(floorCfg)) ? floorCfg : 15;
+        const samplePrice = Math.max(floorVal, Math.round((sampleDays / pkgDays) * Number(pkg.price || 50)));
+        const pad = indent ? "    " : "  ";
+        return `${pad}↳ ⚡️ [โละเคลียร์สต็อก] เหลือ ${sampleDays} วัน (ตัวอย่างจอโละ) เพียง ${samplePrice}.-`;
+      }
+      return "";
+    };
+  };
+
   const buildPackagesListText = (appObj) => {
     if (!appObj) return "▸ แพ็กเกจ 30 วัน — *99 บาท*\n▸ แพ็กเกจ 90 วัน — *279 บาท*";
     const allAppPkgs = getEditorPackagesForApp(appObj);
@@ -24492,7 +24959,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     if (allAppPkgs.length === 0) return "• (ยังไม่มีแพ็กเกจสำหรับแอปนี้ — เพิ่มได้ในหน้าจัดการแพ็กเกจ)";
     if (appPkgs.length === 0) return "• (ปิดการขายแพ็กเกจทั้งหมดของแอปนี้อยู่ชั่วคราว)";
     const activeCfg = getEffectivePreviewPkgLineConfig(appObj);
-    return renderStudioPackagesListWithConfig(appPkgs, appObj, activeCfg);
+    const hasAnyRealClr = pkgPreviewShowClearance && appPkgs.some(p => getWebappClearanceAccountsForPackage(p, appObj).length > 0);
+    const sampleId = (!hasAnyRealClr && appPkgs[0]) ? appPkgs[0].id : null;
+    return renderStudioPackagesListWithConfig(appPkgs, appObj, activeCfg, {
+      lineSuffixFn: buildPreviewClearanceSuffixFn(appObj, sampleId)
+    });
   };
 
   const getPreviewVariables = () => {
@@ -24872,7 +25343,11 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
     const buildLiveGroupedPreviewHtml = (cfg) => {
       const activeList = appPkgs.filter(p => !isPackageSaleDisabled(p));
       const listToShow = activeList.length > 0 ? activeList : [samplePkgForGallery];
-      const renderedBlock = renderStudioPackagesListWithConfig(listToShow, appObj, cfg);
+      const hasAnyRealClr = pkgPreviewShowClearance && listToShow.some(p => getWebappClearanceAccountsForPackage(p, appObj).length > 0);
+      const sampleId = (!hasAnyRealClr && listToShow[0]) ? listToShow[0].id : null;
+      const renderedBlock = renderStudioPackagesListWithConfig(listToShow, appObj, cfg, {
+        lineSuffixFn: buildPreviewClearanceSuffixFn(appObj, sampleId)
+      });
       if (!renderedBlock) return `<div class="studio-pkgtpl-preview-line">(ยังไม่มีแพ็กเกจ)</div>`;
       const normCfg = normalizeStudioPkgLineConfig(cfg);
       const isGrouped = normCfg.groupMode !== "none";
@@ -24882,6 +25357,9 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
         if (!trimmed) return `<div class="studio-pkgtpl-preview-spacer"></div>`;
         if (/^[─·━═\- ]{5,}$/.test(trimmed)) {
           return `<div class="studio-pkgtpl-preview-divider">${escapeHtml(trimmed)}</div>`;
+        }
+        if (/^↳|โละเคลียร์สต็อก/i.test(trimmed)) {
+          return `<div class="studio-pkgtpl-preview-line is-clearance-line">${escapeHtml(line)}</div>`;
         }
         const prevTrim = idx > 0 ? lines[idx - 1].trim() : "";
         const isGroupHead = isGrouped && (idx === 0 || !prevTrim || /^[─·━═\- ]{5,}$/.test(prevTrim));
@@ -24948,8 +25426,8 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
                   <span class="studio-chip-app-logo">${getAppLogoHtml(appDisplayLabel, "xs", appTheme)}</span>
                   <span>👁️ ผลลัพธ์จริงบน ${escapeHtml(cleanAppDisplayName(appDisplayLabel))}</span>
                 </span>
-                <div style="display:inline-flex; align-items:center; gap:6px;">
-                  <span style="font-size:10px; color:#64748b;">ซิงค์ทั้งเว็บ & ส่วนขยาย</span>
+                <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <button type="button" id="studio-pkgtpl-toggle-clr-preview" class="studio-pkgtpl-mini-clr-btn ${pkgPreviewShowClearance ? "active" : ""}" title="แสดงบรรทัดจอโละ (↳ ⚡️) ในพรีวิวเพื่อดูการจัดวางจริง">⚡ พรีวิวจอโละ</button>
                   <button type="button" id="studio-pkgtpl-copy-preview" class="studio-pkgtpl-mini-copy-btn" title="คัดลอกชุดรายการแพ็กเกจนี้ไปทดสอบ">📋 คัดลอก</button>
                 </div>
               </div>
@@ -25405,6 +25883,13 @@ function openScriptStudioModal(initialTab = "delivery", initialAppId = null) {
           haptic();
           if (tplTextarea) insertAtInputCursor(tplTextarea, btn.dataset.pkgtplInsert || "");
         });
+      });
+
+      pkgsContainerEl.querySelector("#studio-pkgtpl-toggle-clr-preview")?.addEventListener("click", () => {
+        haptic();
+        pkgPreviewShowClearance = !pkgPreviewShowClearance;
+        renderPackagesEditor();
+        renderPreview();
       });
 
       pkgsContainerEl.querySelector("#studio-pkgtpl-copy-preview")?.addEventListener("click", async () => {
